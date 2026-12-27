@@ -2,6 +2,12 @@
 
 All notable changes to **RHD-3D** are documented here and synchronized with `version.properties`.
 
+## [1.3.1] (Code 6) - 2026-12-27
+- Eliminate SurfaceSyncGroup startup timeout by deferring system-bar hiding until after setContent, removing redundant decor fits call, skipping cold-start save reload when absent, gating sandbox frame loop to active gameplay, and rendering cosmetic thumbnails asynchronously off the main thread
+
+## [1.3.0] (Code 5) - 2026-12-27
+- Add 30-design procedural cosmetic customization gallery to garage with distinct silhouettes, panel layouts, surface materials, palettes, free preview/confirm separation, local persistence, and multi-size landscape layout tests
+
 ## [1.2.1] (Code 4) - 2026-12-27
 - Enable sticky immersive fullscreen mode to hide mobile status bar and system navigation buttons with transient edge swipe reveal
 

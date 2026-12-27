@@ -115,6 +115,9 @@ fun HangarLobbyAndGarageScreen(
     onSelectInventoryCategory: (InventoryCategory) -> Unit,
     onUpdateInventoryFilter: (InventoryFilter) -> Unit,
     onUpdateInventorySort: (InventorySortOption) -> Unit,
+    onPreviewCosmetic: (String) -> Unit = {},
+    onClearCosmeticPreview: () -> Unit = {},
+    onConfirmCosmeticSelection: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isGarage = uiState.sessionStage == GameSessionStage.GARAGE
@@ -123,7 +126,11 @@ fun HangarLobbyAndGarageScreen(
     }
 
     var turntableAngleRad by remember { mutableFloatStateOf(2.15f) }
-    val zoomTarget = if (isGarage) 1.05f else 1.00f
+    val zoomTarget = when {
+        !isGarage -> 1.00f
+        uiState.garageTab == GarageTab.COSMETICS -> 1.12f
+        else -> 1.05f
+    }
     val animatedZoom by animateFloatAsState(targetValue = zoomTarget, label = "outpost_zoom")
 
     AnimatedContent(
@@ -178,6 +185,9 @@ fun HangarLobbyAndGarageScreen(
                 onSelectInventoryCategory = onSelectInventoryCategory,
                 onUpdateInventoryFilter = onUpdateInventoryFilter,
                 onUpdateInventorySort = onUpdateInventorySort,
+                onPreviewCosmetic = onPreviewCosmetic,
+                onClearCosmeticPreview = onClearCosmeticPreview,
+                onConfirmCosmeticSelection = onConfirmCosmeticSelection,
             )
         }
     }

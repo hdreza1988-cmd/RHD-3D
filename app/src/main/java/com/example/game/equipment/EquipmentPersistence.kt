@@ -2,6 +2,7 @@ package com.example.game.equipment
 
 import com.example.game.character.ArmAttachment
 import com.example.game.character.ArmorPlating
+import com.example.game.cosmetic.MechCosmeticCatalog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -18,6 +19,7 @@ data class PersistedEquipmentState(
     val legacyArmorTier: ArmorPlating = ArmorPlating.STANDARD_CHASSIS,
     val hasDiscoveredCairn: Boolean = false,
     val currencies: Map<String, Int> = emptyMap(),
+    val confirmedCosmeticId: String = MechCosmeticCatalog.DEFAULT_ID,
 )
 
 /**
@@ -67,6 +69,7 @@ class EquipmentPersistence(private val file: File?) {
             root.put("armAttachment", state.armAttachment.name)
             root.put("legacyArmorTier", state.legacyArmorTier.name)
             root.put("hasDiscoveredCairn", state.hasDiscoveredCairn)
+            root.put("confirmedCosmeticId", MechCosmeticCatalog.findOrDefault(state.confirmedCosmeticId).id)
 
             val currObj = JSONObject()
             for ((k, v) in state.currencies) {
@@ -122,6 +125,9 @@ class EquipmentPersistence(private val file: File?) {
             val legacyArmor = parseEnum<ArmorPlating>(root.optString("legacyArmorTier"))
                 ?: ArmorPlating.STANDARD_CHASSIS
             val discovered = root.optBoolean("hasDiscoveredCairn", false)
+            val confirmedCosmeticId = MechCosmeticCatalog.findOrDefault(
+                root.optString("confirmedCosmeticId").takeIf { it.isNotBlank() },
+            ).id
 
             val currencies = mutableMapOf<String, Int>()
             val currObj = root.optJSONObject("currencies")
@@ -224,6 +230,7 @@ class EquipmentPersistence(private val file: File?) {
                 legacyArmorTier = legacyArmor,
                 hasDiscoveredCairn = discovered,
                 currencies = currencies,
+                confirmedCosmeticId = confirmedCosmeticId,
             )
         }
 

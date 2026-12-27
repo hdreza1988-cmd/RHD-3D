@@ -35,31 +35,32 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        hideSystemBars()
         setContent {
             MyApplicationTheme {
                 GameScreen(viewModel = gameViewModel)
             }
         }
+        window.decorView.post { hideSystemBars(allowHide = true) }
     }
 
     override fun onResume() {
         super.onResume()
-        hideSystemBars()
+        hideSystemBars(allowHide = window.decorView.isAttachedToWindow)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            hideSystemBars()
+            hideSystemBars(allowHide = true)
         }
     }
 
-    private fun hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+    private fun hideSystemBars(allowHide: Boolean) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        if (allowHide) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 }

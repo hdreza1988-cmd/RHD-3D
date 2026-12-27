@@ -39,8 +39,9 @@ fun GameScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val density = LocalDensity.current.density
 
-    // Smooth monotonic frame loop synced with display vsync (steps only when SANDBOX simulation is active)
-    LaunchedEffect(viewModel) {
+    // Smooth monotonic frame loop synced with display vsync (runs only during active SANDBOX gameplay)
+    LaunchedEffect(viewModel, uiState.sessionStage) {
+        if (uiState.sessionStage != GameSessionStage.SANDBOX) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { now ->
@@ -139,6 +140,9 @@ fun GameScreen(
                 onSelectInventoryCategory = viewModel::selectInventoryCategory,
                 onUpdateInventoryFilter = viewModel::updateInventoryFilter,
                 onUpdateInventorySort = viewModel::updateInventorySort,
+                onPreviewCosmetic = viewModel::previewCosmetic,
+                onClearCosmeticPreview = viewModel::clearCosmeticPreview,
+                onConfirmCosmeticSelection = viewModel::confirmCosmeticSelection,
             )
         }
 

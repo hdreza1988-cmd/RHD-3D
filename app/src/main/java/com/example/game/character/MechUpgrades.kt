@@ -116,4 +116,8 @@ data class MechLoadout(
     val armorPlating: ArmorPlating = ArmorPlating.STANDARD_CHASSIS,
     val equipment: EquippedEquipmentSnapshot = EquippedEquipmentSnapshot.defaultVanguard(),
     val attributes: MechAttributes = EquipmentStatsCalculator.evaluate(equipment).attributes,
-)
+    val cosmeticId: String = com.example.game.cosmetic.MechCosmeticCatalog.DEFAULT_ID,
+) {
+    val cosmeticDesign: com.example.game.cosmetic.MechCosmeticDesign
+        get() = com.example.game.cosmetic.MechCosmeticCatalog.findOrDefault(cosmeticId)
+}

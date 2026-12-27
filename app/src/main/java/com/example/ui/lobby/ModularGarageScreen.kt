@@ -23,13 +23,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.RotateLeft
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
@@ -51,6 +54,7 @@ import com.example.game.GameUiState
 import com.example.game.GarageTab
 import com.example.game.character.ArmAttachment
 import com.example.game.character.ArmorPlating
+import com.example.game.cosmetic.MechCosmeticCatalog
 import com.example.game.equipment.EquipmentInstance
 import com.example.game.equipment.EquipmentRarity
 import com.example.game.equipment.EquipmentSet
@@ -59,6 +63,7 @@ import com.example.game.equipment.InventoryCategory
 import com.example.game.equipment.InventoryFilter
 import com.example.game.equipment.InventorySortOption
 import com.example.ui.components.IndustrialIconButton
+import com.example.ui.garage.GarageCosmeticsTab
 import com.example.ui.garage.GarageEquipmentTab
 import com.example.ui.garage.GarageForgeTab
 import com.example.ui.garage.GarageInventoryTab
@@ -114,6 +119,9 @@ internal fun ModularGarageView(
     onSelectInventoryCategory: (InventoryCategory) -> Unit,
     onUpdateInventoryFilter: (InventoryFilter) -> Unit,
     onUpdateInventorySort: (InventorySortOption) -> Unit,
+    onPreviewCosmetic: (String) -> Unit,
+    onClearCosmeticPreview: () -> Unit,
+    onConfirmCosmeticSelection: () -> Unit,
 ) {
     val loadout = uiState.previewLoadout
 
@@ -195,6 +203,7 @@ internal fun ModularGarageView(
                                 GarageTab.LOADOUT -> Icons.Filled.Shield
                                 GarageTab.INVENTORY -> Icons.Filled.Inventory2
                                 GarageTab.FORGE -> Icons.Filled.Construction
+                                GarageTab.COSMETICS -> Icons.Filled.Palette
                             }
                             IndustrialIconButton(
                                 onClick = { onSelectGarageTab(tab) },
@@ -327,6 +336,52 @@ internal fun ModularGarageView(
                                     .fillMaxSize()
                                     .testTag("mech_hangar_canvas"),
                             )
+
+                            // Subtle top-left status badge when browsing Cosmetics
+                            if (uiState.garageTab == GarageTab.COSMETICS) {
+                                val displayedCosmetic = MechCosmeticCatalog.findOrDefault(
+                                    uiState.previewCosmeticId ?: uiState.confirmedCosmeticId,
+                                )
+                                val isPendingPreview = uiState.previewCosmeticId != null &&
+                                    uiState.previewCosmeticId != uiState.confirmedCosmeticId
+                                val badgeColor = if (isPendingPreview) IndustrialCyan else StatusSuccess
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = CharcoalBase.copy(alpha = 0.86f),
+                                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.8f)),
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
+                                        .testTag("cosmetic_preview_badge")
+                                        .semantics {
+                                            contentDescription = if (isPendingPreview) {
+                                                "Previewing ${displayedCosmetic.code} ${displayedCosmetic.name}"
+                                            } else {
+                                                "Active cosmetic ${displayedCosmetic.code} ${displayedCosmetic.name}"
+                                            }
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPendingPreview) Icons.Filled.Visibility else Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = badgeColor,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                        Text(
+                                            text = displayedCosmetic.code,
+                                            color = badgeColor,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
 
                             // Compact top-right rotate buttons only
                             Row(
@@ -469,6 +524,15 @@ internal fun ModularGarageView(
                                 onToggleCombineSelection = onToggleForgeCombineSelection,
                                 onClearCombineSelection = onClearForgeCombineSelection,
                                 onExecuteCombine = onExecuteForgeCombine,
+                            )
+                        }
+                        GarageTab.COSMETICS -> {
+                            GarageCosmeticsTab(
+                                confirmedCosmeticId = uiState.confirmedCosmeticId,
+                                previewCosmeticId = uiState.previewCosmeticId,
+                                onPreviewCosmetic = onPreviewCosmetic,
+                                onClearPreview = onClearCosmeticPreview,
+                                onConfirmSelection = onConfirmCosmeticSelection,
                             )
                         }
                     }

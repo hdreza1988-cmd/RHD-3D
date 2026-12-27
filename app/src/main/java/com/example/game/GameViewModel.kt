@@ -7,6 +7,7 @@ import com.example.game.character.ArmorPlating
 import com.example.game.character.FacingDirection8
 import com.example.game.character.LocomotionState
 import com.example.game.character.MechLoadout
+import com.example.game.cosmetic.MechCosmeticCatalog
 import com.example.game.equipment.AuxiliaryInventoryItem
 import com.example.game.equipment.CombineValidation
 import com.example.game.equipment.EquipmentComparison
@@ -50,6 +51,7 @@ enum class GarageTab(val label: String) {
     LOADOUT("LOADOUT"),
     INVENTORY("INVENTORY"),
     FORGE("FORGE"),
+    COSMETICS("STYLE"),
 }
 
 /**
@@ -76,6 +78,8 @@ data class GameUiState(
     val previewLoadout: MechLoadout = MechLoadout(),
     val previewCandidate: EquipmentInstance? = null,
     val previewComparison: EquipmentComparison? = null,
+    val confirmedCosmeticId: String = MechCosmeticCatalog.DEFAULT_ID,
+    val previewCosmeticId: String? = null,
     val selectedEquipmentSlot: EquipmentSlot = EquipmentSlot.HELMET,
     val allEquipment: List<EquipmentInstance> = emptyList(),
     val filteredEquipment: List<EquipmentInstance> = emptyList(),
@@ -138,6 +142,7 @@ class GameViewModel : ViewModel() {
             armorPlating = equipmentRepository.state.legacyArmorTier,
             equipment = snap,
             attributes = eval.attributes,
+            cosmeticId = equipmentRepository.state.confirmedCosmeticId,
         )
         return GameUiState(
             playerX = engine.playerX,
@@ -146,6 +151,8 @@ class GameViewModel : ViewModel() {
             facing8 = engine.currentPose.facing8,
             mechLoadout = loadout,
             previewLoadout = loadout,
+            confirmedCosmeticId = equipmentRepository.state.confirmedCosmeticId,
+            previewCosmeticId = null,
             allEquipment = equipmentRepository.state.inventory,
             filteredEquipment = equipmentRepository.queryInventory(InventoryFilter(), InventorySortOption.RARITY_DESC),
             equippedIdsBySlot = equipmentRepository.state.equippedIds,
@@ -165,9 +172,12 @@ class GameViewModel : ViewModel() {
         if (hasAttachedStorage) return
         hasAttachedStorage = true
         val file = File(filesDir, EquipmentPersistence.FILE_NAME)
-        equipmentRepository.attachStorageFile(file, reloadExisting = true)
-        syncEngineFromRepository()
-        refreshEquipmentState()
+        val hasExistingSave = file.exists() && file.length() > 0L
+        equipmentRepository.attachStorageFile(file, reloadExisting = hasExistingSave)
+        if (hasExistingSave) {
+            syncEngineFromRepository()
+            refreshEquipmentState()
+        }
     }
 
     fun attachStorageFileForTesting(file: File, reloadExisting: Boolean = true) {
@@ -186,6 +196,7 @@ class GameViewModel : ViewModel() {
             armorPlating = repoState.legacyArmorTier,
             equipment = snap,
             attributes = eval.attributes,
+            cosmeticId = repoState.confirmedCosmeticId,
         )
         engine.restorePersistedState(restoredLoadout, repoState.hasDiscoveredCairn)
     }
@@ -241,6 +252,7 @@ class GameViewModel : ViewModel() {
                 hasActiveSandboxSession = true,
                 previewCandidate = null,
                 previewComparison = null,
+                previewCosmeticId = null,
                 previewLoadout = engine.mechLoadout,
                 isPaused = false,
                 isSettingsOpen = false,
@@ -286,6 +298,7 @@ class GameViewModel : ViewModel() {
                 sessionStage = GameSessionStage.LOBBY,
                 previewCandidate = null,
                 previewComparison = null,
+                previewCosmeticId = null,
                 previewLoadout = engine.mechLoadout,
                 isPaused = false,
                 isSettingsOpen = false,
@@ -320,9 +333,11 @@ class GameViewModel : ViewModel() {
         val comparison = equipmentRepository.compareCandidate(candidate)
         val previewSnap = engine.mechLoadout.equipment.withReplacedSlot(candidate, candidate.slot)
         val previewAttrs = comparison.candidate
+        val effectiveCosmetic = _uiState.value.previewCosmeticId ?: engine.mechLoadout.cosmeticId
         val previewRig = engine.mechLoadout.copy(
             equipment = previewSnap,
             attributes = previewAttrs,
+            cosmeticId = effectiveCosmetic,
         )
         _uiState.update {
             it.copy(
@@ -338,11 +353,60 @@ class GameViewModel : ViewModel() {
 
     fun clearEquipmentPreview() {
         _uiState.update {
+            val effectiveCosmetic = it.previewCosmeticId ?: engine.mechLoadout.cosmeticId
             it.copy(
                 previewCandidate = null,
                 previewComparison = null,
-                previewLoadout = engine.mechLoadout,
+                previewLoadout = engine.mechLoadout.copy(cosmeticId = effectiveCosmetic),
             )
+        }
+    }
+
+    // --- 30-Design Cosmetic Gallery (Free Preview Separate from Confirmed Selection) ---
+
+    fun previewCosmetic(cosmeticId: String) {
+        val valid = MechCosmeticCatalog.findById(cosmeticId) ?: return
+        _uiState.update { current ->
+            current.copy(
+                previewCosmeticId = valid.id,
+                previewLoadout = current.previewLoadout.copy(cosmeticId = valid.id),
+            )
+        }
+        _frameTick.value = _frameTick.value + 1L
+    }
+
+    fun clearCosmeticPreview() {
+        _uiState.update { current ->
+            current.copy(
+                previewCosmeticId = null,
+                previewLoadout = current.previewLoadout.copy(cosmeticId = engine.mechLoadout.cosmeticId),
+            )
+        }
+        _frameTick.value = _frameTick.value + 1L
+    }
+
+    fun confirmCosmeticSelection() {
+        val targetId = _uiState.value.previewCosmeticId ?: return
+        when (val res = equipmentRepository.updateConfirmedCosmetic(targetId)) {
+            is OperationResult.Success -> {
+                syncEngineFromRepository()
+                _frameTick.value = _frameTick.value + 1L
+                refreshEquipmentState(
+                    statusMessage = res.message,
+                    clearPreview = false,
+                )
+                _uiState.update { current ->
+                    current.copy(
+                        confirmedCosmeticId = res.value,
+                        previewCosmeticId = null,
+                        mechLoadout = engine.mechLoadout,
+                        previewLoadout = current.previewLoadout.copy(cosmeticId = res.value),
+                    )
+                }
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
         }
     }
 
@@ -592,19 +656,24 @@ class GameViewModel : ViewModel() {
 
         val currentPreviewCand = if (clearPreview) null else _uiState.value.previewCandidate?.let { byId[it.id] }
         val previewComparison = currentPreviewCand?.let { equipmentRepository.compareCandidate(it) }
+        val activeCosmeticPreviewId = _uiState.value.previewCosmeticId
+        val effectiveCosmeticId = activeCosmeticPreviewId ?: engine.mechLoadout.cosmeticId
         val previewRig = if (currentPreviewCand != null && previewComparison != null) {
             engine.mechLoadout.copy(
                 equipment = engine.mechLoadout.equipment.withReplacedSlot(currentPreviewCand, currentPreviewCand.slot),
                 attributes = previewComparison.candidate,
+                cosmeticId = effectiveCosmeticId,
             )
         } else {
-            engine.mechLoadout
+            engine.mechLoadout.copy(cosmeticId = effectiveCosmeticId)
         }
 
         _uiState.update {
             it.copy(
                 mechLoadout = engine.mechLoadout,
                 previewLoadout = previewRig,
+                confirmedCosmeticId = repoState.confirmedCosmeticId,
+                previewCosmeticId = activeCosmeticPreviewId,
                 previewCandidate = currentPreviewCand,
                 previewComparison = previewComparison,
                 allEquipment = repoState.inventory,
@@ -769,7 +838,7 @@ class GameViewModel : ViewModel() {
                 facing8 = engine.currentPose.facing8,
                 locomotion = engine.currentPose.locomotion,
                 mechLoadout = engine.mechLoadout,
-                previewLoadout = if (it.previewCandidate == null) engine.mechLoadout else it.previewLoadout,
+                previewLoadout = if (it.previewCandidate == null && it.previewCosmeticId == null) engine.mechLoadout else it.previewLoadout,
                 currentAmmo = engine.currentAmmo,
                 magazineCapacity = engine.magazineCapacity,
                 isReloading = engine.isReloading,

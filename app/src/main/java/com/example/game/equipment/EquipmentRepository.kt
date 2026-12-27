@@ -2,6 +2,7 @@ package com.example.game.equipment
 
 import com.example.game.character.ArmAttachment
 import com.example.game.character.ArmorPlating
+import com.example.game.cosmetic.MechCosmeticCatalog
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
@@ -13,6 +14,7 @@ data class EquipmentRepositoryState(
     val legacyArmorTier: ArmorPlating,
     val hasDiscoveredCairn: Boolean,
     val currencies: Map<String, Int>,
+    val confirmedCosmeticId: String = MechCosmeticCatalog.DEFAULT_ID,
 ) {
     val equippedBySlot: Map<EquipmentSlot, EquipmentInstance?>
         get() {
@@ -66,6 +68,7 @@ class EquipmentRepository(
                 legacyArmorTier = loaded.legacyArmorTier,
                 hasDiscoveredCairn = loaded.hasDiscoveredCairn,
                 currencies = loaded.currencies,
+                confirmedCosmeticId = MechCosmeticCatalog.findOrDefault(loaded.confirmedCosmeticId).id,
             )
         }
         val starter = createFreeDevelopmentStarterState()
@@ -86,6 +89,7 @@ class EquipmentRepository(
                     legacyArmorTier = loaded.legacyArmorTier,
                     hasDiscoveredCairn = loaded.hasDiscoveredCairn,
                     currencies = loaded.currencies,
+                    confirmedCosmeticId = MechCosmeticCatalog.findOrDefault(loaded.confirmedCosmeticId).id,
                 )
                 return
             }
@@ -316,6 +320,16 @@ class EquipmentRepository(
         return filtered.sortedWith(comparator)
     }
 
+    fun updateConfirmedCosmetic(cosmeticId: String): OperationResult<String> {
+        val valid = MechCosmeticCatalog.findById(cosmeticId)
+            ?: return OperationResult.Failure("Cosmetic design not found")
+        if (state.confirmedCosmeticId != valid.id) {
+            state = state.copy(confirmedCosmeticId = valid.id)
+            persistCurrent()
+        }
+        return OperationResult.Success(valid.id, "Applied ${valid.code}")
+    }
+
     fun updateWeaponAndProgression(
         armAttachment: ArmAttachment = state.armAttachment,
         legacyArmorTier: ArmorPlating = state.legacyArmorTier,
@@ -352,6 +366,7 @@ class EquipmentRepository(
             legacyArmorTier = s.legacyArmorTier,
             hasDiscoveredCairn = s.hasDiscoveredCairn,
             currencies = s.currencies,
+            confirmedCosmeticId = MechCosmeticCatalog.findOrDefault(s.confirmedCosmeticId).id,
         )
 
     companion object {
