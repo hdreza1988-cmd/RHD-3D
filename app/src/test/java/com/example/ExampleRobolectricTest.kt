@@ -293,4 +293,26 @@ class ExampleRobolectricTest {
         composeTestRule.onNode(androidx.compose.ui.test.hasContentDescription("SIEGE CANNON", substring = true)).assertIsDisplayed()
         composeTestRule.onNode(androidx.compose.ui.test.hasContentDescription("JUGGERNAUT III", substring = true)).assertIsDisplayed()
     }
+
+    @Test
+    fun mainActivity_configuresImmersiveHiddenSystemBars() {
+        val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+            .create()
+            .resume()
+        val activity = controller.get()
+        val insetsController = androidx.core.view.WindowCompat.getInsetsController(
+            activity.window,
+            activity.window.decorView,
+        )
+        assertEquals(
+            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
+            insetsController.systemBarsBehavior,
+        )
+        activity.onWindowFocusChanged(true)
+        assertEquals(
+            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
+            insetsController.systemBarsBehavior,
+        )
+        controller.pause().stop().destroy()
+    }
 }
