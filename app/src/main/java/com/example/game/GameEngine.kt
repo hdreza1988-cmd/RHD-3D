@@ -5,6 +5,7 @@ import com.example.game.character.CharacterAnimator
 import com.example.game.character.CharacterPose
 import com.example.game.projection.Projection25D
 import com.example.game.projection.WorldPoint
+import com.example.game.render.DayNightCycle
 import com.example.game.render.ParticleSystem
 import com.example.game.render.ProjectileSystem
 import com.example.game.world.DesertWorld
@@ -31,6 +32,7 @@ class GameEngine(
     val particles = ParticleSystem()
     val projectiles = ProjectileSystem()
     val wildlife = WildlifeSystem(world)
+    val dayNight = DayNightCycle()
 
     var playerX: Float = world.spawnX
         private set
@@ -142,6 +144,9 @@ class GameEngine(
     fun step(dt: Float) {
         val safeDt = dt.coerceIn(0f, 0.05f)
         elapsedTimeSec += safeDt
+        dayNight.update(safeDt)
+        projection.shadowOffsetXPerMeter = dayNight.shadowOffsetXPerMeter
+        projection.shadowOffsetYPerMeter = dayNight.shadowOffsetYPerMeter
 
         // Map screen-space joystick input into world ground direction honoring camera tilt
         projection.mapJoystickToWorldDirection(joystickX, joystickY, scratchDir)
@@ -161,6 +166,8 @@ class GameEngine(
         }
 
         // Move and resolve sliding collisions against world boundaries, structures, rocks, and props
+        val prevX = playerX
+        val prevY = playerY
         playerX += velocityX * safeDt
         playerY += velocityY * safeDt
         resolveCollisions()
@@ -174,11 +181,19 @@ class GameEngine(
             }
         }
 
-        // Advance articulated character animation & trigger dust puffs on footsteps
-        val stepped = animator.update(safeDt, velocityX, velocityY, maxSpeedMetersPerSec, reloadProgress)
+        // Advance articulated character animation using actual post-collision speed & trigger dust behind exact striking boot
+        val animVx = if (safeDt > 1e-4f) (playerX - prevX) / safeDt else velocityX
+        val animVy = if (safeDt > 1e-4f) (playerY - prevY) / safeDt else velocityY
+        val stepped = animator.update(safeDt, animVx, animVy, maxSpeedMetersPerSec, reloadProgress)
         if (stepped) {
-            val isRunning = hypot(velocityX, velocityY) > maxSpeedMetersPerSec * 0.6f
-            particles.emitFootstep(playerX, playerY, isRunning)
+            val isRunning = hypot(animVx, animVy) > maxSpeedMetersPerSec * 0.6f
+            particles.emitFootstep(
+                wx = playerX,
+                wy = playerY,
+                facingAngleRad = animator.facingAngleRad,
+                isLeftFoot = animator.lastFootstepIsLeft,
+                isRunning = isRunning,
+            )
         }
 
         if (fireCooldownSec > 0f) {

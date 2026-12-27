@@ -84,9 +84,9 @@ class Projection25D {
     var cameraY: Float = 0f
 
     // Sun direction vector projecting shadows onto ground (+X East, +Y South)
-    // Afternoon sun from West-Northwest creates dramatic diagonal shadows.
-    val shadowOffsetXPerMeter: Float = 0.82f
-    val shadowOffsetYPerMeter: Float = 0.52f
+    // Afternoon sun from West-Northwest creates dramatic diagonal shadows; updated by DayNightCycle.
+    var shadowOffsetXPerMeter: Float = 0.82f
+    var shadowOffsetYPerMeter: Float = 0.52f
 
     fun configure(
         viewportWidth: Float,

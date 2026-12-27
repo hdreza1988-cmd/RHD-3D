@@ -5,11 +5,13 @@ import android.graphics.Color
 import com.example.game.projection.Projection25D
 import com.example.game.projection.ScreenPoint
 import com.example.game.settings.QualityPreset
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Lightweight pre-allocated particle pool for footstep dust puffs and drifting desert motes.
+ * Lightweight pre-allocated particle pool for subtle directional boot-dust wisps,
+ * kicked sand grains, and drifting desert ambient motes.
  * Zero object allocations occur during update or draw.
  */
 class ParticleSystem {
@@ -23,8 +25,11 @@ class ParticleSystem {
         var vy: Float = 0f,
         var vz: Float = 0f,
         var age: Float = 0f,
-        var life: Float = 0.5f,
-        var size: Float = 0.22f,
+        var life: Float = 0.45f,
+        var size: Float = 0.14f,
+        var drag: Float = 0.90f,
+        var peakAlpha: Float = 72f,
+        var isGrain: Boolean = false,
     )
 
     private class AmbientMote(
@@ -37,11 +42,15 @@ class ParticleSystem {
         var sizePx: Float = 3f,
     )
 
-    private val puffs = Array(28) { DustPuff() }
+    private val puffs = Array(48) { DustPuff() }
     private var nextPuffIndex = 0
     private val motes = Array(38) { AmbientMote() }
     private val scratch = ScreenPoint()
     private var elapsedTime = 0f
+    private var spawnSeed = 17
+
+    var activePuffCount: Int = 0
+        private set
 
     init {
         val rng = Random(99173L)
@@ -56,33 +65,103 @@ class ParticleSystem {
         }
     }
 
+    /**
+     * Backward-compatible overload emitting centered footstep dust.
+     */
     fun emitFootstep(wx: Float, wy: Float, isRunning: Boolean) {
-        val count = if (isRunning) 2 else 1
-        for (i in 0 until count) {
-            val p = puffs[nextPuffIndex]
-            nextPuffIndex = (nextPuffIndex + 1) % puffs.size
+        emitFootstep(wx, wy, facingAngleRad = 0f, isLeftFoot = true, isRunning = isRunning)
+    }
+
+    /**
+     * Emits subtle sand dust wisps right behind the alternating stepping boot's heel,
+     * drifting gently opposite the explorer's movement/facing vector.
+     */
+    fun emitFootstep(
+        wx: Float,
+        wy: Float,
+        facingAngleRad: Float,
+        isLeftFoot: Boolean,
+        isRunning: Boolean,
+    ) {
+        val fwdX = cos(facingAngleRad)
+        val fwdY = sin(facingAngleRad)
+        val rightX = -fwdY
+        val rightY = fwdX
+        val side = if (isLeftFoot) -1f else 1f
+
+        // Spawn point tucked directly behind the stepping boot's heel
+        val bootX = wx - fwdX * 0.16f + rightX * (side * 0.135f)
+        val bootY = wy - fwdY * 0.16f + rightY * (side * 0.135f)
+
+        val wispCount = if (isRunning) 2 else 1
+        for (i in 0 until wispCount) {
+            val p = nextPuff()
+            val j = ((spawnSeed++ * 37) and 15) / 15f - 0.5f
+            val latSpread = (j * 0.55f + (if (i == 0) side * 0.18f else -side * 0.14f))
+            val kick = if (isRunning) (1.05f + i * 0.35f) else (0.52f + i * 0.16f)
+
             p.active = true
-            val spread = if (i == 0) -0.14f else 0.14f
-            p.wx = wx + spread
-            p.wy = wy + (if (i == 0) 0.05f else -0.05f)
-            p.wz = 0.05f
-            p.vx = spread * 1.8f + 0.35f
-            p.vy = -0.1f + i * 0.18f
-            p.vz = if (isRunning) 0.85f else 0.48f
+            p.isGrain = false
+            p.wx = bootX + rightX * (j * 0.10f) - fwdX * (i * 0.08f)
+            p.wy = bootY + rightY * (j * 0.10f) - fwdY * (i * 0.08f)
+            p.wz = 0.03f + i * 0.02f
+            p.vx = -fwdX * kick + rightX * latSpread
+            p.vy = -fwdY * kick + rightY * latSpread
+            p.vz = if (isRunning) (0.52f + i * 0.18f) else 0.28f
             p.age = 0f
-            p.life = if (isRunning) 0.56f else 0.42f
-            p.size = if (isRunning) 0.25f else 0.18f
+            p.life = if (isRunning) (0.56f + i * 0.12f) else 0.44f
+            p.size = if (isRunning) (0.165f + i * 0.05f) else 0.135f
+            p.drag = 0.90f
+            p.peakAlpha = if (isRunning) (108f - i * 16f) else 74f
         }
+
+        // Tiny subtle kicked sand grains trailing behind the heel
+        val grainCount = if (isRunning) 2 else 1
+        for (i in 0 until grainCount) {
+            val p = nextPuff()
+            val j = ((spawnSeed++ * 53) and 15) / 15f - 0.5f
+            val backSpd = if (isRunning) (1.35f + i * 0.45f) else 0.72f
+            val latSpd = j * (if (isRunning) 0.95f else 0.48f)
+
+            p.active = true
+            p.isGrain = true
+            p.wx = bootX + rightX * (j * 0.07f)
+            p.wy = bootY + rightY * (j * 0.07f)
+            p.wz = 0.04f
+            p.vx = -fwdX * backSpd + rightX * latSpd
+            p.vy = -fwdY * backSpd + rightY * latSpd
+            p.vz = if (isRunning) (0.92f + i * 0.22f) else 0.48f
+            p.age = 0f
+            p.life = if (isRunning) (0.38f + i * 0.08f) else 0.28f
+            p.size = if (isRunning) 0.042f else 0.032f
+            p.drag = 0.94f
+            p.peakAlpha = if (isRunning) 138f else 98f
+        }
+        recountActivePuffs()
+    }
+
+    private fun nextPuff(): DustPuff {
+        val p = puffs[nextPuffIndex]
+        nextPuffIndex = (nextPuffIndex + 1) % puffs.size
+        return p
+    }
+
+    private fun recountActivePuffs() {
+        var c = 0
+        for (p in puffs) if (p.active) c++
+        activePuffCount = c
     }
 
     fun clearPuffs() {
         for (p in puffs) p.active = false
+        activePuffCount = 0
     }
 
     fun update(dt: Float, worldMinX: Float, worldMaxX: Float, worldMinY: Float, worldMaxY: Float) {
         val safeDt = dt.coerceIn(0f, 0.05f)
         elapsedTime += safeDt
 
+        var active = 0
         for (p in puffs) {
             if (!p.active) continue
             p.age += safeDt
@@ -93,8 +172,17 @@ class ParticleSystem {
             p.wx += p.vx * safeDt
             p.wy += p.vy * safeDt
             p.wz += p.vz * safeDt
-            p.vz *= 0.94f
+            p.vx *= p.drag
+            p.vy *= p.drag
+            if (p.isGrain) {
+                p.vz -= 4.2f * safeDt
+                if (p.wz < 0.02f) p.wz = 0.02f
+            } else {
+                p.vz *= 0.92f
+            }
+            active++
         }
+        activePuffCount = active
 
         for (m in motes) {
             m.wx += m.speedX * safeDt
@@ -109,17 +197,44 @@ class ParticleSystem {
         proj: Projection25D,
         cache: RenderCache,
         quality: QualityPreset,
+        dustColor: Int = Color.rgb(234, 206, 162),
     ) {
         if (!quality.drawFootstepDust) return
         val fill = cache.fillPaint
+        val dr = Color.red(dustColor)
+        val dg = Color.green(dustColor)
+        val db = Color.blue(dustColor)
+
         for (p in puffs) {
             if (!p.active) continue
             val t = (p.age / p.life).coerceIn(0f, 1f)
-            val alpha = ((1f - t) * (1f - t) * 135f).toInt().coerceIn(0, 255)
-            val r = proj.widthToPixels(p.size * (0.7f + t * 1.15f))
+            // Soft quick rise then smooth fade-out
+            val envelope = if (t < 0.16f) (t / 0.16f) else (1f - (t - 0.16f) / 0.84f)
+            val fade = envelope * envelope
+            val alpha = (fade * p.peakAlpha).toInt().coerceIn(0, 255)
+            if (alpha <= 2) continue
+
             proj.project(p.wx, p.wy, p.wz, scratch)
-            fill.color = Color.argb(alpha, 234, 206, 162)
-            canvas.drawCircle(scratch.x, scratch.y, r, fill)
+            if (p.isGrain) {
+                val r = proj.widthToPixels(p.size).coerceAtLeast(1.3f)
+                fill.color = Color.argb(alpha, (dr * 0.86f).toInt(), (dg * 0.82f).toInt(), (db * 0.78f).toInt())
+                canvas.drawCircle(scratch.x, scratch.y, r, fill)
+            } else {
+                val grow = 0.72f + t * 1.45f
+                val rx = proj.widthToPixels(p.size * grow)
+                val ry = proj.depthToPixels(p.size * grow * 0.92f).coerceAtLeast(rx * 0.45f)
+                if (quality.drawSoftShadows) {
+                    fill.color = Color.argb((alpha * 0.45f).toInt(), dr, dg, db)
+                    cache.rectA.set(scratch.x - rx * 1.38f, scratch.y - ry * 1.30f, scratch.x + rx * 1.38f, scratch.y + ry * 1.30f)
+                    canvas.drawOval(cache.rectA, fill)
+                }
+                val hr = (dr + 20).coerceAtMost(255)
+                val hg = (dg + 18).coerceAtMost(255)
+                val hb = (db + 16).coerceAtMost(255)
+                fill.color = Color.argb(alpha, hr, hg, hb)
+                cache.rectA.set(scratch.x - rx, scratch.y - ry, scratch.x + rx, scratch.y + ry)
+                canvas.drawOval(cache.rectA, fill)
+            }
         }
     }
 
@@ -128,10 +243,17 @@ class ParticleSystem {
         proj: Projection25D,
         cache: RenderCache,
         quality: QualityPreset,
+        dustColor: Int = Color.rgb(255, 242, 208),
+        nightFactor: Float = 0f,
     ) {
         if (!quality.drawDustMotes) return
         val limit = quality.maxDustMotes.coerceAtMost(motes.size)
         val fill = cache.fillPaint
+        val dr = Color.red(dustColor)
+        val dg = Color.green(dustColor)
+        val db = Color.blue(dustColor)
+        val maxAlpha = (85f * (1f - nightFactor * 0.48f)).coerceIn(32f, 92f)
+
         for (i in 0 until limit) {
             val m = motes[i]
             val bobZ = m.wz + sin(elapsedTime * 1.1f + m.phase) * 0.35f
@@ -142,7 +264,7 @@ class ParticleSystem {
                 continue
             }
             val shimmer = (0.45f + 0.55f * sin(elapsedTime * 2.2f + m.phase)).coerceIn(0.2f, 1f)
-            fill.color = Color.argb((85f * shimmer).toInt(), 255, 242, 208)
+            fill.color = Color.argb((maxAlpha * shimmer).toInt(), dr, dg, db)
             canvas.drawCircle(scratch.x, scratch.y, m.sizePx * proj.zoom.coerceIn(0.75f, 1.3f), fill)
         }
     }

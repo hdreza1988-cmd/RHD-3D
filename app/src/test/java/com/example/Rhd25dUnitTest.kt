@@ -332,5 +332,178 @@ class Rhd25dUnitTest {
         assertEquals(35f, engine.projection.pitchDegrees, 0.001f)
         assertEquals(0.99f, engine.projection.zoom, 0.001f)
     }
+
+    @Test
+    fun dayNightCycle_progressesAcrossPhasesRotatesShadowsAndStaysReadable() {
+        val cycle = com.example.game.render.DayNightCycle()
+        assertEquals(com.example.game.render.DayPhase.MORNING, cycle.phase)
+        assertTrue("Morning should be daylight", cycle.nightFactor < 0.05f)
+
+        cycle.setTimeOfDay(0.25f)
+        assertEquals(com.example.game.render.DayPhase.DAWN, cycle.phase)
+        assertTrue("Dawn sun should illuminate with warm light", cycle.shadowAlphaScale > 0.5f)
+
+        cycle.setTimeOfDay(0.32f)
+        val morningShadowX = cycle.shadowOffsetXPerMeter
+
+        cycle.setTimeOfDay(0.52f)
+        assertEquals(com.example.game.render.DayPhase.DAY, cycle.phase)
+        assertEquals(0f, cycle.nightFactor, 0.01f)
+
+        cycle.setTimeOfDay(0.68f)
+        assertEquals(com.example.game.render.DayPhase.GOLDEN_HOUR, cycle.phase)
+        val eveningShadowX = cycle.shadowOffsetXPerMeter
+        assertTrue(
+            "Shadow X offset should sweep from East to West across the day ($morningShadowX vs $eveningShadowX)",
+            morningShadowX * eveningShadowX < 0f,
+        )
+
+        cycle.setTimeOfDay(0.76f)
+        assertEquals(com.example.game.render.DayPhase.DUSK, cycle.phase)
+        assertTrue("Dusk should trigger warm local glows", cycle.warmLightIntensity > 0.25f)
+
+        cycle.setTimeOfDay(0.00f)
+        assertEquals(com.example.game.render.DayPhase.NIGHT, cycle.phase)
+        assertTrue("Midnight should reach full nightFactor", cycle.nightFactor > 0.9f)
+        assertTrue("Midnight should show subtle horizon stars", cycle.starVisibility > 0.8f)
+        val nightAlpha = (cycle.ambientTintColor ushr 24) and 0xFF
+        assertTrue("Night ambient veil must keep world readable (alpha=$nightAlpha)", nightAlpha in 60..135)
+
+        // Wrap-around progression via update(dt)
+        cycle.setTimeOfDay(0.999f)
+        repeat(60) { cycle.update(0.05f) }
+        assertTrue("timeOfDay must wrap smoothly into [0, 1)", cycle.timeOfDay in 0f..1f)
+        assertTrue("Wrapped time should advance past midnight", cycle.timeOfDay < 0.05f)
+    }
+
+    @Test
+    fun bootDustParticles_emitOnMovementSyncLightingAndClearOnReset() {
+        val engine = GameEngine()
+        val initialTime = engine.dayNight.timeOfDay
+        assertEquals(0, engine.particles.activePuffCount)
+
+        // Running right should trigger alternating boot-heel dust wisps & kicked sand grains
+        engine.setJoystickInput(1f, 0f)
+        repeat(45) { engine.step(1f / 60f) }
+        assertTrue("Day/night clock should advance during gameplay", engine.dayNight.timeOfDay != initialTime)
+        assertEquals(engine.dayNight.shadowOffsetXPerMeter, engine.projection.shadowOffsetXPerMeter, 0.001f)
+        assertEquals(engine.dayNight.shadowOffsetYPerMeter, engine.projection.shadowOffsetYPerMeter, 0.001f)
+        assertTrue("Running on sand should emit active dust puffs", engine.particles.activePuffCount > 0)
+
+        // Reset clears active footstep dust immediately
+        engine.resetPlayerToSpawn()
+        assertEquals(0, engine.particles.activePuffCount)
+
+        // Standing still should eventually fade all emitted puffs back to zero
+        engine.particles.emitFootstep(0f, 0f, facingAngleRad = 0f, isLeftFoot = true, isRunning = false)
+        assertTrue(engine.particles.activePuffCount > 0)
+        repeat(40) { engine.step(1f / 60f) }
+        assertEquals("Idle dust puffs should fade out completely", 0, engine.particles.activePuffCount)
+    }
+
+    @Test
+    fun locomotion_blendsSmoothlyAndStaysGroundedAcrossWalkRunAndStop() {
+        val anim = com.example.game.character.CharacterAnimator()
+        val maxSpeed = 6.2f
+
+        // 1. Idle -> slow walk -> full run ramp
+        var prevBob = anim.pose.bodyBobMeters
+        var prevWalkW = anim.pose.walkWeight
+        var prevRunW = anim.pose.runWeight
+        var walkSteps = 0
+        var runSteps = 0
+        var sawHeelStrike = false
+        var sawToeOff = false
+        var maxAbsBob = 0f
+
+        // Slow walk (0.32x maxSpeed) for 1.5s
+        repeat(90) {
+            if (anim.update(1f / 60f, maxSpeed * 0.32f, 0f, maxSpeed)) walkSteps++
+            val p = anim.pose
+            assertTrue("No abrupt bob pop during walk", abs(p.bodyBobMeters - prevBob) < 0.025f)
+            assertTrue("walkWeight must change smoothly", abs(p.walkWeight - prevWalkW) < 0.25f)
+            if (p.leftFootPitch < -0.05f || p.rightFootPitch < -0.05f) sawHeelStrike = true
+            if (p.leftFootPitch > 0.08f || p.rightFootPitch > 0.08f) sawToeOff = true
+            maxAbsBob = maxOf(maxAbsBob, abs(p.bodyBobMeters))
+            prevBob = p.bodyBobMeters
+            prevWalkW = p.walkWeight
+            prevRunW = p.runWeight
+        }
+        assertEquals(LocomotionState.WALK, anim.pose.locomotion)
+        assertTrue("Slow walk should show heel-strike dorsiflexion", sawHeelStrike)
+        assertTrue("Slow walk should show toe-off plantarflexion", sawToeOff)
+        assertTrue("Walk footsteps should fire naturally (got $walkSteps)", walkSteps in 2..6)
+
+        // Ramp into full run (1.0x maxSpeed) for 1.5s
+        repeat(90) {
+            if (anim.update(1f / 60f, maxSpeed, 0f, maxSpeed)) runSteps++
+            val p = anim.pose
+            assertTrue("No abrupt bob pop during walk->run", abs(p.bodyBobMeters - prevBob) < 0.03f)
+            assertTrue("runWeight must blend smoothly", abs(p.runWeight - prevRunW) < 0.22f)
+            assertTrue("At least one foot stays low near ground during stance", minOf(p.leftFootZ, p.rightFootZ) <= 0.19f)
+            maxAbsBob = maxOf(maxAbsBob, abs(p.bodyBobMeters))
+            prevBob = p.bodyBobMeters
+            prevRunW = p.runWeight
+        }
+        assertEquals(LocomotionState.RUN, anim.pose.locomotion)
+        assertTrue("Run cadence ($runSteps) should be faster than slow walk ($walkSteps)", runSteps > walkSteps)
+        assertTrue("Vertical bounce must stay restrained (max=$maxAbsBob)", maxAbsBob < 0.065f)
+
+        // Stop smoothly -> feet return to neutral stance cleanly
+        repeat(90) { anim.update(1f / 60f, 0f, 0f, maxSpeed) }
+        assertEquals(LocomotionState.IDLE, anim.pose.locomotion)
+        assertTrue("Walk weight settles to ~0", anim.pose.walkWeight < 0.05f)
+        assertTrue("Run weight settles to ~0", anim.pose.runWeight < 0.05f)
+        assertTrue("Left foot settles near rest", abs(anim.pose.leftFootF) < 0.04f)
+        assertTrue("Right foot settles near rest", abs(anim.pose.rightFootF) < 0.04f)
+    }
+
+    @Test
+    fun locomotion_handlesAllEightDirectionsRapidTurnsAndFrameRates() {
+        val maxSpeed = 6.2f
+
+        // 1. Verify all 8 directions settle cleanly with zero NaN values
+        for (i in 0 until 8) {
+            val anim = com.example.game.character.CharacterAnimator()
+            val angle = (i * Math.PI / 4.0).toFloat()
+            val vx = kotlin.math.cos(angle) * maxSpeed * 0.75f
+            val vy = kotlin.math.sin(angle) * maxSpeed * 0.75f
+            repeat(60) { anim.update(1f / 60f, vx, vy, maxSpeed) }
+            val p = anim.pose
+            assertFalse(p.bodyRoll.isNaN())
+            assertFalse(p.leftFootF.isNaN())
+            assertFalse(p.pelvisShiftR.isNaN())
+            assertFalse(p.backpackSwayR.isNaN())
+            assertEquals(FacingDirection8.fromAngleRad(angle), p.facing8)
+        }
+
+        // 2. Rapid direction reversal produces smooth bank lean instead of instant snap
+        val turnAnim = com.example.game.character.CharacterAnimator()
+        repeat(30) { turnAnim.update(1f / 60f, maxSpeed, 0f, maxSpeed) }
+        val angleBefore = turnAnim.facingAngleRad
+        turnAnim.update(1f / 60f, -maxSpeed, 0.25f, maxSpeed)
+        val singleFrameDelta = abs(com.example.game.character.CharacterAnimator.wrapAnglePi(turnAnim.facingAngleRad - angleBefore))
+        assertTrue("Turn must not snap 180 deg in a single frame (got $singleFrameDelta)", singleFrameDelta < 1.0f)
+        repeat(6) { turnAnim.update(1f / 60f, -maxSpeed, 0.25f, maxSpeed) }
+        assertTrue("Sharp turning should induce subtle bodyRoll lean", abs(turnAnim.pose.bodyRoll) > 0.015f)
+
+        // 3. Delta-time consistency across 30fps, 60fps, and 120fps over 1.0s
+        fun simulate(fps: Int): Pair<Int, Float> {
+            val a = com.example.game.character.CharacterAnimator()
+            var steps = 0
+            val dt = 1f / fps
+            repeat(fps) {
+                if (a.update(dt, maxSpeed * 0.85f, 0f, maxSpeed)) steps++
+            }
+            return steps to a.pose.stridePhase
+        }
+
+        val (steps30, phase30) = simulate(30)
+        val (steps60, phase60) = simulate(60)
+        val (steps120, phase120) = simulate(120)
+        assertTrue("Footstep counts should stay consistent (30:$steps30 60:$steps60 120:$steps120)", abs(steps30 - steps120) <= 1)
+        assertTrue("60fps vs 120fps stride phase should match closely ($phase60 vs $phase120)", abs(com.example.game.character.CharacterAnimator.wrapAnglePi(phase60 - phase120)) < 0.35f)
+        assertTrue("30fps vs 60fps stride phase should match closely ($phase30 vs $phase60)", abs(com.example.game.character.CharacterAnimator.wrapAnglePi(phase30 - phase60)) < 0.55f)
+    }
 }
 

@@ -63,10 +63,14 @@ class CharacterArtwork {
     private val colEdgeSubtle = Color.argb(46, 38, 26, 18)       // Soft umber lip on layered edges
     private val colEdgeCrisp = Color.argb(82, 34, 22, 15)        // Slightly stronger trim on rim/sole
 
-    // Lighting matches Projection25D cast shadow offset (+0.82 East, +0.52 South -> sun from WNW + high above)
-    private val sunX = -0.555f
-    private val sunY = -0.230f
-    private val sunZ = 0.799f
+    // Dynamic light direction & tint (updated per draw from DayNightCycle; defaults match morning sunlight)
+    private var sunX = -0.555f
+    private var sunY = -0.230f
+    private var sunZ = 0.799f
+    private var sunTintR = 255f
+    private var sunTintG = 240f
+    private var sunTintB = 210f
+    private var activeNightFactor = 0f
 
     // -------------------------------------------------------------------------
     // Pre-allocated Face Pool (zero allocation inside drawCharacter)
@@ -173,6 +177,7 @@ class CharacterArtwork {
         pose: CharacterPose,
         drawCastShadow: Boolean,
         drawSoftLayer: Boolean,
+        shadowAlphaScale: Float = 1f,
     ) {
         val fill = cache.fillPaint
         val fwdX = cos(pose.facingAngleRad)
@@ -184,7 +189,7 @@ class CharacterArtwork {
         val rx = proj.widthToPixels(0.46f)
         val ry = proj.depthToPixels(0.32f)
 
-        // 1. Directional cast shadow stretching East-Southeast from explorer height
+        // 1. Directional cast shadow stretching opposite the active sun/moon azimuth
         if (drawCastShadow) {
             val h = 1.94f + pose.bodyBobMeters
             val tipX = worldX + h * proj.shadowOffsetXPerMeter * 0.84f
@@ -207,7 +212,8 @@ class CharacterArtwork {
             path.lineTo(sShadowBase.x - nx * wBase, sShadowBase.y - ny * wBase)
             path.close()
 
-            fill.color = Color.argb(if (drawSoftLayer) 50 else 66, 48, 28, 16)
+            val castAlpha = ((if (drawSoftLayer) 50f else 66f) * shadowAlphaScale).toInt().coerceIn(14, 78)
+            fill.color = Color.argb(castAlpha, 48, 28, 16)
             canvas.drawPath(path, fill)
 
             val capR = rx * 0.60f
@@ -241,33 +247,37 @@ class CharacterArtwork {
         )
         canvas.drawOval(cache.rectA, fill)
 
-        // 3. Per-boot tight grounded contact shadows that soften smoothly when a foot lifts
+        // 3. Per-boot tight grounded contact shadows matching exact heel-strike / stance / swing foot placement
         val activeBlend = pose.activePoseBlend
         val legSpacing = 0.138f + activeBlend * 0.012f
-        val lFootF = pose.leftLegSwing * 0.30f + 0.03f
-        val rFootF = pose.rightLegSwing * 0.30f + 0.03f
-        proj.project(worldX + fwdX * lFootF - rightX * legSpacing, worldY + fwdY * lFootF - rightY * legSpacing, 0f, sLeftFootShadow)
-        proj.project(worldX + fwdX * rFootF + rightX * legSpacing, worldY + fwdY * rFootF + rightY * legSpacing, 0f, sRightFootShadow)
+        val lFootF = pose.leftFootF + 0.032f
+        val rFootF = pose.rightFootF + 0.032f
+        val lFootR = pose.pelvisShiftR * 0.35f - legSpacing
+        val rFootR = pose.pelvisShiftR * 0.35f + legSpacing
+        proj.project(worldX + fwdX * lFootF + rightX * lFootR, worldY + fwdY * lFootF + rightY * lFootR, 0f, sLeftFootShadow)
+        proj.project(worldX + fwdX * rFootF + rightX * rFootR, worldY + fwdY * rFootF + rightY * rFootR, 0f, sRightFootShadow)
 
-        val bootRx = proj.widthToPixels(0.165f)
+        val lSpread = 1f + (1f - pose.leftFootContact) * 0.24f
+        val rSpread = 1f + (1f - pose.rightFootContact) * 0.24f
+        val bootRx = proj.widthToPixels(0.168f)
         val bootRy = proj.depthToPixels(0.125f)
-        val lAlpha = (92f * (1f - pose.leftLegLift * 2.2f).coerceIn(0.35f, 1f)).toInt()
-        val rAlpha = (92f * (1f - pose.rightLegLift * 2.2f).coerceIn(0.35f, 1f)).toInt()
+        val lAlpha = ((36f + 60f * pose.leftFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(22, 102)
+        val rAlpha = ((36f + 60f * pose.rightFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(22, 102)
 
         fill.color = Color.argb(lAlpha, 32, 18, 10)
         canvas.drawOval(
-            sLeftFootShadow.x - bootRx,
-            sLeftFootShadow.y - bootRy,
-            sLeftFootShadow.x + bootRx,
-            sLeftFootShadow.y + bootRy,
+            sLeftFootShadow.x - bootRx * lSpread,
+            sLeftFootShadow.y - bootRy * lSpread,
+            sLeftFootShadow.x + bootRx * lSpread,
+            sLeftFootShadow.y + bootRy * lSpread,
             fill,
         )
         fill.color = Color.argb(rAlpha, 32, 18, 10)
         canvas.drawOval(
-            sRightFootShadow.x - bootRx,
-            sRightFootShadow.y - bootRy,
-            sRightFootShadow.x + bootRx,
-            sRightFootShadow.y + bootRy,
+            sRightFootShadow.x - bootRx * rSpread,
+            sRightFootShadow.y - bootRy * rSpread,
+            sRightFootShadow.x + bootRx * rSpread,
+            sRightFootShadow.y + bootRy * rSpread,
             fill,
         )
     }
@@ -283,7 +293,19 @@ class CharacterArtwork {
         worldY: Float,
         pose: CharacterPose,
         silhouetteOnly: Boolean = false,
+        sunDirX: Float = -0.555f,
+        sunDirY: Float = -0.230f,
+        sunDirZ: Float = 0.799f,
+        lightTintColor: Int = Color.rgb(255, 240, 210),
+        nightFactor: Float = 0f,
     ) {
+        this.sunX = sunDirX
+        this.sunY = sunDirY
+        this.sunZ = sunDirZ
+        this.sunTintR = Color.red(lightTintColor).toFloat()
+        this.sunTintG = Color.green(lightTintColor).toFloat()
+        this.sunTintB = Color.blue(lightTintColor).toFloat()
+        this.activeNightFactor = nightFactor.coerceIn(0f, 1f)
         this.originX = worldX
         this.originY = worldY
         this.fwdX = cos(pose.facingAngleRad)
@@ -391,27 +413,37 @@ class CharacterArtwork {
         pose: CharacterPose,
     ) {
         val leanFwd = lean * 0.24f
-        val hipZ = 0.88f + bob - activeBlend * 0.020f
-        val waistZ = 1.07f + bob * 0.98f
-        val chestZ = 1.38f + bob + activeBlend * 0.018f
-        val neckZ = 1.49f + bob + activeBlend * 0.016f
-        val headZ = 1.69f + bob + activeBlend * 0.014f
+        val pDrop = pose.pelvisDropMeters
+        val pShiftR = pose.pelvisShiftR
+        val bankR = pose.bodyRoll // centripetal lean into turns
+        val pelvisYaw = pose.pelvisYaw
 
-        jPelvis.set(0f, 0f, hipZ)
-        jWaist.set(leanFwd * 0.35f, 0f, waistZ)
-        jChest.set(leanFwd * 0.92f, 0f, chestZ)
-        jNeckBase.set(leanFwd * 1.04f, 0f, neckZ)
-        jHead.set(leanFwd * 1.12f, 0f, headZ)
+        val hipZ = 0.88f + bob - pDrop
+        val waistZ = 1.07f + bob * 0.98f - pDrop * 0.94f
+        val chestZ = 1.38f + bob - pDrop * 0.86f + activeBlend * 0.014f
+        val neckZ = 1.49f + bob - pDrop * 0.84f + activeBlend * 0.012f
+        val headZ = 1.69f + bob - pDrop * 0.82f + activeBlend * 0.010f
 
-        // Legs (hip -> IK knee -> ankle): 0.388 + 0.378 = 0.766m for natural ~16° standing bend
+        jPelvis.set(0f, pShiftR, hipZ)
+        jWaist.set(leanFwd * 0.35f, pShiftR * 0.85f + bankR * 0.18f, waistZ)
+        jChest.set(leanFwd * 0.92f, pShiftR * 0.45f + bankR * 0.46f, chestZ)
+        jNeckBase.set(leanFwd * 1.04f, pShiftR * 0.30f + bankR * 0.56f, neckZ)
+        // Slight head counter-stabilization keeps explorer gaze level while turning
+        jHead.set(leanFwd * 1.12f, pShiftR * 0.22f + bankR * 0.48f, headZ)
+
+        // Pelvis yaw + gentle hip drop toward swinging leg
         val legSpacing = 0.136f + activeBlend * 0.012f
-        jLHip.set(0f, -legSpacing, hipZ - 0.032f)
-        jRHip.set(0f, legSpacing, hipZ - 0.032f)
+        val sinPY = sin(pelvisYaw)
+        val cosPY = cos(pelvisYaw)
+        val hipDropR = pose.pelvisRoll * legSpacing
+        jLHip.set(sinPY * legSpacing, pShiftR - cosPY * legSpacing, hipZ - 0.032f - hipDropR)
+        jRHip.set(-sinPY * legSpacing, pShiftR + cosPY * legSpacing, hipZ - 0.032f + hipDropR)
 
-        val lAnkleF = pose.leftLegSwing * 0.30f
-        val rAnkleF = pose.rightLegSwing * 0.30f
-        val lAnkleZ = 0.115f + pose.leftLegLift * 0.92f
-        val rAnkleZ = 0.115f + pose.rightLegLift * 0.92f
+        // Exact stance/swing ankle positions computed by CharacterAnimator (ground-locked during stance!)
+        val lAnkleF = pose.leftFootF
+        val rAnkleF = pose.rightFootF
+        val lAnkleZ = pose.leftFootZ
+        val rAnkleZ = pose.rightFootZ
         jLAnkle.set(lAnkleF, -legSpacing, lAnkleZ)
         jRAnkle.set(rAnkleF, legSpacing, rAnkleZ)
 
@@ -430,23 +462,27 @@ class CharacterArtwork {
             jRKnee, jRAnkle,
         )
 
-        // Shoulders rotated cleanly with torso twist
+        // Shoulders counter-rotated cleanly with torso twist & slight turn bank
         val shHalfW = 0.246f + activeBlend * 0.014f
         val sinT = sin(twist)
         val cosT = cos(twist)
-        jLShoulder.set(leanFwd * 0.92f - sinT * shHalfW, -cosT * shHalfW, chestZ - 0.012f)
-        jRShoulder.set(leanFwd * 0.92f + sinT * shHalfW, cosT * shHalfW, chestZ - 0.012f)
+        val shTiltZ = bankR * 0.14f
+        jLShoulder.set(jChest.f - sinT * shHalfW, jChest.r - cosT * shHalfW, chestZ - 0.012f + shTiltZ)
+        jRShoulder.set(jChest.f + sinT * shHalfW, jChest.r + cosT * shHalfW, chestZ - 0.012f - shTiltZ)
 
-        // Right hand rigidly anchored to match ProjectileSystem.fireFromMuzzle (rHandF = 0.34, rHandR = 0.24)
-        val rHandF = 0.34f + activeBlend * 0.03f - recoil * 0.085f - reloadBell * 0.05f
-        val rHandR = 0.24f - reloadBell * 0.055f
-        val rHandZ = 1.13f + bob - activeBlend * 0.008f + recoil * 0.032f - reloadBell * 0.06f
+        // Right hand anchored to match ProjectileSystem.fireFromMuzzle with restrained natural carry float
+        val rCarryF = pose.rightArmSwing * 0.022f
+        val rCarryZ = abs(pose.rightArmSwing) * 0.014f
+        val rHandF = 0.34f + activeBlend * 0.03f + rCarryF - recoil * 0.085f - reloadBell * 0.05f
+        val rHandR = 0.24f + jChest.r * 0.25f - reloadBell * 0.055f
+        val rHandZ = 1.13f + bob - pDrop * 0.78f + rCarryZ - activeBlend * 0.008f + recoil * 0.032f - reloadBell * 0.06f
         jRHand.set(rHandF, rHandR, rHandZ)
 
-        // Relaxed natural left arm swing beside thigh; smoothly reaches rifle mag well on reload
-        val lIdleF = jLShoulder.f + pose.leftArmSwing * 0.28f + 0.050f + activeBlend * 0.05f
-        val lIdleR = jLShoulder.r - (0.022f + activeBlend * 0.020f)
-        val lIdleZ = 0.875f + bob + abs(pose.leftArmSwing) * 0.12f + activeBlend * 0.045f
+        // Natural opposite left arm swing with realistic elbow flexion peak on forward drive
+        val lFwdDrive = max(0f, pose.leftArmSwing)
+        val lIdleF = jLShoulder.f + pose.leftArmSwing * 0.24f + 0.048f + activeBlend * 0.045f
+        val lIdleR = jLShoulder.r - (0.022f + activeBlend * 0.018f) + lFwdDrive * 0.018f
+        val lIdleZ = 0.875f + bob - pDrop * 0.72f + lFwdDrive * 0.145f + max(0f, -pose.leftArmSwing) * 0.065f + activeBlend * 0.035f
 
         val magPull = sin((reload * 2f).coerceIn(0f, 1f) * PI.toFloat()) * 0.045f
         val magWellF = rHandF + 0.16f
@@ -533,8 +569,8 @@ class CharacterArtwork {
     // Geometry Builders (Connected Stylized Low-Poly Human Volumes)
     // -------------------------------------------------------------------------
     private fun buildLegsAndBoots(pose: CharacterPose) {
-        buildLeg(jLHip, jLKnee, jLAnkle, sideSign = -1f, strideSwing = pose.leftLegSwing)
-        buildLeg(jRHip, jRKnee, jRAnkle, sideSign = 1f, strideSwing = pose.rightLegSwing)
+        buildLeg(jLHip, jLKnee, jLAnkle, sideSign = -1f, footPitch = pose.leftFootPitch)
+        buildLeg(jRHip, jRKnee, jRAnkle, sideSign = 1f, footPitch = pose.rightFootPitch)
     }
 
     private fun buildLeg(
@@ -542,7 +578,7 @@ class CharacterArtwork {
         knee: Vec3,
         ankle: Vec3,
         sideSign: Float,
-        strideSwing: Float,
+        footPitch: Float,
     ) {
         // Tapered hexagonal upper trouser thigh (hip -> knee)
         emitTaperedPrism(
@@ -555,9 +591,10 @@ class CharacterArtwork {
 
         // Small lateral cargo pocket wedge on outer thigh (subtle layered detail)
         val pkF = hip.f + (knee.f - hip.f) * 0.42f
+        val pkR = hip.r + (knee.r - hip.r) * 0.42f
         val pkZ = hip.z + (knee.z - hip.z) * 0.42f
         emitOrientedBoxLocal(
-            pkF, hip.r + sideSign * 0.088f, pkZ,
+            pkF, pkR + sideSign * 0.088f, pkZ,
             0.052f, 0.018f, 0.068f,
             0.044f, 0.016f,
             colOliveDark, 0.95f, edgeSubtle, 0.004f,
@@ -580,43 +617,46 @@ class CharacterArtwork {
             colBrown, 0.98f, edgeSubtle, 0.006f,
         )
 
-        // Boot pitch aligns gently with stride motion
-        val footTilt = (-strideSwing * 0.18f).coerceIn(-0.18f, 0.22f)
-        val bootBaseZ = ankle.z - 0.115f
+        // Real ankle pitch (+ = toe-down plantarflexion push-off, - = toe-up dorsiflexion heel-strike)
+        val clampedPitch = footPitch.coerceIn(-0.28f, 0.36f)
+        val bootBaseZ = max(0f, ankle.z - 0.115f)
         val heelF = ankle.f - 0.082f
         val toeF = ankle.f + 0.155f
-        val soleZ = bootBaseZ + max(0f, -footTilt * 0.12f)
-        val toeLift = max(0f, footTilt * 0.14f)
+        val heelLift = max(0f, clampedPitch * 0.085f)
+        val toeLift = max(0f, -clampedPitch * 0.155f)
+        val heelSoleZ = bootBaseZ + heelLift
+        val toeSlopeDelta = toeLift - heelLift
 
-        // Boot leather ankle cuff collar
+        // Boot leather ankle cuff collar tilted subtly with calf -> ankle alignment
+        val calfF = ankle.f + (knee.f - ankle.f) * 0.14f
         emitTaperedPrism(
-            ankle.f, ankle.r, ankle.z + 0.105f,
-            ankle.f, ankle.r, ankle.z - 0.015f,
+            calfF, ankle.r, ankle.z + 0.105f,
+            ankle.f, ankle.r, ankle.z - 0.015f + heelLift * 0.4f,
             0.068f, 0.068f,
             0.074f, 0.071f,
             6, colBrownLight, 0.96f, edgeSubtle, 0.004f, capStart = true, capEnd = true,
         )
 
-        // Thick espresso lug sole slab
+        // Thick espresso lug sole slab pitching smoothly from heel-strike to toe-off
         emitFrustumBox(
             heelF, toeF,
             ankle.r - 0.076f, ankle.r + 0.076f,
-            soleZ, soleZ + 0.042f,
+            heelSoleZ, heelSoleZ + 0.042f,
             heelF + 0.006f, toeF - 0.004f,
             ankle.r - 0.074f, ankle.r + 0.074f,
             colBrownDark, 0.84f, edgeCrisp, 0.003f,
-            topExtraZ = toeLift,
+            topExtraZ = toeSlopeDelta,
         )
 
         // Sculpted brown leather boot upper + angled toe wedge
         emitFrustumBox(
             heelF + 0.008f, toeF - 0.008f,
             ankle.r - 0.070f, ankle.r + 0.070f,
-            soleZ + 0.040f, ankle.z + 0.005f,
+            heelSoleZ + 0.040f, ankle.z + 0.005f + heelLift * 0.35f,
             heelF + 0.020f, ankle.f + 0.078f,
             ankle.r - 0.056f, ankle.r + 0.056f,
             colBrown, 0.96f, edgeSubtle, 0.005f,
-            topExtraZ = toeLift * 0.7f,
+            topExtraZ = toeSlopeDelta * 0.65f,
         )
     }
 
@@ -627,46 +667,51 @@ class CharacterArtwork {
         activeBlend: Float,
         pose: CharacterPose,
     ) {
-        val leanFwd = lean * 0.24f
         val pelvisZ = jPelvis.z
+        val pelvisR = jPelvis.r
+        val pelvisYaw = pose.pelvisYaw
         val waistZ = jWaist.z
         val chestZ = jChest.z
+        val chestR = jChest.r
+        val clothLagF = pose.clothLagF
+        val clothLagR = pose.clothLagR
 
-        // 1. Pelvis / lower tunic base (connects hips cleanly to waist)
+        // 1. Pelvis / lower tunic base (connects shifted hips cleanly to waist)
         emitTwistedFrustum(
-            0f, pelvisZ - 0.08f, 0.125f, 0.172f, 0f,
+            0f, pelvisZ - 0.08f, 0.125f, 0.172f, pelvisYaw,
             jWaist.f, waistZ + 0.01f, 0.122f, 0.180f, twist * 0.45f,
             colOliveDark, 0.91f, edgeNone, 0f,
+            centerR0 = pelvisR, centerR1 = jWaist.r,
         )
 
-        // 2. Layered split desert tunic skirt / coattails (short, tailored drape with gentle stride flare)
-        val flapFlareL = 0.012f + max(0f, -pose.leftLegSwing) * 0.038f
-        val flapFlareR = 0.012f + max(0f, -pose.rightLegSwing) * 0.038f
-        val flapFrontL = 0.015f + max(0f, pose.leftLegSwing) * 0.048f
-        val flapFrontR = 0.015f + max(0f, pose.rightLegSwing) * 0.048f
+        // 2. Layered split desert tunic skirt / coattails (stride flare + delayed cloth lag)
+        val flapFlareL = 0.012f + max(0f, -pose.leftLegSwing) * 0.040f
+        val flapFlareR = 0.012f + max(0f, -pose.rightLegSwing) * 0.040f
+        val flapFrontL = 0.015f + max(0f, pose.leftLegSwing) * 0.052f
+        val flapFrontR = 0.015f + max(0f, pose.rightLegSwing) * 0.052f
         val hemZ = pelvisZ - 0.115f
         val hemTopZ = pelvisZ + 0.045f
         // Front left & right layered hem panels (dark olive with warm sandstone lower border)
         emitFabricFlap(
-            0.126f, -0.02f, hemTopZ,
-            0.126f, -0.174f, hemTopZ,
-            0.130f + flapFrontL, -0.186f, hemZ,
-            0.130f + flapFrontL * 0.7f, -0.024f, hemZ,
+            0.126f, pelvisR - 0.02f, hemTopZ,
+            0.126f, pelvisR - 0.174f, hemTopZ,
+            0.130f + flapFrontL + clothLagF * 0.4f, pelvisR - 0.186f + clothLagR * 0.4f, hemZ,
+            0.130f + flapFrontL * 0.7f + clothLagF * 0.4f, pelvisR - 0.024f + clothLagR * 0.4f, hemZ,
             colOlive, colSandstoneTrim, 0.95f,
         )
         emitFabricFlap(
-            0.126f, 0.174f, hemTopZ,
-            0.126f, 0.02f, hemTopZ,
-            0.130f + flapFrontR * 0.7f, 0.024f, hemZ,
-            0.130f + flapFrontR, 0.186f, hemZ,
+            0.126f, pelvisR + 0.174f, hemTopZ,
+            0.126f, pelvisR + 0.02f, hemTopZ,
+            0.130f + flapFrontR * 0.7f + clothLagF * 0.4f, pelvisR + 0.024f + clothLagR * 0.4f, hemZ,
+            0.130f + flapFrontR + clothLagF * 0.4f, pelvisR + 0.186f + clothLagR * 0.4f, hemZ,
             colOlive, colSandstoneTrim, 0.95f,
         )
         // Rear tailored coattail panel
         emitFabricFlap(
-            -0.124f, -0.174f, hemTopZ,
-            -0.124f, 0.174f, hemTopZ,
-            -0.134f - max(flapFlareL, flapFlareR), 0.186f, hemZ - 0.010f,
-            -0.134f - max(flapFlareL, flapFlareR), -0.186f, hemZ - 0.010f,
+            -0.124f, pelvisR - 0.174f, hemTopZ,
+            -0.124f, pelvisR + 0.174f, hemTopZ,
+            -0.134f - max(flapFlareL, flapFlareR) + clothLagF * 0.55f, pelvisR + 0.186f + clothLagR * 0.55f, hemZ - 0.010f,
+            -0.134f - max(flapFlareL, flapFlareR) + clothLagF * 0.55f, pelvisR - 0.186f + clothLagR * 0.55f, hemZ - 0.010f,
             colOliveDark, colSandstoneTrim, 0.88f,
         )
 
@@ -677,41 +722,43 @@ class CharacterArtwork {
             jWaist.f, waistZ - 0.01f, 0.122f, 0.184f, twist * 0.45f,
             jChest.f, chestZ + 0.09f, chestHalfF, chestHalfR, twist,
             colOlive, 0.98f, edgeNone, 0f,
+            centerR0 = jWaist.r, centerR1 = chestR,
         )
 
         // 4. Warm brown utility belt + brass front buckle + hip satchel & muted teal cloth tab
         emitTwistedFrustum(
-            jPelvis.f + 0.01f, pelvisZ + 0.035f, 0.138f, 0.196f, twist * 0.25f,
-            jPelvis.f + 0.018f, pelvisZ + 0.115f, 0.136f, 0.194f, twist * 0.35f,
+            jPelvis.f + 0.01f, pelvisZ + 0.035f, 0.138f, 0.196f, pelvisYaw * 0.65f,
+            jPelvis.f + 0.018f, pelvisZ + 0.115f, 0.136f, 0.194f, pelvisYaw * 0.35f + twist * 0.25f,
             colBrownDark, 0.96f, edgeSubtle, 0.006f,
+            centerR0 = pelvisR, centerR1 = pelvisR * 0.94f + jWaist.r * 0.06f,
         )
         // Small front brass buckle
         emitOrientedBoxLocal(
-            jPelvis.f + 0.148f, 0f, pelvisZ + 0.075f,
+            jPelvis.f + 0.148f, pelvisR, pelvisZ + 0.075f,
             0.016f, 0.038f, 0.030f,
             0.015f, 0.034f,
             colBrass, 1.04f, edgeSubtle, 0.012f,
         )
         // Right-side leather hip satchel pouch
         emitOrientedBoxLocal(
-            jPelvis.f - 0.01f, 0.212f, pelvisZ + 0.02f,
+            jPelvis.f - 0.01f, pelvisR + 0.212f, pelvisZ + 0.02f,
             0.068f, 0.042f, 0.076f,
             0.064f, 0.038f,
             colBrown, 0.97f, edgeSubtle, 0.009f,
         )
         emitOrientedBoxLocal(
-            jPelvis.f - 0.01f, 0.255f, pelvisZ + 0.052f,
+            jPelvis.f - 0.01f, pelvisR + 0.255f, pelvisZ + 0.052f,
             0.022f, 0.008f, 0.016f,
             0.020f, 0.007f,
             colBrass, 1.05f, edgeNone, 0.014f,
         )
-        // Left-side muted teal explorer sash-tab for crisp color balance
-        val tabSwing = pose.scarfFlutter * 0.25f + pose.leftLegSwing * 0.04f
+        // Left-side muted teal explorer sash-tab with subtle delayed cloth swing
+        val tabSwing = pose.scarfFlutter * 0.24f + pose.leftLegSwing * 0.045f
         emitDoubleQuad(
-            jPelvis.f + 0.05f, -0.205f, pelvisZ + 0.055f,
-            jPelvis.f - 0.04f, -0.205f, pelvisZ + 0.055f,
-            jPelvis.f - 0.055f - tabSwing, -0.228f, pelvisZ - 0.145f,
-            jPelvis.f + 0.038f - tabSwing * 0.7f, -0.224f, pelvisZ - 0.135f,
+            jPelvis.f + 0.05f, pelvisR - 0.205f, pelvisZ + 0.055f,
+            jPelvis.f - 0.04f, pelvisR - 0.205f, pelvisZ + 0.055f,
+            jPelvis.f - 0.055f - tabSwing + clothLagF * 0.65f, pelvisR - 0.228f + clothLagR * 0.65f, pelvisZ - 0.145f,
+            jPelvis.f + 0.038f - tabSwing * 0.7f + clothLagF * 0.55f, pelvisR - 0.224f + clothLagR * 0.55f, pelvisZ - 0.135f,
             colTeal, 0.98f, edgeSubtle, 0.010f,
         )
 
@@ -722,15 +769,16 @@ class CharacterArtwork {
         val sinT = sin(twist)
         val cosT = cos(twist)
 
-        // Helper shifts point from un-twisted torso frame by twist
+        // Helper shifts point from un-twisted torso frame by twist & lateral chest shift
         fun rotF(f: Float, r: Float): Float = jChest.f + f * cosT + r * sinT
-        fun rotR(f: Float, r: Float): Float = -f * sinT + r * cosT
+        fun rotR(f: Float, r: Float): Float = chestR - f * sinT + r * cosT
 
         // Mantle collar base wrap
         emitTwistedFrustum(
             jChest.f, chestZ + 0.03f, chestHalfF + 0.016f, chestHalfR + 0.018f, twist,
             jNeckBase.f, mTopZ + 0.01f, 0.120f, 0.148f, twist * 0.9f,
             colSandstone, 1.00f, edgeSubtle, 0.007f,
+            centerR0 = chestR, centerR1 = jNeckBase.r,
         )
 
         // Sculpted symmetric V-pointed front mantle drape with muted-teal border trim
@@ -758,21 +806,21 @@ class CharacterArtwork {
             colSandstone, colSandstoneTrim, 0.94f,
         )
 
-        // Left & right draped shoulder mantle caps wrapping smoothly around the upper deltoid
-        val lFlapSwing = pose.leftArmSwing * 0.028f
-        val rFlapSwing = pose.rightArmSwing * 0.018f
+        // Left & right draped shoulder mantle caps wrapping smoothly with subtle delayed cloth lag
+        val lFlapSwing = pose.leftArmSwing * 0.028f + clothLagF * 0.45f
+        val rFlapSwing = pose.rightArmSwing * 0.016f + clothLagF * 0.35f
         emitDoubleQuad(
             rotF(0.132f, -0.170f), rotR(0.132f, -0.170f), chestZ + 0.095f,
             rotF(-0.126f, -0.170f), rotR(-0.126f, -0.170f), chestZ + 0.095f,
-            rotF(-0.122f + lFlapSwing, -0.296f), rotR(-0.122f + lFlapSwing, -0.296f), chestZ - 0.036f,
-            rotF(0.130f + lFlapSwing, -0.296f), rotR(0.130f + lFlapSwing, -0.296f), chestZ - 0.036f,
+            rotF(-0.122f + lFlapSwing, -0.296f), rotR(-0.122f + lFlapSwing, -0.296f) + clothLagR * 0.35f, chestZ - 0.036f,
+            rotF(0.130f + lFlapSwing, -0.296f), rotR(0.130f + lFlapSwing, -0.296f) + clothLagR * 0.35f, chestZ - 0.036f,
             colSandstone, 1.00f, edgeSubtle, 0.008f,
         )
         emitDoubleQuad(
             rotF(-0.126f, 0.170f), rotR(-0.126f, 0.170f), chestZ + 0.095f,
             rotF(0.132f, 0.170f), rotR(0.132f, 0.170f), chestZ + 0.095f,
-            rotF(0.130f + rFlapSwing, 0.296f), rotR(0.130f + rFlapSwing, 0.296f), chestZ - 0.036f,
-            rotF(-0.122f + rFlapSwing, 0.296f), rotR(-0.122f + rFlapSwing, 0.296f), chestZ - 0.036f,
+            rotF(0.130f + rFlapSwing, 0.296f), rotR(0.130f + rFlapSwing, 0.296f) + clothLagR * 0.35f, chestZ - 0.036f,
+            rotF(-0.122f + rFlapSwing, 0.296f), rotR(-0.122f + rFlapSwing, 0.296f) + clothLagR * 0.35f, chestZ - 0.036f,
             colSandstone, 1.00f, edgeSubtle, 0.008f,
         )
 
@@ -817,15 +865,17 @@ class CharacterArtwork {
             jNeckBase.f, chestZ + 0.078f, 0.118f, 0.144f, twist * 0.8f,
             jNeckBase.f + 0.008f, jNeckBase.z + 0.056f, 0.104f, 0.126f, twist * 0.6f,
             colTeal, 1.02f, edgeSubtle, 0.010f,
+            centerR0 = chestR, centerR1 = jNeckBase.r,
         )
         // Secondary sunlit front fold on scarf
         emitTwistedFrustum(
             jNeckBase.f + 0.016f, chestZ + 0.092f, 0.108f, 0.130f, twist * 0.7f,
             jNeckBase.f + 0.018f, jNeckBase.z + 0.030f, 0.104f, 0.122f, twist * 0.6f,
             colTealLight, 1.02f, edgeNone, 0.012f,
+            centerR0 = chestR, centerR1 = jNeckBase.r,
         )
 
-        // Dynamic scarf tail trailing behind collar using existing pose.scarfLag / flutter
+        // Dynamic scarf tail trailing behind collar using spring-damped scarfLag & traveling flutter
         val lagLocalF = pose.scarfLagX * fwdX + pose.scarfLagY * fwdY
         val lagLocalR = pose.scarfLagX * rightX + pose.scarfLagY * rightY
         val sF0 = rotF(-0.115f, -0.055f)
@@ -855,8 +905,8 @@ class CharacterArtwork {
 
         // Subtle neck skin column rising into sculpted head
         emitTaperedPrism(
-            jNeckBase.f, 0f, jNeckBase.z + 0.01f,
-            jHead.f - 0.01f, 0f, jHead.z - 0.08f,
+            jNeckBase.f, jNeckBase.r, jNeckBase.z + 0.01f,
+            jHead.f - 0.01f, jHead.r, jHead.z - 0.08f,
             0.068f, 0.066f,
             0.062f, 0.060f,
             6, colSkin, 0.88f, edgeNone, 0f, capStart = false, capEnd = true,
@@ -865,39 +915,42 @@ class CharacterArtwork {
 
     private fun buildBackpack(twist: Float, lean: Float, bob: Float, pose: CharacterPose) {
         val bounce = pose.backpackBounce
+        val pDrop = pose.pelvisDropMeters
         val leanFwd = lean * 0.24f
-        val baseF = -0.140f + leanFwd * 0.55f
+        val swayR = jChest.r + pose.backpackSwayR
+        val swayTopR = swayR + pose.backpackRoll * 0.18f
+        val baseF = -0.140f + leanFwd * 0.55f + pose.backpackLagF
         val packBackF = baseF - 0.195f
-        val packBotZ = 0.990f + bob + bounce * 0.85f
-        val packTopZ = 1.400f + bob + bounce
+        val packBotZ = 0.990f + bob - pDrop * 0.88f + bounce * 0.85f
+        val packTopZ = 1.400f + bob - pDrop * 0.84f + bounce
 
         // Main chamfered warm-brown leather expedition pack (connected tightly against upper back)
         emitFrustumBox(
             packBackF, baseF,
-            -0.195f, 0.195f,
+            swayR - 0.195f, swayR + 0.195f,
             packBotZ, packTopZ,
             packBackF + 0.022f, baseF,
-            -0.178f, 0.178f,
+            swayTopR - 0.178f, swayTopR + 0.178f,
             colBrown, 0.96f, edgeSubtle, 0.002f,
         )
 
         // Slightly overhanging angled leather top storm flap
         emitFrustumBox(
             packBackF - 0.016f, baseF + 0.010f,
-            -0.204f, 0.204f,
+            swayTopR - 0.204f, swayTopR + 0.204f,
             packTopZ - 0.115f, packTopZ + 0.018f,
             packBackF + 0.010f, baseF + 0.010f,
-            -0.184f, 0.184f,
+            swayTopR - 0.184f, swayTopR + 0.184f,
             colBrownLight, 1.00f, edgeSubtle, 0.005f,
         )
 
         // Lower rear leather utility pocket
         emitFrustumBox(
             packBackF - 0.056f, packBackF + 0.004f,
-            -0.132f, 0.132f,
+            swayR - 0.132f, swayR + 0.132f,
             packBotZ + 0.035f, packBotZ + 0.195f,
             packBackF - 0.046f, packBackF + 0.004f,
-            -0.122f, 0.122f,
+            swayR - 0.122f, swayR + 0.122f,
             colBrownLight, 0.97f, edgeSubtle, 0.006f,
         )
 
@@ -906,15 +959,15 @@ class CharacterArtwork {
             val sr = side * 0.105f
             emitFrustumBox(
                 packBackF - 0.064f, packBackF - 0.010f,
-                sr - 0.022f, sr + 0.022f,
+                swayR + sr - 0.022f, swayR + sr + 0.022f,
                 packBotZ + 0.025f, packTopZ + 0.012f,
                 packBackF - 0.026f, packBackF + 0.008f,
-                sr - 0.022f, sr + 0.022f,
+                swayTopR + sr - 0.022f, swayTopR + sr + 0.022f,
                 colBrownDark, 0.96f, edgeNone, 0.008f,
             )
             // Small brass cinch buckle
             emitOrientedBoxLocal(
-                packBackF - 0.036f, sr, packTopZ - 0.112f,
+                packBackF - 0.036f, swayTopR + sr, packTopZ - 0.112f,
                 0.012f, 0.028f, 0.024f,
                 0.010f, 0.025f,
                 colBrass, 1.05f, edgeNone, 0.011f,
@@ -925,8 +978,8 @@ class CharacterArtwork {
         val rollZ = packTopZ + 0.068f
         val rollF = packBackF + 0.095f
         emitTaperedPrism(
-            rollF, -0.215f, rollZ,
-            rollF, 0.215f, rollZ,
+            rollF, swayTopR - 0.215f, rollZ,
+            rollF, swayTopR + 0.215f, rollZ,
             0.072f, 0.068f,
             0.072f, 0.068f,
             8, colOliveMid, 0.98f, edgeSubtle, 0.005f, capStart = true, capEnd = true,
@@ -935,8 +988,8 @@ class CharacterArtwork {
         for (side in -1..1 step 2) {
             val rr = side * 0.125f
             emitTaperedPrism(
-                rollF, rr - 0.016f, rollZ,
-                rollF, rr + 0.016f, rollZ,
+                rollF, swayTopR + rr - 0.016f, rollZ,
+                rollF, swayTopR + rr + 0.016f, rollZ,
                 0.077f, 0.073f,
                 0.077f, 0.073f,
                 8, colBrownDark, 0.96f, edgeNone, 0.008f, capStart = false, capEnd = false,
@@ -944,7 +997,7 @@ class CharacterArtwork {
         }
 
         // Muted-teal enamel field canteen strapped to the pack's right flank (asymmetric color accent!)
-        val canR = 0.236f
+        val canR = swayR + 0.236f
         val canF = packBackF + 0.115f
         emitTaperedPrism(
             canF, canR, packBotZ + 0.07f,
@@ -963,19 +1016,18 @@ class CharacterArtwork {
 
         // Short brass-tipped explorer surveyor rod tucked on left flank (clean vertical silhouette accent)
         emitTaperedPrism(
-            packBackF + 0.06f, -0.206f, packBotZ + 0.18f,
-            packBackF + 0.01f, -0.214f, packTopZ + 0.34f,
+            packBackF + 0.06f, swayR - 0.206f, packBotZ + 0.18f,
+            packBackF + 0.01f, swayTopR - 0.214f, packTopZ + 0.34f,
             0.013f, 0.013f,
             0.009f, 0.009f,
             4, colBrownDark, 0.95f, edgeNone, 0.005f, capStart = true, capEnd = true,
         )
         emitOrientedBoxLocal(
-            packBackF + 0.008f, -0.214f, packTopZ + 0.352f,
+            packBackF + 0.008f, swayTopR - 0.214f, packTopZ + 0.352f,
             0.016f, 0.016f, 0.022f,
             0.012f, 0.012f,
             colBrass, 1.06f, edgeNone, 0.008f,
         )
-        // Unused parameter suppression note: twist keeps signature symmetry if pack shifts later
         @Suppress("UNUSED_EXPRESSION")
         twist
     }
@@ -1081,6 +1133,7 @@ class CharacterArtwork {
         pose: CharacterPose,
     ) {
         val hf = jHead.f
+        val hr = jHead.r
         val hz = jHead.z
         val leanTilt = lean * 0.04f
 
@@ -1090,33 +1143,35 @@ class CharacterArtwork {
             hf + 0.015f, hz - 0.150f, 0.096f, 0.088f,
             hf + 0.008f, hz - 0.042f, 0.135f, 0.128f,
             colSkin, 0.95f, capBottom = true, capTop = false,
+            centerR = hr,
         )
         // Cheek / brow tier
         emitOctaRingFrustum(
             hf + 0.008f, hz - 0.042f, 0.135f, 0.128f,
             hf + leanTilt, hz + 0.094f, 0.138f, 0.134f,
             colSkin, 1.00f, capBottom = false, capTop = true,
+            centerR = hr,
         )
 
         // Small low-poly nose wedge projecting forward along facing direction (reads superbly in 3/4 view!)
         emitFrustumBox(
             hf + 0.120f, hf + 0.166f,
-            -0.022f, 0.022f,
+            hr - 0.022f, hr + 0.022f,
             hz - 0.056f, hz + 0.012f,
             hf + 0.124f, hf + 0.148f,
-            -0.014f, 0.014f,
+            hr - 0.014f, hr + 0.014f,
             colSkin, 1.02f, edgeSubtle, 0.010f,
         )
 
         // Restrained brow shadow strip & tiny focused dark-slate eyes
         emitOrientedBoxLocal(
-            hf + 0.132f, -0.050f, hz + 0.016f,
+            hf + 0.132f, hr - 0.050f, hz + 0.016f,
             0.010f, 0.022f, 0.012f,
             0.010f, 0.020f,
             colSlateEye, 0.95f, edgeNone, 0.012f,
         )
         emitOrientedBoxLocal(
-            hf + 0.132f, 0.050f, hz + 0.016f,
+            hf + 0.132f, hr + 0.050f, hz + 0.016f,
             0.010f, 0.022f, 0.012f,
             0.010f, 0.020f,
             colSlateEye, 0.95f, edgeNone, 0.012f,
@@ -1125,10 +1180,10 @@ class CharacterArtwork {
         // Neat cropped dark-brown explorer hair wrapping back & temples (leaves warm jawline clear!)
         emitFrustumBox(
             hf - 0.146f, hf + 0.014f,
-            -0.140f, 0.140f,
+            hr - 0.140f, hr + 0.140f,
             hz - 0.048f, hz + 0.078f,
             hf - 0.142f, hf + 0.020f,
-            -0.142f, 0.142f,
+            hr - 0.142f, hr + 0.142f,
             colHair, 0.93f, edgeNone, 0.003f,
         )
 
@@ -1139,44 +1194,48 @@ class CharacterArtwork {
             hf + leanTilt - 0.006f, brimZ - 0.004f, 0.156f, 0.150f,
             hf + leanTilt - 0.004f, brimZ + 0.058f, 0.154f, 0.148f,
             colTeal, 1.01f, capBottom = true, capTop = false,
+            centerR = hr,
         )
         // Lower dark-olive faceted crown tier
         emitOctaRingFrustum(
             hf + leanTilt - 0.004f, brimZ + 0.056f, 0.154f, 0.148f,
             hf + leanTilt - 0.008f, brimZ + 0.138f, 0.130f, 0.122f,
             colOlive, 1.00f, capBottom = false, capTop = false,
+            centerR = hr,
         )
         // Upper gently creased cap crown peak
         emitOctaRingFrustum(
             hf + leanTilt - 0.008f, brimZ + 0.136f, 0.130f, 0.122f,
             hf + leanTilt - 0.012f, brimZ + 0.178f, 0.074f, 0.064f,
             colOliveMid, 1.03f, capBottom = false, capTop = true,
+            centerR = hr,
         )
 
         // Short crisp front sun-visor brim (angled gently so eyes, nose & face stay clearly readable at 35° pitch)
         emitDoubleQuad(
-            hf + leanTilt + 0.118f, -0.142f, brimZ + 0.006f,
-            hf + leanTilt + 0.118f, 0.142f, brimZ + 0.006f,
-            hf + leanTilt + 0.214f, 0.102f, brimZ - 0.014f,
-            hf + leanTilt + 0.214f, -0.102f, brimZ - 0.014f,
+            hf + leanTilt + 0.118f, hr - 0.142f, brimZ + 0.006f,
+            hf + leanTilt + 0.118f, hr + 0.142f, brimZ + 0.006f,
+            hf + leanTilt + 0.214f, hr + 0.102f, brimZ - 0.014f,
+            hf + leanTilt + 0.214f, hr - 0.102f, brimZ - 0.014f,
             colOliveDark, 0.99f, edgeCrisp, 0.008f,
         )
         // Subtle warm-brown leather rim trim along front lip of brim
         emitDoubleQuad(
-            hf + leanTilt + 0.202f, -0.108f, brimZ - 0.011f,
-            hf + leanTilt + 0.202f, 0.108f, brimZ - 0.011f,
-            hf + leanTilt + 0.222f, 0.098f, brimZ - 0.017f,
-            hf + leanTilt + 0.222f, -0.098f, brimZ - 0.017f,
+            hf + leanTilt + 0.202f, hr - 0.108f, brimZ - 0.011f,
+            hf + leanTilt + 0.202f, hr + 0.108f, brimZ - 0.011f,
+            hf + leanTilt + 0.222f, hr + 0.098f, brimZ - 0.017f,
+            hf + leanTilt + 0.222f, hr - 0.098f, brimZ - 0.017f,
             colBrown, 0.99f, edgeNone, 0.010f,
         )
 
-        // Short layered warm-sandstone rear desert sun-flap (drapes lightly with scarf flutter)
-        val flapSway = pose.scarfFlutter * 0.12f
+        // Short layered warm-sandstone rear desert sun-flap (drapes lightly with scarf flutter & cloth lag)
+        val flapSway = pose.scarfFlutter * 0.12f + pose.clothLagR * 0.50f
+        val flapBack = pose.clothLagF * 0.35f
         emitDoubleQuad(
-            hf + leanTilt - 0.140f, -0.132f, brimZ + 0.002f,
-            hf + leanTilt - 0.140f, 0.132f, brimZ + 0.002f,
-            hf + leanTilt - 0.194f, 0.152f + flapSway, brimZ - 0.168f,
-            hf + leanTilt - 0.194f, -0.152f + flapSway, brimZ - 0.168f,
+            hf + leanTilt - 0.140f, hr - 0.132f, brimZ + 0.002f,
+            hf + leanTilt - 0.140f, hr + 0.132f, brimZ + 0.002f,
+            hf + leanTilt - 0.194f + flapBack, hr + 0.152f + flapSway, brimZ - 0.168f,
+            hf + leanTilt - 0.194f + flapBack, hr - 0.152f + flapSway, brimZ - 0.168f,
             colSandstoneFlap, 0.96f, edgeSubtle, 0.004f,
         )
 
@@ -1184,7 +1243,7 @@ class CharacterArtwork {
         val gF = hf + leanTilt + 0.144f
         val gZ = brimZ + 0.034f
         for (side in -1..1 step 2) {
-            val gr = side * 0.056f
+            val gr = hr + side * 0.056f
             emitOrientedBoxLocal(
                 gF, gr, gZ,
                 0.014f, 0.042f, 0.026f,
@@ -1200,7 +1259,7 @@ class CharacterArtwork {
         }
         // Brass nose bridge linking the goggle cups
         emitOrientedBoxLocal(
-            gF + 0.008f, 0f, gZ + 0.004f,
+            gF + 0.008f, hr, gZ + 0.004f,
             0.008f, 0.018f, 0.008f,
             0.007f, 0.016f,
             colBrass, 1.05f, edgeNone, 0.013f,
@@ -1586,6 +1645,8 @@ class CharacterArtwork {
         ao: Float,
         edgeStyle: Int,
         depthBias: Float,
+        centerR0: Float = 0f,
+        centerR1: Float = 0f,
     ) {
         // 8-sided chamfered box profile produces softer, cleaner stylized low-poly torso planes than a flat brick
         val sides = 8
@@ -1594,21 +1655,22 @@ class CharacterArtwork {
 
         for (i in 0 until sides) {
             val ang = (i * (2.0 * PI / sides) + PI / 8.0).toFloat()
-            // Superellipse-like rounded chamfer (1.08 clamp keeps crisp flat front/back/side faces!)
+            // Superellipse-like rounded chamfer (1.12 clamp keeps crisp flat front/back/side faces!)
             val cf = cos(ang).let { it * 1.12f }.coerceIn(-1f, 1f)
             val cr = sin(ang).let { it * 1.12f }.coerceIn(-1f, 1f)
 
             val bf = botF + cf * botHalfF * bCos + cr * botHalfR * bSin
-            val br = -cf * botHalfF * bSin + cr * botHalfR * bCos
+            val br = centerR0 - cf * botHalfF * bSin + cr * botHalfR * bCos
             ringAx[i] = toWX(bf, br); ringAy[i] = toWY(bf, br); ringAz[i] = botZ
 
             val tf = topF + cf * topHalfF * tCos + cr * topHalfR * tSin
-            val tr = -cf * topHalfF * tSin + cr * topHalfR * tCos
+            val tr = centerR1 - cf * topHalfF * tSin + cr * topHalfR * tCos
             ringBx[i] = toWX(tf, tr); ringBy[i] = toWY(tf, tr); ringBz[i] = topZ
         }
 
-        val cx = toWX((botF + topF) * 0.5f, 0f)
-        val cy = toWY((botF + topF) * 0.5f, 0f)
+        val midR = (centerR0 + centerR1) * 0.5f
+        val cx = toWX((botF + topF) * 0.5f, midR)
+        val cy = toWY((botF + topF) * 0.5f, midR)
         val cz = (botZ + topZ) * 0.5f
 
         for (i in 0 until sides) {
@@ -1622,7 +1684,7 @@ class CharacterArtwork {
                 baseColor, ao, edgeStyle, depthBias, doubleSided = false,
             )
         }
-        emitFanCap(toWX(topF, 0f), toWY(topF, 0f), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.02f, edgeStyle, depthBias)
+        emitFanCap(toWX(topF, centerR1), toWY(topF, centerR1), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.02f, edgeStyle, depthBias)
     }
 
     private fun emitOctaRingFrustum(
@@ -1632,18 +1694,19 @@ class CharacterArtwork {
         ao: Float,
         capBottom: Boolean,
         capTop: Boolean,
+        centerR: Float = 0f,
     ) {
         val sides = 8
         for (i in 0 until sides) {
             val ang = (i * (2.0 * PI / sides) + PI / 8.0).toFloat()
             val cf = cos(ang); val cr = sin(ang)
-            val bf = botF + cf * botHalfF; val br = cr * botHalfR
+            val bf = botF + cf * botHalfF; val br = centerR + cr * botHalfR
             ringAx[i] = toWX(bf, br); ringAy[i] = toWY(bf, br); ringAz[i] = botZ
-            val tf = topF + cf * topHalfF; val tr = cr * topHalfR
+            val tf = topF + cf * topHalfF; val tr = centerR + cr * topHalfR
             ringBx[i] = toWX(tf, tr); ringBy[i] = toWY(tf, tr); ringBz[i] = topZ
         }
-        val cx = toWX((botF + topF) * 0.5f, 0f)
-        val cy = toWY((botF + topF) * 0.5f, 0f)
+        val cx = toWX((botF + topF) * 0.5f, centerR)
+        val cy = toWY((botF + topF) * 0.5f, centerR)
         val cz = (botZ + topZ) * 0.5f
 
         for (i in 0 until sides) {
@@ -1658,10 +1721,10 @@ class CharacterArtwork {
             )
         }
         if (capBottom) {
-            emitFanCap(toWX(botF, 0f), toWY(botF, 0f), botZ, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.88f, edgeNone, 0f)
+            emitFanCap(toWX(botF, centerR), toWY(botF, centerR), botZ, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.88f, edgeNone, 0f)
         }
         if (capTop) {
-            emitFanCap(toWX(topF, 0f), toWY(topF, 0f), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.03f, edgeNone, 0f)
+            emitFanCap(toWX(topF, centerR), toWY(topF, centerR), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.03f, edgeNone, 0f)
         }
     }
 
@@ -1926,23 +1989,27 @@ class CharacterArtwork {
         val smoothDiff = wrap * wrap * (3f - 2f * wrap)
         val hemi = ((nz + 1f) * 0.5f).coerceIn(0f, 1f)
 
-        val litAmt = (0.48f + 0.60f * smoothDiff) * ao
-        val warmBoost = ((ndotl - 0.16f) / 0.84f).coerceIn(0f, 1f) * 0.15f
-        val coolShade = ((-ndotl + 0.12f) / 1.12f).coerceIn(0f, 1f) * 0.24f
-        val sandBounce = ((0.35f - nz) / 1.35f).coerceIn(0f, 1f) * 0.12f * (1f - hemi)
+        val nightDim = 1f - activeNightFactor * 0.24f
+        val litAmt = (0.48f + 0.60f * smoothDiff) * ao * nightDim
+        val warmBoost = ((ndotl - 0.16f) / 0.84f).coerceIn(0f, 1f) * (0.15f - activeNightFactor * 0.04f)
+        val coolShade = ((-ndotl + 0.12f) / 1.12f).coerceIn(0f, 1f) * (0.24f + activeNightFactor * 0.14f)
+        val sandBounce = ((0.35f - nz) / 1.35f).coerceIn(0f, 1f) * 0.12f * (1f - hemi) * (1f - activeNightFactor * 0.72f)
 
         val br = Color.red(baseColor)
         val bg = Color.green(baseColor)
         val bb = Color.blue(baseColor)
 
-        var r = br * litAmt + 255f * warmBoost + 224f * sandBounce
-        var g = bg * litAmt + 240f * warmBoost + 184f * sandBounce
-        var b = bb * litAmt + 210f * warmBoost + 132f * sandBounce
+        var r = br * litAmt + sunTintR * warmBoost + 224f * sandBounce
+        var g = bg * litAmt + sunTintG * warmBoost + 184f * sandBounce
+        var b = bb * litAmt + sunTintB * warmBoost + 132f * sandBounce
 
         if (coolShade > 0f) {
-            r = r * (1f - coolShade * 0.30f) + 52f * (coolShade * 0.30f)
-            g = g * (1f - coolShade * 0.22f) + 64f * (coolShade * 0.22f)
-            b = b * (1f - coolShade * 0.16f) + 72f * (coolShade * 0.16f)
+            val sr = 52f - activeNightFactor * 20f
+            val sg = 64f - activeNightFactor * 20f
+            val sb = 72f + activeNightFactor * 16f
+            r = r * (1f - coolShade * 0.30f) + sr * (coolShade * 0.30f)
+            g = g * (1f - coolShade * 0.22f) + sg * (coolShade * 0.22f)
+            b = b * (1f - coolShade * 0.16f) + sb * (coolShade * 0.16f)
         }
 
         return Color.rgb(

@@ -31,6 +31,7 @@ class StructureRenderer {
         proj: Projection25D,
         cache: RenderCache,
         quality: QualityPreset,
+        shadowAlphaScale: Float = 1f,
     ) {
         val minX = s.bounds.minX
         val maxX = s.bounds.maxX
@@ -40,7 +41,8 @@ class StructureRenderer {
         // Contact AO band directly under structure footprint
         proj.project(minX, minY, 0f, cache.p0)
         proj.project(maxX, maxY, 0f, cache.p1)
-        cache.fillPaint.color = Color.argb(if (s.isWalkableUnder) 40 else 76, 42, 24, 14)
+        val aoAlpha = ((if (s.isWalkableUnder) 32 else 74) * shadowAlphaScale).toInt().coerceIn(10, 90)
+        cache.fillPaint.color = Color.argb(aoAlpha, 42, 24, 14)
         cache.rectA.set(cache.p0.x - 4f, cache.p0.y - 2f, cache.p1.x + 4f, cache.p1.y + 4f)
         canvas.drawRect(cache.rectA, cache.fillPaint)
 
@@ -48,32 +50,52 @@ class StructureRenderer {
 
         val shDx = s.height * proj.shadowOffsetXPerMeter
         val shDy = s.height * proj.shadowOffsetYPerMeter
-
-        // True projected cast shadow polygon along East-Southeast sun vector
-        proj.project(minX, maxY, 0f, cache.p0)          // Front-left base
-        proj.project(maxX, minY, 0f, cache.p1)          // Back-right base
-        proj.project(maxX, maxY, 0f, cache.p2)          // Front-right base
-        proj.project(maxX + shDx, maxY + shDy, 0f, cache.p3) // Front-right roof shadow
-        proj.project(maxX + shDx, minY + shDy, 0f, cache.p4) // Back-right roof shadow
-        proj.project(minX + shDx, maxY + shDy, 0f, cache.p5) // Front-left roof shadow
-
         val path = cache.shadowPath
         path.reset()
+
+        if (s.isWalkableUnder) {
+            // Walkable awning canopy casts a clean projected rectangle (no twisted wall hull)
+            proj.project(minX + shDx, minY + shDy, 0f, cache.p0)
+            proj.project(maxX + shDx, maxY + shDy, 0f, cache.p1)
+            val canopyAlpha = (42f * shadowAlphaScale).toInt().coerceIn(10, 56)
+            cache.fillPaint.color = Color.argb(canopyAlpha, 46, 26, 15)
+            cache.rectA.set(cache.p0.x, cache.p0.y, cache.p1.x, cache.p1.y)
+            canvas.drawRect(cache.rectA, cache.fillPaint)
+            return
+        }
+
+        // Convex swept footprint hull supporting both East (+shDx) and West (-shDx) sun angles
+        if (shDx >= 0f) {
+            proj.project(minX, maxY, 0f, cache.p0)
+            proj.project(maxX, maxY, 0f, cache.p1)
+            proj.project(maxX, minY, 0f, cache.p2)
+            proj.project(maxX + shDx, minY + shDy, 0f, cache.p3)
+            proj.project(maxX + shDx, maxY + shDy, 0f, cache.p4)
+            proj.project(minX + shDx, maxY + shDy, 0f, cache.p5)
+        } else {
+            proj.project(minX, minY, 0f, cache.p0)
+            proj.project(minX, maxY, 0f, cache.p1)
+            proj.project(maxX, maxY, 0f, cache.p2)
+            proj.project(maxX + shDx, maxY + shDy, 0f, cache.p3)
+            proj.project(minX + shDx, maxY + shDy, 0f, cache.p4)
+            proj.project(minX + shDx, minY + shDy, 0f, cache.p5)
+        }
         path.moveTo(cache.p0.x, cache.p0.y)
-        path.lineTo(cache.p2.x, cache.p2.y)
         path.lineTo(cache.p1.x, cache.p1.y)
-        path.lineTo(cache.p4.x, cache.p4.y)
+        path.lineTo(cache.p2.x, cache.p2.y)
         path.lineTo(cache.p3.x, cache.p3.y)
+        path.lineTo(cache.p4.x, cache.p4.y)
         path.lineTo(cache.p5.x, cache.p5.y)
         path.close()
 
-        val alpha = if (s.isWalkableUnder) 44 else 66
+        val alpha = (66f * shadowAlphaScale).toInt().coerceIn(14, 78)
         cache.fillPaint.color = Color.argb(alpha, 46, 26, 15)
         canvas.drawPath(path, cache.fillPaint)
 
-        if (quality.drawSoftShadows && !s.isWalkableUnder) {
-            cache.fillPaint.color = Color.argb(26, 46, 26, 15)
-            path.offset(6f, 4f)
+        if (quality.drawSoftShadows) {
+            val softAlpha = (26f * shadowAlphaScale).toInt().coerceIn(6, 36)
+            cache.fillPaint.color = Color.argb(softAlpha, 46, 26, 15)
+            path.offset(if (shDx >= 0f) 6f else -6f, 4f)
             canvas.drawPath(path, cache.fillPaint)
         }
     }
@@ -84,11 +106,13 @@ class StructureRenderer {
         proj: Projection25D,
         cache: RenderCache,
         quality: QualityPreset,
+        shadowAlphaScale: Float = 1f,
     ) {
         proj.project(r.x, r.y, 0f, cache.p0)
         val rx = proj.widthToPixels(r.radiusX * 1.05f)
         val ry = proj.depthToPixels(r.radiusY * 0.96f)
-        cache.fillPaint.color = Color.argb(80, 40, 22, 12)
+        val aoAlpha = (80f * shadowAlphaScale).toInt().coerceIn(18, 92)
+        cache.fillPaint.color = Color.argb(aoAlpha, 40, 22, 12)
         cache.rectA.set(cache.p0.x - rx, cache.p0.y - ry * 0.72f, cache.p0.x + rx, cache.p0.y + ry * 0.85f)
         canvas.drawOval(cache.rectA, cache.fillPaint)
 
@@ -100,12 +124,20 @@ class StructureRenderer {
         val dy = cache.p1.y - cache.p0.y
         val path = cache.shadowPath
         path.reset()
-        path.moveTo(cache.p0.x - rx * 0.4f, cache.p0.y + ry * 0.65f)
-        path.lineTo(cache.p0.x + rx * 0.85f, cache.p0.y - ry * 0.35f)
-        path.lineTo(cache.p0.x + rx * 0.85f + dx, cache.p0.y - ry * 0.25f + dy)
-        path.lineTo(cache.p0.x - rx * 0.1f + dx, cache.p0.y + ry * 0.65f + dy)
+        if (dx >= 0f) {
+            path.moveTo(cache.p0.x - rx * 0.4f, cache.p0.y + ry * 0.65f)
+            path.lineTo(cache.p0.x + rx * 0.85f, cache.p0.y - ry * 0.35f)
+            path.lineTo(cache.p0.x + rx * 0.85f + dx, cache.p0.y - ry * 0.25f + dy)
+            path.lineTo(cache.p0.x - rx * 0.1f + dx, cache.p0.y + ry * 0.65f + dy)
+        } else {
+            path.moveTo(cache.p0.x + rx * 0.4f, cache.p0.y + ry * 0.65f)
+            path.lineTo(cache.p0.x - rx * 0.85f, cache.p0.y - ry * 0.35f)
+            path.lineTo(cache.p0.x - rx * 0.85f + dx, cache.p0.y - ry * 0.25f + dy)
+            path.lineTo(cache.p0.x + rx * 0.1f + dx, cache.p0.y + ry * 0.65f + dy)
+        }
         path.close()
-        cache.fillPaint.color = Color.argb(60, 46, 26, 15)
+        val castAlpha = (58f * shadowAlphaScale).toInt().coerceIn(12, 72)
+        cache.fillPaint.color = Color.argb(castAlpha, 46, 26, 15)
         canvas.drawPath(path, cache.fillPaint)
     }
 
@@ -115,11 +147,15 @@ class StructureRenderer {
         proj: Projection25D,
         cache: RenderCache,
         quality: QualityPreset,
+        shadowAlphaScale: Float = 1f,
     ) {
-        proj.project(v.x + if (quality.drawCastShadows) v.height * 0.28f else 0f, v.y + 0.08f, 0f, cache.p0)
+        val ox = if (quality.drawCastShadows) v.height * proj.shadowOffsetXPerMeter * 0.34f else 0f
+        val oy = if (quality.drawCastShadows) v.height * proj.shadowOffsetYPerMeter * 0.22f else 0.06f
+        proj.project(v.x + ox, v.y + oy, 0f, cache.p0)
         val rx = proj.widthToPixels(v.radius * if (quality.drawCastShadows) 1.15f else 0.9f)
         val ry = proj.depthToPixels(v.radius * 0.72f)
-        cache.fillPaint.color = Color.argb(64, 44, 26, 14)
+        val alpha = (64f * shadowAlphaScale).toInt().coerceIn(14, 76)
+        cache.fillPaint.color = Color.argb(alpha, 44, 26, 14)
         cache.rectA.set(cache.p0.x - rx, cache.p0.y - ry, cache.p0.x + rx, cache.p0.y + ry)
         canvas.drawOval(cache.rectA, cache.fillPaint)
     }
@@ -130,16 +166,26 @@ class StructureRenderer {
         proj: Projection25D,
         cache: RenderCache,
         quality: QualityPreset,
+        shadowAlphaScale: Float = 1f,
     ) {
         if (!quality.drawCastShadows) return
         val shDx = l.height * proj.shadowOffsetXPerMeter * 0.82f
         val shDy = l.height * proj.shadowOffsetYPerMeter * 0.75f
-        proj.project(l.bounds.minX, l.bounds.maxY, 0f, cache.p0)
-        proj.project(l.bounds.maxX, l.bounds.maxY, 0f, cache.p1)
-        proj.project(l.bounds.maxX, l.bounds.minY, 0f, cache.p2)
-        proj.project(l.bounds.maxX + shDx, l.bounds.minY + shDy, 0f, cache.p3)
-        proj.project(l.bounds.maxX + shDx, l.bounds.maxY + shDy, 0f, cache.p4)
-        proj.project(l.bounds.minX + shDx * 0.85f, l.bounds.maxY + shDy * 0.92f, 0f, cache.p5)
+        if (shDx >= 0f) {
+            proj.project(l.bounds.minX, l.bounds.maxY, 0f, cache.p0)
+            proj.project(l.bounds.maxX, l.bounds.maxY, 0f, cache.p1)
+            proj.project(l.bounds.maxX, l.bounds.minY, 0f, cache.p2)
+            proj.project(l.bounds.maxX + shDx, l.bounds.minY + shDy, 0f, cache.p3)
+            proj.project(l.bounds.maxX + shDx, l.bounds.maxY + shDy, 0f, cache.p4)
+            proj.project(l.bounds.minX + shDx * 0.85f, l.bounds.maxY + shDy * 0.92f, 0f, cache.p5)
+        } else {
+            proj.project(l.bounds.minX, l.bounds.minY, 0f, cache.p0)
+            proj.project(l.bounds.minX, l.bounds.maxY, 0f, cache.p1)
+            proj.project(l.bounds.maxX, l.bounds.maxY, 0f, cache.p2)
+            proj.project(l.bounds.maxX + shDx * 0.85f, l.bounds.maxY + shDy * 0.92f, 0f, cache.p3)
+            proj.project(l.bounds.minX + shDx, l.bounds.maxY + shDy, 0f, cache.p4)
+            proj.project(l.bounds.minX + shDx, l.bounds.minY + shDy, 0f, cache.p5)
+        }
         cache.shadowPath.reset()
         cache.shadowPath.moveTo(cache.p0.x, cache.p0.y)
         cache.shadowPath.lineTo(cache.p1.x, cache.p1.y)
@@ -148,7 +194,8 @@ class StructureRenderer {
         cache.shadowPath.lineTo(cache.p4.x, cache.p4.y)
         cache.shadowPath.lineTo(cache.p5.x, cache.p5.y)
         cache.shadowPath.close()
-        cache.fillPaint.color = Color.argb(56, 48, 25, 16)
+        val alpha = (56f * shadowAlphaScale).toInt().coerceIn(12, 68)
+        cache.fillPaint.color = Color.argb(alpha, 48, 25, 16)
         canvas.drawPath(cache.shadowPath, cache.fillPaint)
     }
 

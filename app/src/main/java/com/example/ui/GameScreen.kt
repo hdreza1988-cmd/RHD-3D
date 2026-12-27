@@ -168,6 +168,7 @@ private fun DesertWorldCanvas(
                 canInteractWithDiscovery = engine.canInteractWithDiscovery,
                 quality = uiState.settings.qualityPreset,
                 timeSec = engine.elapsedTimeSec,
+                dayNight = engine.dayNight,
             )
             viewModel.reportRenderStats(stats)
         }
