@@ -1,8 +1,12 @@
 package com.example.game
 
 import androidx.lifecycle.ViewModel
+import com.example.game.character.ArmAttachment
+import com.example.game.character.ArmorPlating
 import com.example.game.character.FacingDirection8
 import com.example.game.character.LocomotionState
+import com.example.game.character.MechLoadout
+import com.example.game.render.DayPhase
 import com.example.game.render.RenderStats
 import com.example.game.render.WorldRenderer
 import com.example.game.settings.GameSettings
@@ -14,12 +18,25 @@ import kotlinx.coroutines.flow.update
 import kotlin.math.roundToInt
 
 /**
+ * Top-level stage distinguishing the integrated Hangar Lobby, the Modular Garage rigging bay,
+ * and active 2.5D Desert Basin sandbox exploration.
+ */
+enum class GameSessionStage {
+    LOBBY,
+    GARAGE,
+    SANDBOX,
+}
+
+/**
  * Throttled HUD snapshot emitted to Jetpack Compose overlays so the game Canvas
  * runs smoothly at display refresh rate without triggering heavy full-screen recompositions.
  */
 data class GameUiState(
+    val sessionStage: GameSessionStage = GameSessionStage.LOBBY,
+    val hasActiveSandboxSession: Boolean = false,
     val isPaused: Boolean = false,
     val isSettingsOpen: Boolean = false,
+    val isLoadoutOpen: Boolean = false,
     val isFullMapOpen: Boolean = false,
     val isDiscoveryDialogOpen: Boolean = false,
     val hasDiscoveredCairn: Boolean = false,
@@ -29,10 +46,12 @@ data class GameUiState(
     val facingAngleRad: Float = (-Math.PI * 0.5).toFloat(),
     val facing8: FacingDirection8 = FacingDirection8.N,
     val locomotion: LocomotionState = LocomotionState.IDLE,
+    val mechLoadout: MechLoadout = MechLoadout(),
     val currentAmmo: Int = 12,
     val magazineCapacity: Int = 12,
     val isReloading: Boolean = false,
     val reloadProgress: Float = 0f,
+    val dayPhase: DayPhase = DayPhase.MORNING,
     val fps: Int = 60,
     val renderStats: RenderStats = RenderStats(),
     val settings: GameSettings = GameSettings(),
@@ -51,6 +70,7 @@ class GameViewModel : ViewModel() {
             facing8 = engine.currentPose.facing8,
             currentAmmo = engine.currentAmmo,
             magazineCapacity = engine.magazineCapacity,
+            dayPhase = engine.dayNight.phase,
         )
     )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
@@ -68,7 +88,12 @@ class GameViewModel : ViewModel() {
     val isSimulationActive: Boolean
         get() {
             val s = _uiState.value
-            return !s.isPaused && !s.isSettingsOpen && !s.isFullMapOpen && !s.isDiscoveryDialogOpen
+            return s.sessionStage == GameSessionStage.SANDBOX &&
+                !s.isPaused &&
+                !s.isSettingsOpen &&
+                !s.isLoadoutOpen &&
+                !s.isFullMapOpen &&
+                !s.isDiscoveryDialogOpen
         }
 
     fun onFrame(dt: Float) {
@@ -95,6 +120,68 @@ class GameViewModel : ViewModel() {
 
     fun reportRenderStats(stats: RenderStats) {
         lastRenderStats = stats
+    }
+
+    // --- Lobby / Garage / Sandbox Session Navigation ---
+
+    fun deployToSandbox(resetToSpawn: Boolean = false) {
+        engine.setJoystickInput(0f, 0f)
+        if (resetToSpawn) {
+            engine.resetPlayerToSpawn()
+        }
+        _frameTick.value = _frameTick.value + 1L
+        _uiState.update {
+            it.copy(
+                sessionStage = GameSessionStage.SANDBOX,
+                hasActiveSandboxSession = true,
+                isPaused = false,
+                isSettingsOpen = false,
+                isLoadoutOpen = false,
+                isFullMapOpen = false,
+                isDiscoveryDialogOpen = false,
+                playerX = engine.playerX,
+                playerY = engine.playerY,
+                facingAngleRad = engine.currentPose.facingAngleRad,
+                facing8 = engine.currentPose.facing8,
+                locomotion = engine.currentPose.locomotion,
+                mechLoadout = engine.mechLoadout,
+                currentAmmo = engine.currentAmmo,
+                magazineCapacity = engine.magazineCapacity,
+                isReloading = engine.isReloading,
+                reloadProgress = engine.reloadProgress,
+                canInteract = engine.canInteractWithDiscovery,
+                hasDiscoveredCairn = engine.isDiscoveryComplete,
+                dayPhase = engine.dayNight.phase,
+            )
+        }
+    }
+
+    fun openGarage() {
+        engine.setJoystickInput(0f, 0f)
+        _uiState.update {
+            it.copy(
+                sessionStage = GameSessionStage.GARAGE,
+                isPaused = false,
+                isSettingsOpen = false,
+                isLoadoutOpen = false,
+                isFullMapOpen = false,
+                isDiscoveryDialogOpen = false,
+            )
+        }
+    }
+
+    fun returnToLobby() {
+        engine.setJoystickInput(0f, 0f)
+        _uiState.update {
+            it.copy(
+                sessionStage = GameSessionStage.LOBBY,
+                isPaused = false,
+                isSettingsOpen = false,
+                isLoadoutOpen = false,
+                isFullMapOpen = false,
+                isDiscoveryDialogOpen = false,
+            )
+        }
     }
 
     fun onJoystickChange(dx: Float, dy: Float) {
@@ -138,6 +225,7 @@ class GameViewModel : ViewModel() {
             it.copy(
                 isPaused = !it.isPaused,
                 isSettingsOpen = false,
+                isLoadoutOpen = false,
                 isFullMapOpen = false,
             )
         }
@@ -148,6 +236,7 @@ class GameViewModel : ViewModel() {
             it.copy(
                 isPaused = false,
                 isSettingsOpen = false,
+                isLoadoutOpen = false,
                 isFullMapOpen = false,
                 isDiscoveryDialogOpen = false,
             )
@@ -156,16 +245,36 @@ class GameViewModel : ViewModel() {
 
     fun openSettings() {
         engine.setJoystickInput(0f, 0f)
-        _uiState.update { it.copy(isSettingsOpen = true, isFullMapOpen = false) }
+        _uiState.update { it.copy(isSettingsOpen = true, isLoadoutOpen = false, isFullMapOpen = false) }
     }
 
     fun closeSettings() {
         _uiState.update { it.copy(isSettingsOpen = false) }
     }
 
+    fun openLoadout() {
+        openGarage()
+    }
+
+    fun closeLoadout() {
+        _uiState.update { it.copy(isLoadoutOpen = false) }
+    }
+
+    fun equipArmAttachment(attachment: ArmAttachment) {
+        engine.equipArmAttachment(attachment)
+        _frameTick.value = _frameTick.value + 1L
+        syncHudSnapshot()
+    }
+
+    fun equipArmorPlating(plating: ArmorPlating) {
+        engine.equipArmorPlating(plating)
+        _frameTick.value = _frameTick.value + 1L
+        syncHudSnapshot()
+    }
+
     fun openFullMap() {
         engine.setJoystickInput(0f, 0f)
-        _uiState.update { it.copy(isFullMapOpen = true, isSettingsOpen = false) }
+        _uiState.update { it.copy(isFullMapOpen = true, isSettingsOpen = false, isLoadoutOpen = false) }
     }
 
     fun closeFullMap() {
@@ -177,19 +286,24 @@ class GameViewModel : ViewModel() {
         _frameTick.value = _frameTick.value + 1L
         _uiState.update {
             it.copy(
+                sessionStage = GameSessionStage.SANDBOX,
+                hasActiveSandboxSession = true,
                 isPaused = false,
                 isFullMapOpen = false,
                 isSettingsOpen = false,
+                isLoadoutOpen = false,
                 playerX = engine.playerX,
                 playerY = engine.playerY,
                 facingAngleRad = engine.currentPose.facingAngleRad,
                 facing8 = engine.currentPose.facing8,
                 locomotion = engine.currentPose.locomotion,
+                mechLoadout = engine.mechLoadout,
                 currentAmmo = engine.currentAmmo,
                 magazineCapacity = engine.magazineCapacity,
                 isReloading = engine.isReloading,
                 reloadProgress = engine.reloadProgress,
                 canInteract = engine.canInteractWithDiscovery,
+                dayPhase = engine.dayNight.phase,
             )
         }
     }
@@ -207,12 +321,14 @@ class GameViewModel : ViewModel() {
                 facingAngleRad = engine.currentPose.facingAngleRad,
                 facing8 = engine.currentPose.facing8,
                 locomotion = engine.currentPose.locomotion,
+                mechLoadout = engine.mechLoadout,
                 currentAmmo = engine.currentAmmo,
                 magazineCapacity = engine.magazineCapacity,
                 isReloading = engine.isReloading,
                 reloadProgress = engine.reloadProgress,
                 canInteract = engine.canInteractWithDiscovery,
                 hasDiscoveredCairn = engine.isDiscoveryComplete,
+                dayPhase = engine.dayNight.phase,
                 fps = currentFps,
                 renderStats = lastRenderStats,
             )

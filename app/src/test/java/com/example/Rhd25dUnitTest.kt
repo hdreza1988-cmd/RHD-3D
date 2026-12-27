@@ -508,5 +508,54 @@ class Rhd25dUnitTest {
         assertTrue("60fps vs 120fps stride phase should match closely ($phase60 vs $phase120)", abs(com.example.game.character.CharacterAnimator.wrapAnglePi(phase60 - phase120)) < 0.35f)
         assertTrue("30fps vs 60fps stride phase should match closely ($phase30 vs $phase60)", abs(com.example.game.character.CharacterAnimator.wrapAnglePi(phase30 - phase60)) < 0.55f)
     }
+
+    @Test
+    fun modularMechUpgrades_modifyWeaponsVolleysAndArmorMass() {
+        val engine = GameEngine()
+        engine.projection.configure(2400f, 1080f, 2.75f, 35f, 0.99f, 0f, 0f)
+
+        // Default loadout preserves standard autocannon (12 rounds) & chassis speed
+        assertEquals(com.example.game.character.ArmAttachment.ROTARY_AUTOCANNON, engine.mechLoadout.armAttachment)
+        assertEquals(com.example.game.character.ArmorPlating.STANDARD_CHASSIS, engine.mechLoadout.armorPlating)
+        assertEquals(12, engine.magazineCapacity)
+        val baseSpeed = engine.effectiveMaxSpeedMetersPerSec
+
+        // Equip Twin Plasma Lance -> 10-round mag, refilled on swap
+        engine.equipArmAttachment(com.example.game.character.ArmAttachment.TWIN_PLASMA_LANCE)
+        assertEquals(10, engine.magazineCapacity)
+        assertEquals(10, engine.currentAmmo)
+        assertTrue(engine.fire())
+        assertEquals(1, engine.projectiles.activeBoltCount)
+        assertEquals(9, engine.currentAmmo)
+
+        // Equip Heavy Siege Gauntlet -> 8-round mag, fires 2 parallel siege bolts per trigger pull
+        engine.projectiles.clear()
+        engine.equipArmAttachment(com.example.game.character.ArmAttachment.HEAVY_SIEGE_GAUNTLET)
+        assertEquals(8, engine.magazineCapacity)
+        assertEquals(8, engine.currentAmmo)
+        assertTrue(engine.fire())
+        assertEquals("Siege twin cannon should fire 2 bolts per shot", 2, engine.projectiles.activeBoltCount)
+        assertEquals(7, engine.currentAmmo)
+
+        // Equip Reinforced Bulwark & Juggernaut Siege -> progressively heavier stride & speed scaling
+        engine.equipArmorPlating(com.example.game.character.ArmorPlating.REINFORCED_BULWARK)
+        val bulwarkSpeed = engine.effectiveMaxSpeedMetersPerSec
+        assertTrue(bulwarkSpeed < baseSpeed)
+
+        engine.equipArmorPlating(com.example.game.character.ArmorPlating.JUGGERNAUT_SIEGE)
+        val juggernautSpeed = engine.effectiveMaxSpeedMetersPerSec
+        assertTrue(juggernautSpeed < bulwarkSpeed)
+
+        // Walking with Juggernaut armor remains smooth & grounded across 60 frames
+        engine.setJoystickInput(1f, 0f)
+        repeat(60) {
+            engine.step(1f / 60f)
+            assertFalse(engine.currentPose.bodyBobMeters.isNaN())
+            assertFalse(engine.currentPose.pelvisShiftR.isNaN())
+        }
+        assertEquals(35f, engine.projection.pitchDegrees, 0.001f)
+        assertEquals(0.99f, engine.projection.zoom, 0.001f)
+    }
 }
+
 

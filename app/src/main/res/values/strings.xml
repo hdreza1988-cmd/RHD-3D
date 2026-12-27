@@ -7,6 +7,7 @@
     <string name="hud_pause">Pause</string>
     <string name="hud_resume">Resume</string>
     <string name="hud_settings">Settings</string>
+    <string name="hud_loadout">Mech Bay</string>
     <string name="hud_map">Map</string>
     <string name="hud_interact">Inspect</string>
     <string name="hud_interact_short">ACT</string>
@@ -27,6 +28,38 @@
     <string name="hud_ammo_fmt">%1$d / %2$d</string>
     <string name="hud_ammo_label">AMMO</string>
     <string name="hud_ammo_empty">EMPTY</string>
+
+    <!-- Mech Bay / Modular Upgrades -->
+    <string name="upgrade_title">Mech Bay</string>
+    <string name="upgrade_subtitle">Equip specialized arm attachments and heavy armor plating</string>
+    <string name="upgrade_section_arms">Arm Attachments</string>
+    <string name="upgrade_section_armor">Armor Plating</string>
+    <string name="upgrade_equipped">Equipped</string>
+    <string name="upgrade_done">Deploy Mech</string>
+
+    <string name="upgrade_arm_autocannon_title">Rotary Autocannon</string>
+    <string name="upgrade_arm_autocannon_desc">Right industrial autocannon with articulated left manipulator</string>
+    <string name="upgrade_arm_autocannon_stats">12 MAG • BALLISTIC</string>
+
+    <string name="upgrade_arm_plasma_title">Twin Plasma Lance</string>
+    <string name="upgrade_arm_plasma_desc">Dual-arm cyan plasma emitters with high-velocity bolts</string>
+    <string name="upgrade_arm_plasma_stats">10 MAG • HIGH VELOCITY</string>
+
+    <string name="upgrade_arm_siege_title">Siege Gauntlet &amp; Twin Cannon</string>
+    <string name="upgrade_arm_siege_desc">Left hydraulic bunker shield + right dual-bore siege volley</string>
+    <string name="upgrade_arm_siege_stats">8x2 MAG • TWIN VOLLEY</string>
+
+    <string name="upgrade_armor_standard_title">Standard Exo-Chassis</string>
+    <string name="upgrade_armor_standard_desc">Agile hazard-yellow frame balanced for long desert patrols</string>
+    <string name="upgrade_armor_standard_stats">100% SPD • CLASS I</string>
+
+    <string name="upgrade_armor_bulwark_title">Reinforced Bulwark</string>
+    <string name="upgrade_armor_bulwark_desc">Reactive chest prow, elevated shoulder shields &amp; shin plates</string>
+    <string name="upgrade_armor_bulwark_stats">94% SPD • CLASS II</string>
+
+    <string name="upgrade_armor_juggernaut_title">Juggernaut Siege Plate</string>
+    <string name="upgrade_armor_juggernaut_desc">Composite charcoal-steel pauldrons, visor brow &amp; dorsal pods</string>
+    <string name="upgrade_armor_juggernaut_stats">88% SPD • CLASS III</string>
 
     <!-- Discovery Point -->
     <string name="discovery_title">Sun-Dial Survey Cairn</string>
@@ -75,4 +108,57 @@
     <string name="dir_sw">SW</string>
     <string name="dir_w">W</string>
     <string name="dir_nw">NW</string>
+
+    <!-- Game Lobby & Modular Garage -->
+    <string name="lobby_eyebrow">TACTICAL ACTION WARFARE</string>
+    <string name="lobby_brand_short">RHD</string>
+    <string name="lobby_outpost_badge">DESERT OUTPOST • M-0101</string>
+    <string name="lobby_lab_badge">2.5D LAB</string>
+    <string name="lobby_version_label">v1.9.1</string>
+    <string name="lobby_status_mode">SANDBOX MODE</string>
+    <string name="lobby_title">Exo-Rig Command Lobby</string>
+    <string name="lobby_operations_title">COMBAT OPERATIONS</string>
+    <string name="lobby_stage_badge">CH 1 • BASIN 01</string>
+    <string name="lobby_stage_paused">PATROL PAUSED</string>
+    <string name="lobby_cairn_pending">CAIRN 0/1</string>
+    <string name="lobby_cairn_done">CAIRN 1/1</string>
+    <string name="lobby_deploy_new">DEPLOY</string>
+    <string name="lobby_deploy_resume">RESUME</string>
+    <string name="lobby_deploy_fresh">Restart Patrol</string>
+    <string name="lobby_open_garage">GARAGE</string>
+    <string name="lobby_quick_arm_autocannon">AUTOCANNON</string>
+    <string name="lobby_quick_arm_plasma">PLASMA</string>
+    <string name="lobby_quick_arm_siege">SIEGE</string>
+    <string name="lobby_dock_command">Outpost Command</string>
+    <string name="lobby_dock_garage">Modular Garage</string>
+    <string name="lobby_dock_map">Basin Map</string>
+    <string name="lobby_dock_settings">Graphics Settings</string>
+    <string name="lobby_dock_rotate">Rotate Mech Rig</string>
+    <string name="lobby_equipped_rig">Equipped Rig</string>
+    <string name="lobby_turntable_hint">Drag rig to rotate • 360°</string>
+    <string name="lobby_rotate_left">Rotate mech left</string>
+    <string name="lobby_rotate_right">Rotate mech right</string>
+
+    <string name="garage_title">Modular Garage</string>
+    <string name="garage_subtitle">Swap mechanical arm attachments &amp; heavy armor plating between sessions</string>
+    <string name="garage_back_lobby">Lobby</string>
+    <string name="garage_deploy_sandbox">DEPLOY RIG</string>
+    <string name="garage_stat_firepower">Firepower</string>
+    <string name="garage_stat_armor">Armor</string>
+    <string name="garage_stat_mobility">Mobility</string>
+
+    <!-- Pause Between-Session Actions -->
+    <string name="hud_open_garage">Modular Garage</string>
+    <string name="hud_return_lobby">Return to Lobby</string>
+
+    <!-- Top-Left HUD Module Status Panel -->
+    <string name="hud_modules_panel_cd">Equipped Mech Modules Status</string>
+    <string name="hud_module_arm_slot">ARM</string>
+    <string name="hud_module_armor_slot">ARMOR</string>
+    <string name="hud_module_arm_autocannon">AUTOCANNON</string>
+    <string name="hud_module_arm_plasma">PLASMA LANCE</string>
+    <string name="hud_module_arm_siege">SIEGE CANNON</string>
+    <string name="hud_module_armor_standard">CLASS I</string>
+    <string name="hud_module_armor_bulwark">BULWARK II</string>
+    <string name="hud_module_armor_juggernaut">JUGGERNAUT III</string>
 </resources>

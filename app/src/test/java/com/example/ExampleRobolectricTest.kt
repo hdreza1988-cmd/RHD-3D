@@ -2,12 +2,19 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
+import com.example.game.GameSessionStage
 import com.example.game.GameViewModel
+import com.example.game.character.ArmAttachment
+import com.example.game.character.ArmorPlating
 import com.example.game.settings.GameSettings
 import com.example.game.settings.QualityPreset
 import com.example.ui.GameScreen
@@ -20,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w840dp-h400dp-land")
 class ExampleRobolectricTest {
 
     @get:Rule
@@ -33,7 +40,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun hudControls_openPauseSettingsQualityAndFullMap() {
+    fun lobbyDeployAndHudControls_openPauseSettingsQualityAndFullMap() {
         // Real-time withFrameNanos loop drives the game canvas continuously, so step test clock manually
         composeTestRule.mainClock.autoAdvance = false
         val vm = GameViewModel()
@@ -44,8 +51,55 @@ class ExampleRobolectricTest {
         }
         composeTestRule.mainClock.advanceTimeBy(64L)
 
-        // Verify primary HUD elements exist
+        // App starts in the integrated Desert Outpost Lobby main screen
+        assertEquals(GameSessionStage.LOBBY, vm.uiState.value.sessionStage)
+        composeTestRule.onNodeWithTag("game_lobby_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mech_hangar_canvas").assertIsDisplayed()
+        composeTestRule.onNode(hasText("RHD")).assertIsDisplayed()
+        composeTestRule.onNode(hasText("DESERT OUTPOST • M-0101")).assertIsDisplayed()
+        composeTestRule.onNode(hasText("COMBAT OPERATIONS")).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lobby_equipped_summary").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lobby_dock_command").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lobby_dock_garage").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lobby_garage_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lobby_deploy_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lobby_map_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lobby_settings_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hangar_rotate_right_button").assertIsDisplayed()
+
+        // 3-segment quick arm selector in COMBAT OPERATIONS updates loadout immediately, then reset to default
+        composeTestRule.onNodeWithTag("lobby_quick_arm_twin_plasma_lance").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(ArmAttachment.TWIN_PLASMA_LANCE, vm.uiState.value.mechLoadout.armAttachment)
+
+        composeTestRule.onNodeWithTag("lobby_quick_arm_heavy_siege_gauntlet").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(ArmAttachment.HEAVY_SIEGE_GAUNTLET, vm.uiState.value.mechLoadout.armAttachment)
+
+        composeTestRule.onNodeWithTag("lobby_quick_arm_rotary_autocannon").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(ArmAttachment.ROTARY_AUTOCANNON, vm.uiState.value.mechLoadout.armAttachment)
+
+        // Dock rotate button works smoothly without leaving Lobby
+        composeTestRule.onNodeWithTag("hangar_rotate_right_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(64L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(GameSessionStage.LOBBY, vm.uiState.value.sessionStage)
+
+        // Deploy from Lobby into the Sandbox
+        composeTestRule.onNodeWithTag("lobby_deploy_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(400L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(GameSessionStage.SANDBOX, vm.uiState.value.sessionStage)
+
+        // Verify primary HUD elements + Top-Left Equipped Modules Visual Status Panel exist
         composeTestRule.onNodeWithTag("game_world_canvas").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hud_modules_status_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hud_status_arm_module").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hud_status_armor_module").assertIsDisplayed()
         composeTestRule.onNodeWithTag("virtual_joystick").assertIsDisplayed()
         composeTestRule.onNodeWithTag("minimap_widget").assertIsDisplayed()
         composeTestRule.onNodeWithTag("hud_interact_button").assertIsDisplayed()
@@ -136,6 +190,8 @@ class ExampleRobolectricTest {
         composeTestRule.mainClock.advanceTimeBy(600L)
         composeTestRule.mainClock.advanceTimeByFrame()
         composeTestRule.onNodeWithTag("pause_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pause_garage_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pause_lobby_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("pause_resume_button").performClick()
         composeTestRule.mainClock.advanceTimeBy(600L)
         composeTestRule.mainClock.advanceTimeByFrame()
@@ -148,10 +204,100 @@ class ExampleRobolectricTest {
 
         // Fresh restart keeps defaults identical
         val restartedVm = GameViewModel()
+        assertEquals(GameSessionStage.LOBBY, restartedVm.uiState.value.sessionStage)
         assertEquals(35f, restartedVm.uiState.value.settings.cameraAngleDegrees, 0.001f)
         assertEquals(0.99f, restartedVm.uiState.value.settings.cameraZoom, 0.001f)
         assertEquals(QualityPreset.HIGH, restartedVm.uiState.value.settings.qualityPreset)
         assertEquals(35f, restartedVm.engine.projection.pitchDegrees, 0.001f)
         assertEquals(0.99f, restartedVm.engine.projection.zoom, 0.001f)
+    }
+
+    @Test
+    fun modularGarage_swapsModulesBetweenSessionsAndUpdatesTopLeftHudStatusPanel() {
+        composeTestRule.mainClock.autoAdvance = false
+        val vm = GameViewModel()
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                GameScreen(viewModel = vm)
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(64L)
+
+        // Open Modular Garage directly from the Lobby
+        composeTestRule.onNodeWithTag("lobby_garage_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(GameSessionStage.GARAGE, vm.uiState.value.sessionStage)
+        composeTestRule.onNodeWithTag("modular_garage_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("modular_garage_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mech_hangar_canvas").assertIsDisplayed()
+
+        // Verify all arm & armor upgrade cards are accessible (scroll container gently for bottom cards)
+        composeTestRule.onNodeWithTag("garage_arm_rotary_autocannon").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("garage_arm_twin_plasma_lance").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("garage_armor_standard_chassis").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("garage_armor_reinforced_bulwark").assertIsDisplayed()
+
+        // Equip Twin Plasma Lance + Reinforced Bulwark
+        composeTestRule.onNodeWithTag("garage_arm_twin_plasma_lance").performClick()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(ArmAttachment.TWIN_PLASMA_LANCE, vm.uiState.value.mechLoadout.armAttachment)
+        assertEquals(10, vm.uiState.value.magazineCapacity)
+
+        composeTestRule.onNodeWithTag("garage_armor_reinforced_bulwark").performClick()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(ArmorPlating.REINFORCED_BULWARK, vm.uiState.value.mechLoadout.armorPlating)
+
+        // Scroll to verify Heavy Siege Gauntlet & Juggernaut Siege cards
+        composeTestRule.onNodeWithTag("modular_garage_scroll").performTouchInput { swipeUp() }
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("garage_arm_heavy_siege_gauntlet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("garage_armor_juggernaut_siege").assertIsDisplayed()
+
+        // Deploy to Sandbox and verify Top-Left HUD Module Status Panel reflects equipped modules
+        composeTestRule.onNodeWithTag("garage_deploy_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(GameSessionStage.SANDBOX, vm.uiState.value.sessionStage)
+        composeTestRule.onNodeWithTag("hud_modules_status_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hud_status_arm_module").assertTextContains("PLASMA LANCE", substring = true)
+        composeTestRule.onNodeWithTag("hud_status_armor_module").assertTextContains("BULWARK II", substring = true)
+
+        // Pause between sessions -> return to Modular Garage -> swap to Heavy Siege Gauntlet & Juggernaut Siege
+        composeTestRule.onNodeWithTag("hud_pause_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("pause_garage_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(GameSessionStage.GARAGE, vm.uiState.value.sessionStage)
+
+        composeTestRule.onNodeWithTag("modular_garage_scroll").performTouchInput { swipeUp() }
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("garage_arm_heavy_siege_gauntlet").performClick()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("garage_armor_juggernaut_siege").performClick()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(ArmAttachment.HEAVY_SIEGE_GAUNTLET, vm.uiState.value.mechLoadout.armAttachment)
+        assertEquals(ArmorPlating.JUGGERNAUT_SIEGE, vm.uiState.value.mechLoadout.armorPlating)
+
+        // Back to Lobby verifies Resume Patrol state, then Deploy reflects updated HUD Status Panel
+        composeTestRule.onNodeWithTag("garage_back_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(GameSessionStage.LOBBY, vm.uiState.value.sessionStage)
+        composeTestRule.onNodeWithTag("lobby_restart_patrol_button").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("lobby_deploy_button").performClick()
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("hud_status_arm_module").assertTextContains("SIEGE CANNON", substring = true)
+        composeTestRule.onNodeWithTag("hud_status_armor_module").assertTextContains("JUGGERNAUT III", substring = true)
     }
 }

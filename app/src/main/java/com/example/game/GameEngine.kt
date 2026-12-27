@@ -1,8 +1,11 @@
 package com.example.game
 
 import com.example.game.camera.GameCamera
+import com.example.game.character.ArmAttachment
+import com.example.game.character.ArmorPlating
 import com.example.game.character.CharacterAnimator
 import com.example.game.character.CharacterPose
+import com.example.game.character.MechLoadout
 import com.example.game.projection.Projection25D
 import com.example.game.projection.WorldPoint
 import com.example.game.render.DayNightCycle
@@ -51,15 +54,23 @@ class GameEngine(
         private set
 
     private val playerRadius = 0.42f
-    private val maxSpeedMetersPerSec = 6.2f
+    private val baseMaxSpeedMetersPerSec = 6.2f
     private val accelStiffness = 14f
     private val frictionStiffness = 16f
 
+    var mechLoadout: MechLoadout = MechLoadout()
+        private set
+
+    val effectiveMaxSpeedMetersPerSec: Float
+        get() = baseMaxSpeedMetersPerSec * mechLoadout.armorPlating.speedMultiplier
+
     private var joystickX: Float = 0f
     private var joystickY: Float = 0f
-    val magazineCapacity: Int = 12
-    val reloadDurationSec: Float = 1.35f
-    var currentAmmo: Int = magazineCapacity
+    val magazineCapacity: Int
+        get() = mechLoadout.armAttachment.magazineCapacity
+    val reloadDurationSec: Float
+        get() = mechLoadout.armAttachment.reloadDurationSec
+    var currentAmmo: Int = mechLoadout.armAttachment.magazineCapacity
         private set
     var isReloading: Boolean = false
         private set
@@ -72,7 +83,8 @@ class GameEngine(
         }
 
     private var fireCooldownSec: Float = 0f
-    private val minFireCooldownSec: Float = 0.20f
+    private val minFireCooldownSec: Float
+        get() = mechLoadout.armAttachment.fireCooldownSec
     private val scratchDir = WorldPoint()
 
     val currentPose: CharacterPose
@@ -107,6 +119,27 @@ class GameEngine(
         updateDiscoveryProximity()
     }
 
+    fun equipLoadout(newLoadout: MechLoadout) {
+        val armChanged = newLoadout.armAttachment != mechLoadout.armAttachment
+        mechLoadout = newLoadout
+        if (armChanged) {
+            isReloading = false
+            reloadTimerSec = 0f
+            fireCooldownSec = 0f
+            currentAmmo = newLoadout.armAttachment.magazineCapacity
+        }
+    }
+
+    fun equipArmAttachment(attachment: ArmAttachment) {
+        if (attachment == mechLoadout.armAttachment) return
+        equipLoadout(mechLoadout.copy(armAttachment = attachment))
+    }
+
+    fun equipArmorPlating(plating: ArmorPlating) {
+        if (plating == mechLoadout.armorPlating) return
+        equipLoadout(mechLoadout.copy(armorPlating = plating))
+    }
+
     fun triggerDiscovery(): Boolean {
         if (!canInteractWithDiscovery) return false
         isDiscoveryComplete = true
@@ -114,9 +147,8 @@ class GameEngine(
     }
 
     /**
-     * Manual-only gun fire along the soldier's current facing direction.
-     * Never fires automatically. Refuses to fire while reloading or empty
-     * (and automatically kicks off a reload if pulled on an empty magazine).
+     * Manual-only gun fire along the mech's current facing direction.
+     * Adapts projectile speed, bolt style, and volley count to the equipped arm attachment.
      */
     fun fire(): Boolean {
         if (isReloading || fireCooldownSec > 0f) return false
@@ -124,10 +156,37 @@ class GameEngine(
             reload()
             return false
         }
+        val arm = mechLoadout.armAttachment
         currentAmmo--
         fireCooldownSec = minFireCooldownSec
-        projectiles.fireFromMuzzle(playerX, playerY, animator.facingAngleRad)
-        animator.triggerFireRecoil()
+
+        val style = when (arm) {
+            ArmAttachment.ROTARY_AUTOCANNON -> ProjectileSystem.BoltStyle.AUTOCANNON
+            ArmAttachment.TWIN_PLASMA_LANCE -> ProjectileSystem.BoltStyle.PLASMA
+            ArmAttachment.HEAVY_SIEGE_GAUNTLET -> ProjectileSystem.BoltStyle.HEAVY_SIEGE
+        }
+        if (arm.boltBurstCount >= 2) {
+            projectiles.fireFromMuzzle(
+                playerX, playerY, animator.facingAngleRad,
+                speedMetersPerSec = arm.projectileSpeedMetersPerSec,
+                style = style,
+                lateralOffsetExtra = -0.055f,
+            )
+            projectiles.fireFromMuzzle(
+                playerX, playerY, animator.facingAngleRad,
+                speedMetersPerSec = arm.projectileSpeedMetersPerSec,
+                style = style,
+                lateralOffsetExtra = 0.055f,
+            )
+        } else {
+            projectiles.fireFromMuzzle(
+                playerX, playerY, animator.facingAngleRad,
+                speedMetersPerSec = arm.projectileSpeedMetersPerSec,
+                style = style,
+            )
+        }
+        val recoilDur = if (arm == ArmAttachment.HEAVY_SIEGE_GAUNTLET) 0.28f else 0.20f
+        animator.triggerFireRecoil(recoilDur)
         return true
     }
 
@@ -152,8 +211,9 @@ class GameEngine(
         projection.mapJoystickToWorldDirection(joystickX, joystickY, scratchDir)
         val inputMag = hypot(scratchDir.x, scratchDir.y)
 
-        val targetVx = scratchDir.x * maxSpeedMetersPerSec
-        val targetVy = scratchDir.y * maxSpeedMetersPerSec
+        val activeMaxSpeed = effectiveMaxSpeedMetersPerSec
+        val targetVx = scratchDir.x * activeMaxSpeed
+        val targetVy = scratchDir.y * activeMaxSpeed
 
         val stiffness = if (inputMag > 0.04f) accelStiffness else frictionStiffness
         val alpha = 1f - exp(-stiffness * safeDt)
@@ -181,12 +241,19 @@ class GameEngine(
             }
         }
 
-        // Advance articulated character animation using actual post-collision speed & trigger dust behind exact striking boot
+        // Advance articulated character animation using actual post-collision speed & armor mass
         val animVx = if (safeDt > 1e-4f) (playerX - prevX) / safeDt else velocityX
         val animVy = if (safeDt > 1e-4f) (playerY - prevY) / safeDt else velocityY
-        val stepped = animator.update(safeDt, animVx, animVy, maxSpeedMetersPerSec, reloadProgress)
+        val stepped = animator.update(
+            dt = safeDt,
+            vx = animVx,
+            vy = animVy,
+            maxSpeed = activeMaxSpeed,
+            reloadProgress = reloadProgress,
+            heavyArmorMassFactor = mechLoadout.armorPlating.massFactor,
+        )
         if (stepped) {
-            val isRunning = hypot(animVx, animVy) > maxSpeedMetersPerSec * 0.6f
+            val isRunning = hypot(animVx, animVy) > activeMaxSpeed * 0.6f
             particles.emitFootstep(
                 wx = playerX,
                 wy = playerY,
@@ -209,7 +276,7 @@ class GameEngine(
             targetY = playerY,
             velocityX = velocityX,
             velocityY = velocityY,
-            maxSpeed = maxSpeedMetersPerSec,
+            maxSpeed = activeMaxSpeed,
             worldMinX = world.minX,
             worldMaxX = world.maxX,
             worldMinY = world.minY,

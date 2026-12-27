@@ -151,7 +151,7 @@ class CharacterAnimator {
     private var plateVelR: Float = 0f
 
     private var fireRecoilTimer: Float = 0f
-    private val fireRecoilDuration: Float = 0.20f
+    private var fireRecoilDuration: Float = 0.20f
 
     private class LegSample {
         var footF = 0f
@@ -213,7 +213,8 @@ class CharacterAnimator {
     /**
      * Triggers heavy autocannon recoil & muzzle flash when the player manually fires.
      */
-    fun triggerFireRecoil() {
+    fun triggerFireRecoil(durationSec: Float = 0.20f) {
+        fireRecoilDuration = durationSec.coerceAtLeast(0.10f)
         fireRecoilTimer = fireRecoilDuration
     }
 
@@ -227,7 +228,9 @@ class CharacterAnimator {
         vy: Float,
         maxSpeed: Float,
         reloadProgress: Float = 0f,
+        heavyArmorMassFactor: Float = 0f,
     ): Boolean {
+        val safeMass = heavyArmorMassFactor.coerceIn(0f, 1.2f)
         val safeDt = dt.coerceIn(0f, 0.05f)
         val safeMaxSpeed = maxSpeed.coerceAtLeast(0.5f)
         val speed = hypot(vx, vy)
@@ -400,13 +403,14 @@ class CharacterAnimator {
         val impactWave = max(leftSample.impactDip, rightSample.impactDip)
         val stanceRise = -cos(stridePhase * 2f) * lerp(0.011f, 0.019f, runBlend) * strideEnable
         val idleHum = sin(breathPhase) * lerp(0.006f, 0.002f, walkBlend)
-        val bodyBob = (idleHum + stanceRise - impactWave * lerp(0.018f, 0.026f, runBlend)).coerceIn(-0.048f, 0.048f)
+        val massDipScale = 1f + safeMass * 0.24f
+        val bodyBob = (idleHum + stanceRise - impactWave * lerp(0.018f, 0.026f, runBlend) * massDipScale).coerceIn(-0.054f, 0.048f)
 
-        val pelvisDrop = (requiredDrop + smoothActiveBlend * 0.016f + runBlend * 0.016f).coerceIn(0f, 0.088f)
+        val pelvisDrop = (requiredDrop + smoothActiveBlend * 0.016f + runBlend * 0.016f + safeMass * 0.010f).coerceIn(0f, 0.095f)
 
         // Pronounced mechanical weight transfer shifting pelvis & torso over the planted support leg
         val contactDiff = (rightSample.contact - leftSample.contact) // +1 right leg carries mass, -1 left carries mass
-        val targetShiftR = contactDiff * lerp(0.044f, 0.058f, runBlend) * strideEnable
+        val targetShiftR = contactDiff * lerp(0.044f, 0.058f, runBlend) * (1f + safeMass * 0.14f) * strideEnable
         smoothSupportShiftR += (targetShiftR - smoothSupportShiftR) * expFactor(13.5f, safeDt)
         val pelvisShiftR = smoothSupportShiftR
 

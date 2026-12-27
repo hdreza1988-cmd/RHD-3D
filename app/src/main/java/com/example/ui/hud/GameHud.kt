@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Pause
@@ -51,15 +52,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.GameUiState
+import com.example.game.character.ArmAttachment
+import com.example.game.character.ArmorPlating
+import com.example.game.character.MechLoadout
 import com.example.game.world.DesertWorld
+import com.example.ui.components.ArmModuleSchematicIcon
+import com.example.ui.components.ArmorModuleSchematicIcon
 import com.example.ui.controls.VirtualJoystick
 import com.example.ui.minimap.MinimapWidget
 import com.example.ui.theme.OasisTeal
+import com.example.ui.theme.OasisTealLight
 import com.example.ui.theme.SandstoneCream
 import com.example.ui.theme.SandstoneGold
+import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateObsidian
 import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.TerracottaAccent
@@ -79,10 +90,11 @@ fun GameHud(
     onReloadClick: () -> Unit,
     onPauseClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onLoadoutClick: () -> Unit,
     onMinimapClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val hudControlsActive = !state.isPaused && !state.isSettingsOpen && !state.isFullMapOpen && !state.isDiscoveryDialogOpen
+    val hudControlsActive = !state.isPaused && !state.isSettingsOpen && !state.isLoadoutOpen && !state.isFullMapOpen && !state.isDiscoveryDialogOpen
 
     Box(
         modifier = modifier
@@ -90,119 +102,127 @@ fun GameHud(
             .safeDrawingPadding()
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        // --- TOP-LEFT: Compact Compass / Coordinate Readout + Optional Telemetry ---
+        // --- TOP-LEFT: Coordinates + Ammo Row + Equipped Mechanical Modules Visual Status Panel ---
         Column(
             modifier = Modifier.align(Alignment.TopStart),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SlateObsidian.copy(alpha = 0.80f),
-                border = BorderStroke(1.dp, SandstoneGold.copy(alpha = 0.42f)),
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Explore,
-                        contentDescription = null,
-                        tint = SandstoneGold,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(
-                                R.string.hud_coordinates_fmt,
-                                state.playerX.roundToInt(),
-                                (-state.playerY).roundToInt(),
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = SandstoneCream,
-                        )
-                        Text(
-                            text = "${state.facing8.label}  •  ${state.settings.cameraAngleDegrees.roundToInt()}°  •  ${state.settings.qualityPreset.displayName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            // Compact tactical ammo counter & reload bar
-            val isLowAmmo = state.currentAmmo <= 3 && !state.isReloading
-            val ammoAccent = when {
-                state.isReloading -> OasisTeal
-                state.currentAmmo == 0 -> TerracottaAccent
-                isLowAmmo -> TerracottaAccent
-                else -> SandstoneGold
-            }
-            Surface(
-                modifier = Modifier.testTag("hud_ammo_counter"),
-                shape = RoundedCornerShape(12.dp),
-                color = SlateObsidian.copy(alpha = 0.84f),
-                border = BorderStroke(1.dp, ammoAccent.copy(alpha = 0.62f)),
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SlateObsidian.copy(alpha = 0.80f),
+                    border = BorderStroke(1.dp, SandstoneGold.copy(alpha = 0.42f)),
                 ) {
                     Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        Text(
-                            text = when {
-                                state.isReloading -> stringResource(R.string.hud_reloading)
-                                state.currentAmmo == 0 -> stringResource(R.string.hud_ammo_empty)
-                                else -> stringResource(R.string.hud_ammo_label)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ammoAccent,
+                        Icon(
+                            imageVector = Icons.Filled.Explore,
+                            contentDescription = null,
+                            tint = SandstoneGold,
+                            modifier = Modifier.size(17.dp),
                         )
-                        Text(
-                            text = stringResource(
-                                R.string.hud_ammo_fmt,
-                                state.currentAmmo,
-                                state.magazineCapacity,
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (state.currentAmmo == 0 && !state.isReloading) TerracottaAccent else SandstoneCream,
-                        )
+                        Column {
+                            Text(
+                                text = stringResource(
+                                    R.string.hud_coordinates_fmt,
+                                    state.playerX.roundToInt(),
+                                    (-state.playerY).roundToInt(),
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SandstoneCream,
+                            )
+                            Text(
+                                text = "${state.facing8.label}  •  ${state.settings.cameraAngleDegrees.roundToInt()}°  •  ${state.settings.qualityPreset.displayName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    if (state.isReloading) {
-                        LinearProgressIndicator(
-                            progress = { state.reloadProgress },
-                            modifier = Modifier
-                                .width(114.dp)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = OasisTeal,
-                            trackColor = SlateSurface,
-                        )
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            for (i in 0 until state.magazineCapacity) {
-                                val filled = i < state.currentAmmo
-                                Box(
-                                    modifier = Modifier
-                                        .width(6.5.dp)
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(
-                                            when {
-                                                !filled -> SlateSurface.copy(alpha = 0.8f)
-                                                isLowAmmo -> TerracottaAccent
-                                                else -> SandstoneGold
-                                            }
-                                        )
-                                )
+                }
+
+                // Compact tactical ammo counter & reload bar
+                val isLowAmmo = state.currentAmmo <= 3 && !state.isReloading
+                val ammoAccent = when {
+                    state.isReloading -> OasisTeal
+                    state.currentAmmo == 0 -> TerracottaAccent
+                    isLowAmmo -> TerracottaAccent
+                    else -> SandstoneGold
+                }
+                Surface(
+                    modifier = Modifier.testTag("hud_ammo_counter"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = SlateObsidian.copy(alpha = 0.84f),
+                    border = BorderStroke(1.dp, ammoAccent.copy(alpha = 0.62f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = when {
+                                    state.isReloading -> stringResource(R.string.hud_reloading)
+                                    state.currentAmmo == 0 -> stringResource(R.string.hud_ammo_empty)
+                                    else -> stringResource(R.string.hud_ammo_label)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ammoAccent,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.hud_ammo_fmt,
+                                    state.currentAmmo,
+                                    state.magazineCapacity,
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (state.currentAmmo == 0 && !state.isReloading) TerracottaAccent else SandstoneCream,
+                            )
+                        }
+                        if (state.isReloading) {
+                            LinearProgressIndicator(
+                                progress = { state.reloadProgress },
+                                modifier = Modifier
+                                    .width(102.dp)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = OasisTeal,
+                                trackColor = SlateSurface,
+                            )
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                for (i in 0 until state.magazineCapacity) {
+                                    val filled = i < state.currentAmmo
+                                    Box(
+                                        modifier = Modifier
+                                            .width(6.dp)
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(
+                                                when {
+                                                    !filled -> SlateSurface.copy(alpha = 0.8f)
+                                                    isLowAmmo -> TerracottaAccent
+                                                    else -> SandstoneGold
+                                                }
+                                            )
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+
+            // Visual Status Panel displaying currently equipped mechanical modules
+            EquippedModulesStatusPanel(loadout = state.mechLoadout)
 
             // Discovered badge when Sun-Dial Cairn has been inspected
             AnimatedVisibility(visible = state.hasDiscoveredCairn) {
@@ -239,6 +259,22 @@ fun GameHud(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = SlateObsidian.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, OasisTeal.copy(alpha = 0.60f)),
+                ) {
+                    IconButton(
+                        onClick = onLoadoutClick,
+                        modifier = Modifier.testTag("hud_loadout_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Build,
+                            contentDescription = stringResource(R.string.hud_loadout),
+                            tint = SandstoneGold,
+                        )
+                    }
+                }
                 Surface(
                     shape = CircleShape,
                     color = SlateObsidian.copy(alpha = 0.82f),
@@ -493,11 +529,153 @@ fun GameHud(
 }
 
 /**
- * Clean Pause overlay with Resume, Settings, and Return to Spawn actions.
+ * Top-left visual status panel showing live schematic badges and status readouts for the
+ * currently equipped mechanical arm attachment and heavy armor plating.
+ */
+@Composable
+fun EquippedModulesStatusPanel(
+    loadout: MechLoadout,
+    modifier: Modifier = Modifier,
+) {
+    val armAccent = when (loadout.armAttachment) {
+        ArmAttachment.ROTARY_AUTOCANNON -> SandstoneGold
+        ArmAttachment.TWIN_PLASMA_LANCE -> OasisTealLight
+        ArmAttachment.HEAVY_SIEGE_GAUNTLET -> TerracottaAccent
+    }
+    val armorAccent = when (loadout.armorPlating) {
+        ArmorPlating.STANDARD_CHASSIS -> SandstoneGold
+        ArmorPlating.REINFORCED_BULWARK -> OasisTeal
+        ArmorPlating.JUGGERNAUT_SIEGE -> TerracottaAccent
+    }
+    val panelCd = stringResource(R.string.hud_modules_panel_cd)
+
+    Surface(
+        modifier = modifier
+            .testTag("hud_modules_status_panel")
+            .semantics(mergeDescendants = false) { contentDescription = panelCd },
+        shape = RoundedCornerShape(13.dp),
+        color = SlateObsidian.copy(alpha = 0.84f),
+        border = BorderStroke(1.dp, SlateBorder.copy(alpha = 0.88f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Equipped Arm Attachment module visual indicator
+            Row(
+                modifier = Modifier
+                    .testTag("hud_status_arm_module")
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = SlateSurface,
+                    border = BorderStroke(1.dp, armAccent.copy(alpha = 0.65f)),
+                ) {
+                    ArmModuleSchematicIcon(
+                        attachment = loadout.armAttachment,
+                        accentColor = armAccent,
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(22.dp),
+                    )
+                }
+                Column {
+                    Text(
+                        text = stringResource(R.string.hud_module_arm_slot),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = armAccent,
+                    )
+                    Text(
+                        text = stringResource(loadout.armAttachment.shortLabelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SandstoneCream,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(26.dp)
+                    .background(SlateBorder.copy(alpha = 0.7f)),
+            )
+
+            // Equipped Armor Plating module visual indicator + Tier bars
+            Row(
+                modifier = Modifier
+                    .testTag("hud_status_armor_module")
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = SlateSurface,
+                    border = BorderStroke(1.dp, armorAccent.copy(alpha = 0.65f)),
+                ) {
+                    ArmorModuleSchematicIcon(
+                        plating = loadout.armorPlating,
+                        accentColor = armorAccent,
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(22.dp),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.hud_module_armor_slot),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = armorAccent,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            for (tier in 1..3) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(6.dp)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(1.5.dp))
+                                        .background(
+                                            if (tier <= loadout.armorPlating.tierLevel) {
+                                                armorAccent
+                                            } else {
+                                                SlateSurface
+                                            },
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = stringResource(loadout.armorPlating.shortLabelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SandstoneCream,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Clean Pause overlay with Resume, Modular Garage (between sessions), Lobby, Settings, and Return to Spawn actions.
  */
 @Composable
 fun PauseOverlay(
     onResume: () -> Unit,
+    onOpenGarage: () -> Unit,
+    onReturnToLobby: () -> Unit,
     onOpenSettings: () -> Unit,
     onResetPlayer: () -> Unit,
 ) {
@@ -514,7 +692,7 @@ fun PauseOverlay(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 360.dp)
+                .widthIn(max = 380.dp)
                 .testTag("pause_overlay"),
             shape = RoundedCornerShape(24.dp),
             color = SlateSurface,
@@ -522,9 +700,9 @@ fun PauseOverlay(
             shadowElevation = 12.dp,
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = stringResource(R.string.hud_paused_title),
@@ -536,7 +714,7 @@ fun PauseOverlay(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Button(
                     onClick = onResume,
                     modifier = Modifier.fillMaxWidth().testTag("pause_resume_button"),
@@ -553,24 +731,57 @@ fun PauseOverlay(
                     )
                 }
                 OutlinedButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.fillMaxWidth().testTag("pause_settings_button"),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    onClick = onOpenGarage,
+                    modifier = Modifier.fillMaxWidth().testTag("pause_garage_button"),
+                    border = BorderStroke(1.2.dp, OasisTeal),
                 ) {
-                    Icon(Icons.Filled.Settings, contentDescription = null, tint = SandstoneCream)
+                    Icon(Icons.Filled.Build, contentDescription = null, tint = OasisTealLight)
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(
-                        text = stringResource(R.string.hud_settings),
+                        text = stringResource(R.string.hud_open_garage),
                         style = MaterialTheme.typography.titleSmall,
                         color = SandstoneCream,
                     )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onReturnToLobby,
+                        modifier = Modifier.weight(1f).testTag("pause_lobby_button"),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) {
+                        Icon(Icons.Outlined.Home, contentDescription = null, tint = SandstoneCream)
+                        Spacer(modifier = Modifier.size(5.dp))
+                        Text(
+                            text = stringResource(R.string.hud_return_lobby),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SandstoneCream,
+                            maxLines = 1,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.weight(1f).testTag("pause_settings_button"),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) {
+                        Icon(Icons.Filled.Settings, contentDescription = null, tint = SandstoneCream)
+                        Spacer(modifier = Modifier.size(5.dp))
+                        Text(
+                            text = stringResource(R.string.hud_settings),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SandstoneCream,
+                            maxLines = 1,
+                        )
+                    }
                 }
                 OutlinedButton(
                     onClick = onResetPlayer,
                     modifier = Modifier.fillMaxWidth().testTag("pause_reset_button"),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
-                    Icon(Icons.Outlined.Home, contentDescription = null, tint = SandstoneCream)
+                    Icon(Icons.Filled.Refresh, contentDescription = null, tint = SandstoneCream)
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(
                         text = stringResource(R.string.hud_reset_player),

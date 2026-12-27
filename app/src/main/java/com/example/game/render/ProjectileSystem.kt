@@ -21,6 +21,12 @@ import kotlin.math.sin
  */
 class ProjectileSystem {
 
+    enum class BoltStyle {
+        AUTOCANNON,
+        PLASMA,
+        HEAVY_SIEGE,
+    }
+
     private class Bolt(
         var active: Boolean = false,
         var wx: Float = 0f,
@@ -30,6 +36,7 @@ class ProjectileSystem {
         var vy: Float = 0f,
         var age: Float = 0f,
         var maxLife: Float = 1.45f,
+        var style: BoltStyle = BoltStyle.AUTOCANNON,
     )
 
     private class ImpactSpark(
@@ -42,11 +49,12 @@ class ProjectileSystem {
         var vz: Float = 0f,
         var age: Float = 0f,
         var life: Float = 0.28f,
+        var style: BoltStyle = BoltStyle.AUTOCANNON,
     )
 
-    private val bolts = Array(16) { Bolt() }
+    private val bolts = Array(24) { Bolt() }
     private var nextBoltIdx = 0
-    private val sparks = Array(48) { ImpactSpark() }
+    private val sparks = Array(64) { ImpactSpark() }
     private var nextSparkIdx = 0
 
     private val pHead = ScreenPoint()
@@ -66,6 +74,9 @@ class ProjectileSystem {
         originY: Float,
         facingAngleRad: Float,
         heightZ: Float = 1.18f,
+        speedMetersPerSec: Float = boltSpeedMetersPerSec,
+        style: BoltStyle = BoltStyle.AUTOCANNON,
+        lateralOffsetExtra: Float = 0f,
     ) {
         val fwdX = cos(facingAngleRad)
         val fwdY = sin(facingAngleRad)
@@ -76,13 +87,14 @@ class ProjectileSystem {
         val bolt = bolts[nextBoltIdx]
         nextBoltIdx = (nextBoltIdx + 1) % bolts.size
         bolt.active = true
-        bolt.wx = originX + fwdX * 0.96f + rightX * 0.24f
-        bolt.wy = originY + fwdY * 0.96f + rightY * 0.24f
+        bolt.wx = originX + fwdX * 0.96f + rightX * (0.24f + lateralOffsetExtra)
+        bolt.wy = originY + fwdY * 0.96f + rightY * (0.24f + lateralOffsetExtra)
         bolt.wz = heightZ
-        bolt.vx = fwdX * boltSpeedMetersPerSec
-        bolt.vy = fwdY * boltSpeedMetersPerSec
+        bolt.vx = fwdX * speedMetersPerSec
+        bolt.vy = fwdY * speedMetersPerSec
         bolt.age = 0f
         bolt.maxLife = 1.45f
+        bolt.style = style
         activeBoltCount = bolts.count { it.active }
     }
 
@@ -108,7 +120,7 @@ class ProjectileSystem {
             b.wy += b.vy * safeDt
 
             if (b.wx < world.minX || b.wx > world.maxX || b.wy < world.minY || b.wy > world.maxY || hitsObstacle(b.wx, b.wy, world)) {
-                spawnImpact(b.wx, b.wy, b.wz)
+                spawnImpact(b.wx, b.wy, b.wz, b.style)
                 totalImpacts++
                 b.active = false
                 continue
@@ -165,8 +177,8 @@ class ProjectileSystem {
         return false
     }
 
-    private fun spawnImpact(wx: Float, wy: Float, wz: Float) {
-        val sparkCount = 7
+    private fun spawnImpact(wx: Float, wy: Float, wz: Float, style: BoltStyle) {
+        val sparkCount = if (style == BoltStyle.HEAVY_SIEGE) 9 else 7
         for (i in 0 until sparkCount) {
             val s = sparks[nextSparkIdx]
             nextSparkIdx = (nextSparkIdx + 1) % sparks.size
@@ -181,6 +193,7 @@ class ProjectileSystem {
             s.vz = 1.7f + (i % 2) * 1.2f
             s.age = 0f
             s.life = 0.26f + (i % 2) * 0.08f
+            s.style = style
         }
     }
 
@@ -190,8 +203,8 @@ class ProjectileSystem {
         for (b in bolts) {
             if (!b.active) continue
             proj.project(b.wx + 0.25f, b.wy + 0.16f, 0f, pShadow)
-            val rx = proj.widthToPixels(0.22f)
-            val ry = proj.depthToPixels(0.13f)
+            val rx = proj.widthToPixels(if (b.style == BoltStyle.HEAVY_SIEGE) 0.26f else 0.22f)
+            val ry = proj.depthToPixels(if (b.style == BoltStyle.HEAVY_SIEGE) 0.15f else 0.13f)
             fill.color = Color.argb(62, 42, 24, 14)
             canvas.drawOval(pShadow.x - rx, pShadow.y - ry, pShadow.x + rx, pShadow.y + ry, fill)
         }
@@ -205,21 +218,51 @@ class ProjectileSystem {
         for (b in bolts) {
             if (!b.active) continue
             proj.project(b.wx, b.wy, b.wz, pHead)
-            proj.project(b.wx - b.vx * 0.044f, b.wy - b.vy * 0.044f, b.wz, pTail)
+            val tailFactor = when (b.style) {
+                BoltStyle.PLASMA -> 0.052f
+                BoltStyle.HEAVY_SIEGE -> 0.048f
+                BoltStyle.AUTOCANNON -> 0.044f
+            }
+            proj.project(b.wx - b.vx * tailFactor, b.wy - b.vy * tailFactor, b.wz, pTail)
 
-            // Outer warm amber-terracotta tracer halo
-            stroke.color = Color.argb(118, 232, 114, 62)
-            stroke.strokeWidth = (0.22f * scale).coerceAtLeast(4f)
-            canvas.drawLine(pTail.x, pTail.y, pHead.x, pHead.y, stroke)
+            when (b.style) {
+                BoltStyle.PLASMA -> {
+                    stroke.color = Color.argb(132, 34, 198, 224)
+                    stroke.strokeWidth = (0.24f * scale).coerceAtLeast(4.4f)
+                    canvas.drawLine(pTail.x, pTail.y, pHead.x, pHead.y, stroke)
 
-            // Bright golden tracer bolt
-            stroke.color = Color.argb(248, 255, 230, 148)
-            stroke.strokeWidth = (0.10f * scale).coerceAtLeast(2.2f)
-            canvas.drawLine(pTail.x, pTail.y, pHead.x, pHead.y, stroke)
+                    stroke.color = Color.argb(248, 138, 246, 255)
+                    stroke.strokeWidth = (0.11f * scale).coerceAtLeast(2.4f)
+                    canvas.drawLine(pTail.x, pTail.y, pHead.x, pHead.y, stroke)
 
-            // Crisp sunlit tip
-            fill.color = Color.argb(255, 255, 249, 226)
-            canvas.drawCircle(pHead.x, pHead.y, (0.105f * scale).coerceAtLeast(2.6f), fill)
+                    fill.color = Color.argb(255, 228, 255, 255)
+                    canvas.drawCircle(pHead.x, pHead.y, (0.11f * scale).coerceAtLeast(2.8f), fill)
+                }
+                BoltStyle.HEAVY_SIEGE -> {
+                    stroke.color = Color.argb(136, 222, 92, 34)
+                    stroke.strokeWidth = (0.26f * scale).coerceAtLeast(4.8f)
+                    canvas.drawLine(pTail.x, pTail.y, pHead.x, pHead.y, stroke)
+
+                    stroke.color = Color.argb(250, 255, 198, 72)
+                    stroke.strokeWidth = (0.125f * scale).coerceAtLeast(2.8f)
+                    canvas.drawLine(pTail.x, pTail.y, pHead.x, pHead.y, stroke)
+
+                    fill.color = Color.argb(255, 255, 242, 196)
+                    canvas.drawCircle(pHead.x, pHead.y, (0.125f * scale).coerceAtLeast(3.0f), fill)
+                }
+                BoltStyle.AUTOCANNON -> {
+                    stroke.color = Color.argb(118, 232, 114, 62)
+                    stroke.strokeWidth = (0.22f * scale).coerceAtLeast(4f)
+                    canvas.drawLine(pTail.x, pTail.y, pHead.x, pHead.y, stroke)
+
+                    stroke.color = Color.argb(248, 255, 230, 148)
+                    stroke.strokeWidth = (0.10f * scale).coerceAtLeast(2.2f)
+                    canvas.drawLine(pTail.x, pTail.y, pHead.x, pHead.y, stroke)
+
+                    fill.color = Color.argb(255, 255, 249, 226)
+                    canvas.drawCircle(pHead.x, pHead.y, (0.105f * scale).coerceAtLeast(2.6f), fill)
+                }
+            }
         }
 
         // Impact sparks bursting against rock/structure surfaces
@@ -229,7 +272,11 @@ class ProjectileSystem {
             val alpha = ((1f - t) * 238f).toInt().coerceIn(0, 255)
             proj.project(s.wx, s.wy, s.wz, pHead)
             val r = (0.09f * (1f - t * 0.45f) * scale).coerceAtLeast(1.8f)
-            fill.color = Color.argb(alpha, 255, 208, 120)
+            fill.color = when (s.style) {
+                BoltStyle.PLASMA -> Color.argb(alpha, 128, 244, 255)
+                BoltStyle.HEAVY_SIEGE -> Color.argb(alpha, 255, 182, 76)
+                BoltStyle.AUTOCANNON -> Color.argb(alpha, 255, 208, 120)
+            }
             canvas.drawCircle(pHead.x, pHead.y, r, fill)
         }
     }

@@ -7,6 +7,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import com.example.game.character.CharacterArtwork
 import com.example.game.character.CharacterPose
+import com.example.game.character.MechLoadout
 import com.example.game.projection.Projection25D
 import com.example.game.settings.QualityPreset
 import com.example.game.world.DesertWorld
@@ -124,6 +125,7 @@ class WorldRenderer {
         quality: QualityPreset,
         timeSec: Float,
         dayNight: DayNightCycle? = null,
+        mechLoadout: MechLoadout = MechLoadout(),
     ): RenderStats {
         val shadowScale = dayNight?.shadowAlphaScale ?: 1f
         val sunX = dayNight?.sunDirX ?: -0.555f
@@ -193,6 +195,7 @@ class WorldRenderer {
             drawCastShadow = quality.drawCastShadows,
             drawSoftLayer = quality.drawSoftShadows,
             shadowAlphaScale = shadowScale,
+            loadout = mechLoadout,
         )
 
         // Dust puffs, wildlife shadows & critters skitter low over the sand
@@ -226,6 +229,7 @@ class WorldRenderer {
                     sunDirZ = sunZ,
                     lightTintColor = charTint,
                     nightFactor = nightFactor,
+                    loadout = mechLoadout,
                 )
                 playerDrawn = true
             }
@@ -273,12 +277,17 @@ class WorldRenderer {
                 sunDirZ = sunZ,
                 lightTintColor = charTint,
                 nightFactor = nightFactor,
+                loadout = mechLoadout,
             )
         }
 
         // Draw subtle translucent explorer silhouette when obscured by foreground architecture
         if (playerOccluded && quality.drawOccludedSilhouette) {
-            characterArtwork.drawCharacter(canvas, proj, cache, playerX, playerY, playerPose, silhouetteOnly = true)
+            characterArtwork.drawCharacter(
+                canvas, proj, cache, playerX, playerY, playerPose,
+                silhouetteOnly = true,
+                loadout = mechLoadout,
+            )
         }
 
         // 7. Active manual-fired bolts, impact sparks, ambient dust motes & day/night atmosphere

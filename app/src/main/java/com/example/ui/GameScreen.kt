@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,17 +17,19 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.game.GameSessionStage
 import com.example.game.GameViewModel
 import com.example.game.settings.GameSettings
 import com.example.ui.hud.DiscoveryDialog
 import com.example.ui.hud.GameHud
 import com.example.ui.hud.PauseOverlay
+import com.example.ui.lobby.HangarLobbyAndGarageScreen
 import com.example.ui.minimap.FullMapModal
 import com.example.ui.settings.SettingsOverlay
 
 /**
- * Main playable RHD 2.5D Prototype screen hosting the full-bleed procedural Canvas
- * driven by a steady frame loop and layered with crisp screen-space Compose HUD overlays.
+ * Main RHD 2.5D screen hosting the integrated Hangar Lobby & Modular Garage
+ * alongside the full-bleed procedural 2.5D Desert Basin sandbox.
  */
 @Composable
 fun GameScreen(
@@ -36,7 +39,7 @@ fun GameScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val density = LocalDensity.current.density
 
-    // Smooth monotonic frame loop synced with display vsync
+    // Smooth monotonic frame loop synced with display vsync (steps only when SANDBOX simulation is active)
     LaunchedEffect(viewModel) {
         var lastNanos = 0L
         while (true) {
@@ -51,42 +54,77 @@ fun GameScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Isolated Canvas composable reading fast frameTick without recomposing HUD
-        DesertWorldCanvas(
-            viewModel = viewModel,
-            density = density,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("game_world_canvas"),
-        )
+        if (uiState.sessionStage == GameSessionStage.SANDBOX) {
+            BackHandler(
+                enabled = !uiState.isPaused &&
+                    !uiState.isSettingsOpen &&
+                    !uiState.isFullMapOpen &&
+                    !uiState.isDiscoveryDialogOpen,
+                onBack = viewModel::togglePause,
+            )
 
-        // Screen-space controls, compass, minimap, pause & settings triggers
-        GameHud(
-            world = viewModel.engine.world,
-            state = uiState,
-            onJoystickChange = viewModel::onJoystickChange,
-            onInteractClick = viewModel::onInteractPressed,
-            onFireClick = viewModel::onFirePressed,
-            onReloadClick = viewModel::onReloadPressed,
-            onPauseClick = viewModel::togglePause,
-            onSettingsClick = viewModel::openSettings,
-            onMinimapClick = viewModel::openFullMap,
-        )
+            // Isolated Canvas composable reading fast frameTick without recomposing HUD
+            DesertWorldCanvas(
+                viewModel = viewModel,
+                density = density,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("game_world_canvas"),
+            )
 
-        // Pause Overlay
-        AnimatedVisibility(
-            visible = uiState.isPaused && !uiState.isSettingsOpen && !uiState.isFullMapOpen,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            PauseOverlay(
-                onResume = viewModel::resumeGame,
+            // Screen-space controls, top-left module status panel, compass, minimap, pause & settings triggers
+            GameHud(
+                world = viewModel.engine.world,
+                state = uiState,
+                onJoystickChange = viewModel::onJoystickChange,
+                onInteractClick = viewModel::onInteractPressed,
+                onFireClick = viewModel::onFirePressed,
+                onReloadClick = viewModel::onReloadPressed,
+                onPauseClick = viewModel::togglePause,
+                onSettingsClick = viewModel::openSettings,
+                onLoadoutClick = viewModel::openLoadout,
+                onMinimapClick = viewModel::openFullMap,
+            )
+
+            // Pause Overlay
+            AnimatedVisibility(
+                visible = uiState.isPaused && !uiState.isSettingsOpen && !uiState.isLoadoutOpen && !uiState.isFullMapOpen,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                PauseOverlay(
+                    onResume = viewModel::resumeGame,
+                    onOpenGarage = viewModel::openGarage,
+                    onReturnToLobby = viewModel::returnToLobby,
+                    onOpenSettings = viewModel::openSettings,
+                    onResetPlayer = viewModel::resetPlayerToSpawn,
+                )
+            }
+
+            // Interactive Discovery Point Modal
+            AnimatedVisibility(
+                visible = uiState.isDiscoveryDialogOpen,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                DiscoveryDialog(
+                    onAcknowledge = viewModel::dismissDiscoveryDialog,
+                )
+            }
+        } else {
+            HangarLobbyAndGarageScreen(
+                uiState = uiState,
+                onDeploySandbox = viewModel::deployToSandbox,
+                onOpenGarage = viewModel::openGarage,
+                onBackToLobby = viewModel::returnToLobby,
+                onOpenMap = viewModel::openFullMap,
                 onOpenSettings = viewModel::openSettings,
-                onResetPlayer = viewModel::resetPlayerToSpawn,
+                onSelectArmAttachment = viewModel::equipArmAttachment,
+                onSelectArmorPlating = viewModel::equipArmorPlating,
             )
         }
 
-        // Settings Modal
+        // Settings Modal (accessible from Lobby, Garage, or Pause)
         AnimatedVisibility(
             visible = uiState.isSettingsOpen,
             enter = fadeIn(),
@@ -99,7 +137,7 @@ fun GameScreen(
             )
         }
 
-        // Full Desert Basin Map Modal
+        // Full Desert Basin Map Modal (accessible from Lobby, Garage, or Sandbox Minimap)
         AnimatedVisibility(
             visible = uiState.isFullMapOpen,
             enter = fadeIn(),
@@ -112,17 +150,6 @@ fun GameScreen(
                 facingAngleRad = uiState.facingAngleRad,
                 hasDiscoveredCairn = uiState.hasDiscoveredCairn,
                 onClose = viewModel::closeFullMap,
-            )
-        }
-
-        // Interactive Discovery Point Modal
-        AnimatedVisibility(
-            visible = uiState.isDiscoveryDialogOpen,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            DiscoveryDialog(
-                onAcknowledge = viewModel::dismissDiscoveryDialog,
             )
         }
     }
@@ -169,6 +196,7 @@ private fun DesertWorldCanvas(
                 quality = uiState.settings.qualityPreset,
                 timeSec = engine.elapsedTimeSec,
                 dayNight = engine.dayNight,
+                mechLoadout = engine.mechLoadout,
             )
             viewModel.reportRenderStats(stats)
         }
