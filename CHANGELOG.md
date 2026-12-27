@@ -2,6 +2,9 @@
 
 All notable changes to **RHD-3D** are documented here and synchronized with `version.properties`.
 
+## [1.2.0] (Code 3) - 2026-12-27
+- Redesign UI to clean, compact, icon-first layout with dark charcoal/yellow/cyan industrial style, uncluttered hangar with 5 side-column slot icons, visual item grids, selection-revealed detail panels, and multi-size landscape layout tests
+
 ## [1.1.0] (Code 2) - 2026-12-27
 - Add complete 5-slot Mech Equipment System, Free Development Mode, RHD rarities & sets, Forge, Inventory, persistence, and authoritative game versioning
 

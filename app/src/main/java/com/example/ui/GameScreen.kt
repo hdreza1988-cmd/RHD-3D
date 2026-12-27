@@ -124,6 +124,7 @@ fun GameScreen(
                 onSelectGarageTab = viewModel::selectGarageTab,
                 onSelectEquipmentSlot = viewModel::selectEquipmentSlot,
                 onPreviewEquipmentCandidate = viewModel::previewEquipmentCandidate,
+                onClearEquipmentPreview = viewModel::clearEquipmentPreview,
                 onConfirmPreviewEquip = viewModel::confirmPreviewEquip,
                 onUnequipEquipmentSlot = viewModel::unequipEquipmentSlot,
                 onCraftFreeVariant = viewModel::createAndEquipFreeVariant,

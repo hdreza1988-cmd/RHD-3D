@@ -7,13 +7,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -22,8 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,24 +43,32 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.world.DesertWorld
 import com.example.game.world.RockEntity
 import com.example.game.world.StructureEntity
+import com.example.ui.components.IndustrialIconButton
+import com.example.ui.theme.CharcoalBorder
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.DesertSandDeep
+import com.example.ui.theme.IndustrialYellow
+import com.example.ui.theme.IndustrialYellowBright
 import com.example.ui.theme.OasisTeal
 import com.example.ui.theme.SandstoneCream
-import com.example.ui.theme.SandstoneGold
 import com.example.ui.theme.SlateObsidian
-import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.TerracottaAccent
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Compact live corner minimap following the player with accurate world projection
- * and facing direction arrow. Tapping opens the full Desert Basin map.
+ * Compact live corner minimap following the player with zero overlapping label clutter.
  */
 @Composable
 fun MinimapWidget(
@@ -70,22 +79,23 @@ fun MinimapWidget(
     hasDiscoveredCairn: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    size: Dp = 96.dp,
 ) {
     val openCd = stringResource(R.string.map_open_cd)
     Surface(
         modifier = modifier
-            .size(104.dp)
+            .size(size)
             .testTag("minimap_widget")
             .semantics { contentDescription = openCd }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = SlateObsidian.copy(alpha = 0.84f),
-        border = BorderStroke(1.5.dp, SandstoneGold.copy(alpha = 0.6f)),
+        shape = RoundedCornerShape(14.dp),
+        color = CharcoalPanel.copy(alpha = 0.88f),
+        border = BorderStroke(1.4.dp, IndustrialYellow.copy(alpha = 0.65f)),
         shadowElevation = 6.dp,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(5.dp)) {
+            Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
                 val localRadiusMeters = 24f
                 drawWorldMap(
                     world = world,
@@ -99,35 +109,24 @@ fun MinimapWidget(
                     showPerimeterTicks = false,
                 )
             }
-            // Tiny North indicator badge
+            // Minimal North dot badge at top center
             Text(
                 text = stringResource(R.string.dir_n),
-                style = MaterialTheme.typography.labelSmall,
-                color = SandstoneGold,
+                color = IndustrialYellowBright,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 3.dp)
-                    .background(SlateObsidian.copy(alpha = 0.72f), CircleShape)
+                    .padding(top = 2.dp)
+                    .background(SlateObsidian.copy(alpha = 0.82f), CircleShape)
                     .padding(horizontal = 4.dp),
-            )
-            // Subtle tap hint pill bottom center
-            Text(
-                text = stringResource(R.string.hud_map).uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = SandstoneCream.copy(alpha = 0.82f),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 3.dp)
-                    .background(SlateObsidian.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 5.dp),
             )
         }
     }
 }
 
 /**
- * Full-screen Desert Basin map modal displaying the entire playable sandbox,
- * structures, caravan paths, Red Spire landmark, Sun-Dial Survey Cairn, and player arrow.
+ * Responsive full-screen Desert Basin map modal sized cleanly for small and large landscape screens.
  */
 @Composable
 fun FullMapModal(
@@ -140,120 +139,122 @@ fun FullMapModal(
 ) {
     BackHandler(onBack = onClose)
 
-        Box(
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.70f))
+            .clickable(onClick = onClose)
+            .safeDrawingPadding()
+            .padding(14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val maxModalHeight = (maxHeight - 16.dp).coerceAtLeast(220.dp)
+        Surface(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.68f))
-                .clickable(onClick = onClose)
-                .safeDrawingPadding()
-                .padding(16.dp),
-            contentAlignment = Alignment.Center,
+                .widthIn(max = 620.dp)
+                .heightIn(max = maxModalHeight)
+                .fillMaxWidth()
+                .clickable(enabled = false, onClick = {})
+                .testTag("full_map_modal"),
+            shape = RoundedCornerShape(18.dp),
+            color = CharcoalPanel,
+            border = BorderStroke(1.5.dp, IndustrialYellow.copy(alpha = 0.65f)),
+            shadowElevation = 12.dp,
         ) {
-            Surface(
-                modifier = Modifier
-                    .widthIn(max = 680.dp)
-                    .fillMaxWidth()
-                    .clickable(enabled = false, onClick = {})
-                    .testTag("full_map_modal"),
-                shape = RoundedCornerShape(22.dp),
-                color = SlateSurface,
-                border = BorderStroke(1.5.dp, SandstoneGold.copy(alpha = 0.6f)),
-                shadowElevation = 12.dp,
+            Row(
+                modifier = Modifier.padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxHeight()
+                        .aspectRatio(1f, matchHeightConstraintsFirst = true),
+                    shape = RoundedCornerShape(14.dp),
+                    color = SlateObsidian,
+                    border = BorderStroke(1.dp, CharcoalBorder),
                 ) {
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .aspectRatio(1f),
-                        shape = RoundedCornerShape(16.dp),
-                        color = SlateObsidian,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
-                            val centerX = (world.minX + world.maxX) * 0.5f
-                            val centerY = (world.minY + world.maxY) * 0.5f
-                            val span = maxOf(world.maxX - world.minX, world.maxY - world.minY) * 0.52f
-                            drawWorldMap(
-                                world = world,
-                                playerX = playerX,
-                                playerY = playerY,
-                                facingAngleRad = facingAngleRad,
-                                hasDiscoveredCairn = hasDiscoveredCairn,
-                                viewCenterX = centerX,
-                                viewCenterY = centerY,
-                                halfSpanMeters = span,
-                                showPerimeterTicks = true,
-                            )
-                        }
+                    Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                        val centerX = (world.minX + world.maxX) * 0.5f
+                        val centerY = (world.minY + world.maxY) * 0.5f
+                        val span = maxOf(world.maxX - world.minX, world.maxY - world.minY) * 0.52f
+                        drawWorldMap(
+                            world = world,
+                            playerX = playerX,
+                            playerY = playerY,
+                            facingAngleRad = facingAngleRad,
+                            hasDiscoveredCairn = hasDiscoveredCairn,
+                            viewCenterX = centerX,
+                            viewCenterY = centerY,
+                            halfSpanMeters = span,
+                            showPerimeterTicks = true,
+                        )
                     }
+                }
 
-                    Column(
-                        modifier = Modifier.weight(0.75f),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                Column(
+                    modifier = Modifier.weight(0.68f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = CharcoalElevated,
+                            border = BorderStroke(1.dp, CharcoalBorder),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.map_title),
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.hud_coordinates_fmt,
-                                        playerX.toInt(),
-                                        (-playerY).toInt(),
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = SandstoneGold,
-                                )
-                            }
-                            IconButton(
-                                onClick = onClose,
-                                modifier = Modifier.testTag("close_full_map_button"),
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = stringResource(R.string.hud_close),
-                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    imageVector = Icons.Filled.Explore,
+                                    contentDescription = null,
+                                    tint = IndustrialYellowBright,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "${playerX.toInt()}, ${(-playerY).toInt()}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary,
+                                    maxLines = 1,
                                 )
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LegendDot(color = OasisTeal, label = stringResource(R.string.map_legend_player))
-                            LegendDot(color = TerracottaAccent, label = stringResource(R.string.map_legend_landmark))
-                            LegendDot(
-                                color = if (hasDiscoveredCairn) SandstoneGold else OasisTeal,
-                                label = stringResource(R.string.map_legend_discovery),
-                            )
-                            LegendDot(color = Color(0xFFB78B5E), label = stringResource(R.string.map_legend_structures))
-                        }
-
-                        Text(
-                            text = stringResource(R.string.map_subtitle),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        IndustrialIconButton(
+                            onClick = onClose,
+                            label = stringResource(R.string.hud_close),
+                            icon = Icons.Filled.Close,
+                            tag = "close_full_map_button",
                         )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LegendDot(color = OasisTeal, label = stringResource(R.string.map_legend_player))
+                        LegendDot(color = TerracottaAccent, label = stringResource(R.string.map_legend_landmark))
+                        LegendDot(
+                            color = if (hasDiscoveredCairn) IndustrialYellowBright else OasisTeal,
+                            label = stringResource(R.string.map_legend_discovery),
+                        )
+                        LegendDot(color = Color(0xFFB78B5E), label = stringResource(R.string.map_legend_structures))
                     }
                 }
             }
         }
+    }
 }
 
 @Composable
 private fun LegendDot(color: Color, label: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box(
             modifier = Modifier
@@ -263,7 +264,8 @@ private fun LegendDot(color: Color, label: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = TextSecondary,
+            maxLines = 1,
         )
     }
 }
@@ -286,14 +288,12 @@ private fun DrawScope.drawWorldMap(
     fun mapX(wx: Float): Float = cx + (wx - viewCenterX) * scale
     fun mapY(wy: Float): Float = cy + (wy - viewCenterY) * scale
 
-    // Subtle warm desert terrain background rect
     drawRect(
         color = Color(0xFF4F3E2E),
         topLeft = Offset(mapX(world.minX), mapY(world.minY)),
         size = Size((world.maxX - world.minX) * scale, (world.maxY - world.minY) * scale),
     )
 
-    // Subtle coordinate grid lines
     if (showPerimeterTicks) {
         val gridCol = Color.White.copy(alpha = 0.08f)
         var gx = -30f
@@ -308,7 +308,6 @@ private fun DrawScope.drawWorldMap(
         }
     }
 
-    // Spacious caravan paths
     for (seg in world.pathSegments) {
         drawLine(
             color = DesertSandDeep.copy(alpha = 0.92f),
@@ -319,7 +318,6 @@ private fun DrawScope.drawWorldMap(
         )
     }
 
-    // Rocks & rim boulders
     for (e in world.entities) {
         if (e is RockEntity) {
             drawOval(
@@ -330,7 +328,6 @@ private fun DrawScope.drawWorldMap(
         }
     }
 
-    // Structures
     for (e in world.entities) {
         if (e is StructureEntity) {
             drawRect(
@@ -347,7 +344,6 @@ private fun DrawScope.drawWorldMap(
         }
     }
 
-    // Red Spire northern landmark
     val lm = world.landmark
     drawRect(
         color = TerracottaAccent,
@@ -355,20 +351,18 @@ private fun DrawScope.drawWorldMap(
         size = Size(lm.width * scale, lm.depth * scale),
     )
     drawRect(
-        color = SandstoneGold.copy(alpha = 0.85f),
+        color = IndustrialYellow.copy(alpha = 0.85f),
         topLeft = Offset(mapX(lm.bounds.minX), mapY(lm.bounds.minY)),
         size = Size(lm.width * scale, lm.depth * scale),
         style = Stroke(width = 1.5f),
     )
 
-    // Discovery Point beacon marker
     val dp = world.discoveryPoint
     val dpPos = Offset(mapX(dp.x), mapY(dp.y))
-    val dpCol = if (hasDiscoveredCairn) SandstoneGold else OasisTeal
+    val dpCol = if (hasDiscoveredCairn) IndustrialYellowBright else OasisTeal
     drawCircle(color = dpCol.copy(alpha = 0.35f), radius = (3.4f * scale).coerceAtLeast(6f), center = dpPos)
     drawCircle(color = dpCol, radius = (1.6f * scale).coerceAtLeast(3.8f), center = dpPos)
 
-    // Player accurate position + directional chevron arrow
     val pPos = Offset(mapX(playerX), mapY(playerY))
     val arrowLen = if (showPerimeterTicks) 11.dp.toPx() else 8.dp.toPx()
     val arrowWidth = arrowLen * 0.62f

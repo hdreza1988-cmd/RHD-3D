@@ -56,8 +56,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("game_lobby_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("mech_hangar_canvas").assertIsDisplayed()
         composeTestRule.onNode(hasText("RHD")).assertIsDisplayed()
-        composeTestRule.onNode(hasText("DESERT OUTPOST • M-0101")).assertIsDisplayed()
-        composeTestRule.onNode(hasText("COMBAT OPERATIONS")).assertIsDisplayed()
+        composeTestRule.onNode(hasText("v${vm.uiState.value.gameVersionName}")).assertIsDisplayed()
         composeTestRule.onNodeWithTag("lobby_equipped_summary").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lobby_dock_command").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lobby_dock_garage").assertIsDisplayed()
@@ -232,11 +231,13 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("modular_garage_panel").assertIsDisplayed()
         composeTestRule.onNodeWithTag("mech_hangar_canvas").assertIsDisplayed()
 
-        // Verify all arm & armor upgrade cards are accessible (scroll container gently for bottom cards)
+        // Verify all arm & armor upgrade schematic buttons are immediately visible without scrolling
         composeTestRule.onNodeWithTag("garage_arm_rotary_autocannon").assertIsDisplayed()
         composeTestRule.onNodeWithTag("garage_arm_twin_plasma_lance").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("garage_arm_heavy_siege_gauntlet").assertIsDisplayed()
         composeTestRule.onNodeWithTag("garage_armor_standard_chassis").assertIsDisplayed()
         composeTestRule.onNodeWithTag("garage_armor_reinforced_bulwark").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("garage_armor_juggernaut_siege").assertIsDisplayed()
 
         // Equip Twin Plasma Lance + Reinforced Bulwark
         composeTestRule.onNodeWithTag("garage_arm_twin_plasma_lance").performClick()
@@ -250,21 +251,16 @@ class ExampleRobolectricTest {
         composeTestRule.mainClock.advanceTimeByFrame()
         assertEquals(ArmorPlating.REINFORCED_BULWARK, vm.uiState.value.mechLoadout.armorPlating)
 
-        // Scroll to verify Heavy Siege Gauntlet & Juggernaut Siege cards
-        composeTestRule.onNodeWithTag("modular_garage_scroll").performTouchInput { swipeUp() }
-        composeTestRule.mainClock.advanceTimeBy(120L)
-        composeTestRule.mainClock.advanceTimeByFrame()
-        composeTestRule.onNodeWithTag("garage_arm_heavy_siege_gauntlet").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("garage_armor_juggernaut_siege").assertIsDisplayed()
-
         // Deploy to Sandbox and verify Top-Left HUD Module Status Panel reflects equipped modules
         composeTestRule.onNodeWithTag("garage_deploy_button").performClick()
         composeTestRule.mainClock.advanceTimeBy(500L)
         composeTestRule.mainClock.advanceTimeByFrame()
         assertEquals(GameSessionStage.SANDBOX, vm.uiState.value.sessionStage)
         composeTestRule.onNodeWithTag("hud_modules_status_panel").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("hud_status_arm_module").assertTextContains("PLASMA LANCE", substring = true)
-        composeTestRule.onNodeWithTag("hud_status_armor_module").assertTextContains("BULWARK II", substring = true)
+        composeTestRule.onNodeWithTag("hud_status_arm_module").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hud_status_armor_module").assertIsDisplayed()
+        composeTestRule.onNode(androidx.compose.ui.test.hasContentDescription("PLASMA LANCE", substring = true)).assertIsDisplayed()
+        composeTestRule.onNode(androidx.compose.ui.test.hasContentDescription("BULWARK II", substring = true)).assertIsDisplayed()
 
         // Pause between sessions -> return to Modular Garage -> swap to Heavy Siege Gauntlet & Juggernaut Siege
         composeTestRule.onNodeWithTag("hud_pause_button").performClick()
@@ -275,9 +271,6 @@ class ExampleRobolectricTest {
         composeTestRule.mainClock.advanceTimeByFrame()
         assertEquals(GameSessionStage.GARAGE, vm.uiState.value.sessionStage)
 
-        composeTestRule.onNodeWithTag("modular_garage_scroll").performTouchInput { swipeUp() }
-        composeTestRule.mainClock.advanceTimeBy(120L)
-        composeTestRule.mainClock.advanceTimeByFrame()
         composeTestRule.onNodeWithTag("garage_arm_heavy_siege_gauntlet").performClick()
         composeTestRule.mainClock.advanceTimeBy(120L)
         composeTestRule.mainClock.advanceTimeByFrame()
@@ -297,7 +290,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("lobby_deploy_button").performClick()
         composeTestRule.mainClock.advanceTimeBy(500L)
         composeTestRule.mainClock.advanceTimeByFrame()
-        composeTestRule.onNodeWithTag("hud_status_arm_module").assertTextContains("SIEGE CANNON", substring = true)
-        composeTestRule.onNodeWithTag("hud_status_armor_module").assertTextContains("JUGGERNAUT III", substring = true)
+        composeTestRule.onNode(androidx.compose.ui.test.hasContentDescription("SIEGE CANNON", substring = true)).assertIsDisplayed()
+        composeTestRule.onNode(androidx.compose.ui.test.hasContentDescription("JUGGERNAUT III", substring = true)).assertIsDisplayed()
     }
 }

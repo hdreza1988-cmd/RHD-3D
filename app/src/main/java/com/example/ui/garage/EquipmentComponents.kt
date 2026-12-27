@@ -7,39 +7,44 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.equipment.EquipmentComparison
@@ -47,10 +52,26 @@ import com.example.game.equipment.EquipmentInstance
 import com.example.game.equipment.EquipmentRarity
 import com.example.game.equipment.EquipmentSet
 import com.example.game.equipment.EquipmentSlot
+import com.example.game.equipment.MechAttributes
 import com.example.game.equipment.SetBonusStatus
 import com.example.ui.components.EquipmentSetEmblem
 import com.example.ui.components.EquipmentSlotIcon
+import com.example.ui.components.IndustrialIconButton
+import com.example.ui.components.RarityPipBadge
+import com.example.ui.components.StatIconChip
+import com.example.ui.components.StatMetricKind
 import com.example.ui.components.pulsingBorderGlow
+import com.example.ui.theme.CharcoalBorder
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalPanel
+import com.example.ui.theme.IndustrialCyan
+import com.example.ui.theme.IndustrialYellow
+import com.example.ui.theme.IndustrialYellowBright
+import com.example.ui.theme.SlateObsidian
+import com.example.ui.theme.StatusDanger
+import com.example.ui.theme.StatusSuccess
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 
 fun rarityColor(rarity: EquipmentRarity): Color = Color(rarity.colorHex)
 
@@ -58,113 +79,151 @@ fun setPrimaryColor(set: EquipmentSet): Color = Color(set.primaryColorHex)
 
 @Composable
 fun RarityBadge(rarity: EquipmentRarity, modifier: Modifier = Modifier) {
-    val col = rarityColor(rarity)
-    Surface(
-        color = col.copy(alpha = 0.20f),
-        shape = RoundedCornerShape(4.dp),
-        border = BorderStroke(1.dp, col.copy(alpha = 0.8f)),
-        modifier = modifier,
-    ) {
-        Text(
-            text = rarity.displayName.uppercase(),
-            color = col,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-        )
-    }
+    RarityPipBadge(rarity = rarity, modifier = modifier, showShortCode = true)
 }
 
 @Composable
-fun SetBadge(set: EquipmentSet, modifier: Modifier = Modifier) {
+fun SetBadge(set: EquipmentSet, modifier: Modifier = Modifier, compact: Boolean = false) {
     val col = setPrimaryColor(set)
     Surface(
-        color = col.copy(alpha = 0.20f),
+        color = col.copy(alpha = 0.18f),
         shape = RoundedCornerShape(4.dp),
-        border = BorderStroke(1.dp, col),
-        modifier = modifier,
+        border = BorderStroke(1.dp, col.copy(alpha = 0.85f)),
+        modifier = modifier.semantics { contentDescription = "${set.displayName} Set" },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 4.dp else 5.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            EquipmentSetEmblem(set = set, modifier = Modifier.size(10.dp))
-            Text(
-                text = set.displayName.uppercase(),
-                color = col,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            EquipmentSetEmblem(set = set, modifier = Modifier.size(11.dp))
+            if (!compact) {
+                Text(
+                    text = set.shortCode,
+                    color = col,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
 
 /**
- * Clean, icon-first slot selection tab button with procedural vector slot icon,
- * equipped checkmark dot, and animated glow when selected.
+ * Icon-first equipment slot button positioned around or beside the mech preview.
+ * Shows procedural slot silhouette, rarity border, level badge, equipped check dot, and selected glow.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SlotTabButton(
+fun HangarSlotIconButton(
     slot: EquipmentSlot,
+    equippedItem: EquipmentInstance?,
     isSelected: Boolean,
-    isEquipped: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    slotSize: Dp = 52.dp,
 ) {
-    val bg = if (isSelected) Color(0xFF1E232B) else Color(0xFF13171F)
-    val borderCol = if (isSelected) Color(0xFFF5A623) else if (isEquipped) Color(0xFF38BDF8).copy(alpha = 0.6f) else Color(0xFF2C333D)
-    val iconTint = if (isSelected) Color(0xFFF5A623) else if (isEquipped) Color.White else Color(0xFF94A3B8)
+    val isEquipped = equippedItem != null
+    val rCol = if (equippedItem != null) rarityColor(equippedItem.rarity) else CharcoalBorder
+    val borderCol = if (isSelected) IndustrialYellow else if (isEquipped) rCol else CharcoalBorder
+    val iconTint = if (isSelected) IndustrialYellowBright else if (isEquipped) rCol else TextSecondary.copy(alpha = 0.65f)
+    val label = if (equippedItem != null) {
+        "${slot.displayName} • ${equippedItem.rarity.displayName} ${equippedItem.set.displayName} Lv ${equippedItem.clampedLevel}"
+    } else {
+        "${slot.displayName} • Empty"
+    }
 
-    Surface(
-        color = bg,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(if (isSelected) 1.8.dp else 1.dp, borderCol),
-        modifier = modifier
-            .height(48.dp)
-            .clickable(onClick = onClick)
-            .then(if (isSelected) Modifier.pulsingBorderGlow(Color(0xFFF5A623), minAlpha = 0.3f, maxAlpha = 0.75f) else Modifier)
-            .testTag("slot_tab_${slot.name.lowercase()}")
-            .semantics { contentDescription = "${slot.displayName} Slot" },
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.End),
+        tooltip = {
+            PlainTooltip(containerColor = CharcoalElevated, contentColor = TextPrimary) {
+                Text(text = label, style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        state = rememberTooltipState(),
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
+        Surface(
+            onClick = onClick,
+            color = if (isSelected) CharcoalElevated else CharcoalPanel.copy(alpha = 0.90f),
+            shape = RoundedCornerShape(11.dp),
+            border = BorderStroke(if (isSelected) 2.dp else 1.2.dp, borderCol),
+            shadowElevation = if (isSelected) 6.dp else 2.dp,
+            modifier = modifier
+                .size(slotSize)
+                .then(
+                    if (isSelected) {
+                        Modifier.pulsingBorderGlow(IndustrialYellow, minAlpha = 0.25f, maxAlpha = 0.72f)
+                    } else {
+                        Modifier
+                    },
+                )
+                .testTag("slot_tab_${slot.name.lowercase()}")
+                .semantics { contentDescription = label },
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            Box(modifier = Modifier.fillMaxSize().padding(4.dp)) {
                 EquipmentSlotIcon(
                     slot = slot,
                     tint = iconTint,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = slot.shortLabel,
-                    color = if (isSelected) Color.White else Color(0xFF94A3B8),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-
-            // Equipped Emerald Dot in top right
-            if (isEquipped) {
-                Box(
                     modifier = Modifier
-                        .size(6.dp)
-                        .align(Alignment.TopEnd)
-                        .background(Color(0xFF34D399), CircleShape)
-                        .border(0.8.dp, Color(0xFF13171F), CircleShape),
+                        .size(26.dp)
+                        .align(Alignment.Center),
                 )
+
+                // Top-left compact level number
+                if (equippedItem != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .background(SlateObsidian.copy(alpha = 0.9f), RoundedCornerShape(3.dp))
+                            .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                    ) {
+                        Text(
+                            text = "${equippedItem.clampedLevel}",
+                            color = TextPrimary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                // Top-right equipped emerald checkmark
+                if (isEquipped) {
+                    Box(
+                        modifier = Modifier
+                            .size(13.dp)
+                            .align(Alignment.TopEnd)
+                            .background(StatusSuccess, CircleShape)
+                            .border(1.dp, CharcoalPanel, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = SlateObsidian,
+                            modifier = Modifier.size(9.dp),
+                        )
+                    }
+                }
+
+                // Bottom-right subtle set emblem pip
+                if (equippedItem != null) {
+                    EquipmentSetEmblem(
+                        set = equippedItem.set,
+                        modifier = Modifier
+                            .size(11.dp)
+                            .align(Alignment.BottomEnd),
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Visual, icon-first item card for grid and list views with procedural thumbnail,
- * rarity border, numeric level badge, equipped checkmark, and lock indicator.
+ * Clean, visual, icon-first equipment card used across Loadout, Inventory, and Forge grids.
+ * Reserves distinct corner zones so badges, level number, lock icon, and thumbnail never overlap.
  */
 @Composable
 fun VisualEquipmentItemCard(
@@ -173,89 +232,136 @@ fun VisualEquipmentItemCard(
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
+    selectionColor: Color = IndustrialYellow,
+    tag: String = "item_card_${item.id}",
+    showSlotMiniIcon: Boolean = false,
 ) {
     val rCol = rarityColor(item.rarity)
-    val sCol = setPrimaryColor(item.set)
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) Color(0xFF1E2633) else Color(0xFF141922),
-        ),
+    Surface(
+        onClick = onClick,
+        color = if (isSelected) CharcoalElevated else CharcoalPanel,
         border = BorderStroke(
             width = if (isSelected) 2.dp else 1.2.dp,
-            color = if (isSelected) Color(0xFFF5A623) else rCol.copy(alpha = 0.85f),
+            color = if (isSelected) selectionColor else rCol.copy(alpha = 0.85f),
         ),
         shape = RoundedCornerShape(10.dp),
         modifier = modifier
-            .size(width = 72.dp, height = 76.dp)
-            .clickable(onClick = onClick)
-            .testTag("item_card_${item.id}")
+            .size(width = 68.dp, height = 74.dp)
+            .testTag(tag)
             .semantics {
-                contentDescription = "${item.rarity.displayName} ${item.set.displayName} ${item.slot.displayName} Level ${item.clampedLevel}"
+                contentDescription = "${item.rarity.displayName} ${item.set.displayName} ${item.slot.displayName} Level ${item.clampedLevel}" +
+                    (if (isEquipped) " Equipped" else "") +
+                    (if (item.isLocked) " Locked" else "")
             },
     ) {
-        Box(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-            // Procedural Slot Icon + Set Emblem in center
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Top bar: Level number (left) + Equipped/Lock indicators (right)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .background(SlateObsidian.copy(alpha = 0.9f), RoundedCornerShape(3.dp))
+                        .padding(horizontal = 3.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = "${item.clampedLevel}",
+                        color = TextPrimary,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (item.isLocked) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = IndustrialYellowBright,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
+                    if (isEquipped) {
+                        Box(
+                            modifier = Modifier
+                                .size(13.dp)
+                                .background(StatusSuccess, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = SlateObsidian,
+                                modifier = Modifier.size(9.dp),
+                            )
+                        }
+                    } else if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(selectionColor, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = SlateObsidian,
+                                modifier = Modifier.size(8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Center: Procedural Equipment Thumbnail
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
             ) {
                 EquipmentSlotIcon(
                     slot = item.slot,
                     tint = rCol,
-                    modifier = Modifier.size(26.dp),
-                )
-                EquipmentSetEmblem(
-                    set = item.set,
-                    modifier = Modifier.size(10.dp),
+                    modifier = Modifier.size(28.dp),
                 )
             }
 
-            // Top-Left: Level Badge Pill
-            Surface(
-                color = Color(0xFF0F172A).copy(alpha = 0.88f),
-                shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(0.8.dp, rCol.copy(alpha = 0.5f)),
-                modifier = Modifier.align(Alignment.TopStart),
+            // Bottom bar: Rarity pip bar (left) + Set emblem (right)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "${item.clampedLevel}",
-                    color = Color.White,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
-                )
-            }
-
-            // Top-Right: Equipped Checkmark Badge
-            if (isEquipped) {
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .align(Alignment.TopEnd)
-                        .background(Color(0xFF10B981), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = "Equipped",
-                        tint = Color.White,
-                        modifier = Modifier.size(10.dp),
+                Row(horizontalArrangement = Arrangement.spacedBy(1.5.dp)) {
+                    repeat(item.rarity.visualTier.coerceIn(1, 6)) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 3.dp, height = 4.dp)
+                                .background(rCol, RoundedCornerShape(1.dp)),
+                        )
+                    }
+                }
+                if (showSlotMiniIcon) {
+                    Text(
+                        text = item.slot.shortLabel.take(1),
+                        color = TextSecondary,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
-            }
-
-            // Bottom-Right: Lock Icon
-            if (item.isLocked) {
-                Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = "Locked",
-                    tint = Color(0xFFF59E0B),
-                    modifier = Modifier
-                        .size(11.dp)
-                        .align(Alignment.BottomEnd),
+                EquipmentSetEmblem(
+                    set = item.set,
+                    modifier = Modifier.size(11.dp),
                 )
             }
         }
@@ -263,78 +369,176 @@ fun VisualEquipmentItemCard(
 }
 
 /**
- * Compact Set Bonus summary chips with set emblems and active tiers.
+ * Dedicated item detail & comparison panel revealed only after the user selects an item.
+ * Keeps the main grid clean while giving full stats and crisp icon-based actions.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SetBonusSummaryCard(
-    activeStatuses: List<SetBonusStatus>,
+fun EquipmentDetailPanel(
+    item: EquipmentInstance,
+    isEquipped: Boolean,
+    comparison: EquipmentComparison?,
+    onEquipOrConfirm: (() -> Unit)?,
+    onUnequip: (() -> Unit)?,
+    onToggleLock: (() -> Unit)?,
+    onUpgrade: (() -> Unit)?,
+    onSalvage: (() -> Unit)?,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF141820)),
-        border = BorderStroke(1.dp, Color(0xFF2A323D)),
-        shape = RoundedCornerShape(10.dp),
-        modifier = modifier.fillMaxWidth(),
+    val rCol = rarityColor(item.rarity)
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = CharcoalElevated,
+        border = BorderStroke(1.5.dp, rCol.copy(alpha = 0.9f)),
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("equipment_detail_panel"),
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Header row: thumbnail + title/badges + close icon
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "SET BONUSES",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                )
-                Text(
-                    text = "2pc / 3pc / 5pc",
-                    color = Color(0xFF64748B),
-                    fontSize = 9.sp,
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = CharcoalPanel,
+                    border = BorderStroke(1.dp, rCol.copy(alpha = 0.8f)),
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        EquipmentSlotIcon(
+                            slot = item.slot,
+                            tint = rCol,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = item.displayTitle,
+                        color = TextPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RarityBadge(rarity = item.rarity)
+                        SetBadge(set = item.set)
+                        Text(
+                            text = "${item.clampedLevel}/${item.rarity.maxLevel}",
+                            color = IndustrialCyan,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                IndustrialIconButton(
+                    onClick = onClose,
+                    label = "Close details",
+                    icon = Icons.Filled.Close,
+                    touchSize = 48.dp,
+                    iconSize = 18.dp,
+                    tag = "detail_close_button",
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            if (activeStatuses.isEmpty()) {
-                Text(
-                    text = "Equip 2+ matching set pieces to activate bonuses",
-                    color = Color(0xFF64748B),
-                    fontSize = 11.sp,
-                )
+
+            // Icon-based stats (or deltas when comparing)
+            if (comparison != null) {
+                CompactStatDeltaGrid(comparison = comparison)
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    activeStatuses.forEach { status ->
-                        Surface(
-                            color = setPrimaryColor(status.set).copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, setPrimaryColor(status.set).copy(alpha = 0.7f)),
-                            modifier = Modifier.weight(1f),
+                val single = com.example.game.equipment.EquipmentStatsCalculator.evaluate(
+                    mapOf(item.slot to item),
+                ).attributes
+                CompactStatsGrid(attributes = single)
+            }
+
+            // Icon-first action row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onToggleLock != null) {
+                    IndustrialIconButton(
+                        onClick = onToggleLock,
+                        label = if (item.isLocked) "Unlock" else "Lock",
+                        icon = if (item.isLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                        selected = item.isLocked,
+                        contentColor = if (item.isLocked) IndustrialYellowBright else TextSecondary,
+                        tag = "detail_lock_button",
+                    )
+                }
+                if (onUpgrade != null && !item.isMaxLevel) {
+                    IndustrialIconButton(
+                        onClick = onUpgrade,
+                        label = "Upgrade +1",
+                        icon = Icons.AutoMirrored.Filled.TrendingUp,
+                        borderColor = IndustrialCyan.copy(alpha = 0.75f),
+                        contentColor = IndustrialCyan,
+                        tag = "detail_upgrade_button",
+                    )
+                }
+                if (onSalvage != null && !isEquipped && !item.isLocked) {
+                    IndustrialIconButton(
+                        onClick = onSalvage,
+                        label = "Salvage",
+                        icon = Icons.Filled.DeleteOutline,
+                        borderColor = StatusDanger.copy(alpha = 0.75f),
+                        contentColor = StatusDanger,
+                        tag = "detail_salvage_button",
+                    )
+                }
+                if (isEquipped && onUnequip != null) {
+                    IndustrialIconButton(
+                        onClick = onUnequip,
+                        label = "Unequip",
+                        icon = Icons.Filled.Close,
+                        borderColor = StatusDanger.copy(alpha = 0.8f),
+                        contentColor = StatusDanger,
+                        tag = "unequip_${item.slot.name.lowercase()}_button",
+                    )
+                } else if (!isEquipped && onEquipOrConfirm != null) {
+                    Surface(
+                        onClick = onEquipOrConfirm,
+                        color = IndustrialYellow,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("confirm_equip_button")
+                            .semantics { contentDescription = "Confirm Equip ${item.displayTitle}" },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                EquipmentSetEmblem(set = status.set, modifier = Modifier.size(12.dp))
-                                Column {
-                                    Text(
-                                        text = "${status.set.displayName.uppercase()} ${status.equippedCount}/5",
-                                        color = setPrimaryColor(status.set),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = if (status.activeTiers.isNotEmpty()) status.activeTiers.last().summary else "Equip 2pc",
-                                        color = Color(0xFF34D399),
-                                        fontSize = 9.sp,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = SlateObsidian,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "EQUIP",
+                                color = SlateObsidian,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -343,64 +547,151 @@ fun SetBonusSummaryCard(
     }
 }
 
+/**
+ * Compact active set bonus progress strip: emblems + numeric count (e.g. 3/5) + progress dots.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SetBonusSummaryStrip(
+    activeStatuses: List<SetBonusStatus>,
+    modifier: Modifier = Modifier,
+) {
+    if (activeStatuses.isEmpty()) return
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        activeStatuses.forEach { status ->
+            val col = setPrimaryColor(status.set)
+            val hasBonus = status.activeTiers.isNotEmpty()
+            Surface(
+                color = col.copy(alpha = if (hasBonus) 0.20f else 0.10f),
+                shape = RoundedCornerShape(7.dp),
+                border = BorderStroke(1.dp, col.copy(alpha = if (hasBonus) 0.9f else 0.45f)),
+                modifier = Modifier.semantics {
+                    contentDescription = "${status.set.displayName} Set ${status.equippedCount} of 5"
+                },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    EquipmentSetEmblem(set = status.set, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = "${status.equippedCount}/5",
+                        color = if (hasBonus) StatusSuccess else TextPrimary,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for (i in 1..5) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 4.dp, height = 6.dp)
+                                    .background(
+                                        if (i <= status.equippedCount) col else CharcoalBorder,
+                                        RoundedCornerShape(1.dp),
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CompactStatsGrid(
+    attributes: MechAttributes,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        StatIconChip(StatMetricKind.DURABILITY, "${attributes.maxDurability.toInt()}")
+        StatIconChip(StatMetricKind.ARMOR, "${attributes.armor.toInt()}")
+        StatIconChip(StatMetricKind.MITIGATION, "${attributes.damageMitigationPct.toInt()}%")
+        StatIconChip(StatMetricKind.SPEED, String.format("%.2f", attributes.movementSpeedMps))
+        StatIconChip(StatMetricKind.STABILITY, "${attributes.mechanicalStability.toInt()}")
+        StatIconChip(StatMetricKind.RECOVERY, String.format("%.1f", attributes.recoveryRatePerSec))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CompactStatDeltaGrid(
+    comparison: EquipmentComparison,
+    modifier: Modifier = Modifier,
+) {
+    fun fmtIntDelta(v: Float): String = if (v > 0f) "+${v.toInt()}" else "${v.toInt()}"
+    fun fmtDecDelta(v: Float, dec: Int): String {
+        val sign = if (v > 0f) "+" else ""
+        return "$sign${String.format("%.${dec}f", v)}"
+    }
+
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        StatIconChip(
+            StatMetricKind.DURABILITY,
+            "${comparison.candidate.maxDurability.toInt()}",
+            deltaVal = comparison.delta.maxDurability,
+            deltaText = fmtIntDelta(comparison.delta.maxDurability),
+        )
+        StatIconChip(
+            StatMetricKind.ARMOR,
+            "${comparison.candidate.armor.toInt()}",
+            deltaVal = comparison.delta.armor,
+            deltaText = fmtIntDelta(comparison.delta.armor),
+        )
+        StatIconChip(
+            StatMetricKind.MITIGATION,
+            "${comparison.candidate.damageMitigationPct.toInt()}%",
+            deltaVal = comparison.delta.damageMitigationPct,
+            deltaText = "${fmtIntDelta(comparison.delta.damageMitigationPct)}%",
+        )
+        StatIconChip(
+            StatMetricKind.SPEED,
+            String.format("%.2f", comparison.candidate.movementSpeedMps),
+            deltaVal = comparison.delta.movementSpeedMps,
+            deltaText = fmtDecDelta(comparison.delta.movementSpeedMps, 2),
+        )
+        StatIconChip(
+            StatMetricKind.STABILITY,
+            "${comparison.candidate.mechanicalStability.toInt()}",
+            deltaVal = comparison.delta.mechanicalStability,
+            deltaText = fmtIntDelta(comparison.delta.mechanicalStability),
+        )
+        StatIconChip(
+            StatMetricKind.RECOVERY,
+            String.format("%.1f", comparison.candidate.recoveryRatePerSec),
+            deltaVal = comparison.delta.recoveryRatePerSec,
+            deltaText = fmtDecDelta(comparison.delta.recoveryRatePerSec, 1),
+        )
+    }
+}
+
 @Composable
 fun StatsComparisonPanel(
     comparison: EquipmentComparison,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF11151C)),
-        border = BorderStroke(1.dp, Color(0xFFE36D24).copy(alpha = 0.5f)),
+    Surface(
+        color = CharcoalPanel,
+        border = BorderStroke(1.dp, CharcoalBorder),
         shape = RoundedCornerShape(10.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Text(
-                text = "STAT COMPARISON",
-                color = Color(0xFFF5A623),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            StatDeltaRow("Durability", comparison.current.maxDurability, comparison.candidate.maxDurability, comparison.delta.maxDurability)
-            StatDeltaRow("Armor", comparison.current.armor, comparison.candidate.armor, comparison.delta.armor)
-            StatDeltaRow("Mitigation", comparison.current.damageMitigationPct, comparison.candidate.damageMitigationPct, comparison.delta.damageMitigationPct, "%")
-            StatDeltaRow("Speed", comparison.current.movementSpeedMps, comparison.candidate.movementSpeedMps, comparison.delta.movementSpeedMps, " m/s", decimals = 2)
-            StatDeltaRow("Stability", comparison.current.mechanicalStability, comparison.candidate.mechanicalStability, comparison.delta.mechanicalStability)
-        }
-    }
-}
-
-@Composable
-fun StatDeltaRow(
-    label: String,
-    currentVal: Float,
-    candidateVal: Float,
-    deltaVal: Float,
-    suffix: String = "",
-    decimals: Int = 0,
-) {
-    val deltaColor = when {
-        deltaVal > 0.001f -> Color(0xFF34D399)
-        deltaVal < -0.001f -> Color(0xFFFB7185)
-        else -> Color(0xFF94A3B8)
-    }
-    val sign = if (deltaVal > 0f) "+" else ""
-    val fmtDelta = if (decimals == 2) String.format("%.2f", deltaVal) else "${deltaVal.toInt()}"
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 1.5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(text = label, color = Color(0xFF94A3B8), fontSize = 11.sp)
-        Row {
-            val curFmt = if (decimals == 2) String.format("%.2f", currentVal) else "${currentVal.toInt()}"
-            val candFmt = if (decimals == 2) String.format("%.2f", candidateVal) else "${candidateVal.toInt()}"
-            Text(text = "$curFmt$suffix → $candFmt$suffix  ", color = Color.White, fontSize = 11.sp)
-            Text(text = "($sign$fmtDelta$suffix)", color = deltaColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Box(modifier = Modifier.padding(8.dp)) {
+            CompactStatDeltaGrid(comparison = comparison)
         }
     }
 }
