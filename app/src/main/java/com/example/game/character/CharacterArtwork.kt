@@ -3,141 +3,167 @@ package com.example.game.character
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import com.example.game.projection.Projection25D
 import com.example.game.projection.ScreenPoint
 import com.example.game.render.RenderCache
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Procedurally renders a polished, stylized 2.5D desert military operative in true rotated
- * 3D body space projected through the active camera pitch angle.
+ * Renders an original stylized low-poly 2.5D human desert explorer directly in 3D character
+ * space and projects every faceted surface through [Projection25D].
  *
- * Crafted for sharp close-up readability (1.45x default zoom) against sunlit desert sand:
- * - Sculpted tapered BDU limbs (no sausage lines) with directional sunlit/shaded planes
- * - Two-tone heavy combat boots with lug sole & ankle cuff + strapped hard-shell knee pads
- * - Layered slate ballistic plate carrier with shoulder armor, MOLLE rows, shadowed mag
- *   pouches, side cummerbund, rank insignia, radio mic & glowing comms status LED
- * - Detailed desert assault rucksack with 3D side facets, top flap buckles, rolled tarp,
- *   side pouch, carabiner glint, and coiled whip radio antenna
- * - Rolled olive sleeves, tactical shoulder flag patch, wrist GPS watch & armored gloves
- * - Desert neck gaiter / half-face mask with compact dynamic shemagh tail
- * - Contoured FAST ballistic helmet with rear nape guard, ear-pro headset & boom mic,
- *   ARC rails, 3-screw NVG shroud, smoked tactical goggles with glass reflection slashes
- * - Sculpted tactical carbine with collapsible stock, curved ribbed magazine, vented olive
- *   handguard, holographic optic with glass glint, fluted barrel, slotted muzzle brake,
- *   and star-burst directional muzzle flash on manual fire
+ * Design principles:
+ * - Readable heroic humanoid silhouette with coherent shoulder, elbow, hip, and knee volumes
+ * - True 2-bone analytical IK keeps upper/lower limb lengths exact across walk, run, turn, and reload
+ * - Cohesive four-family desert palette: warm sandstone, muted teal, dark olive, warm brown
+ * - Consistent afternoon sun direction matching [Projection25D] cast shadows, paired with soft
+ *   hemisphere ambient shading and warm sandstone ground bounce for crisp faceted readability
+ * - Exact orthographic depth sorting (wy * cosPitch + wz * sinPitch) and back-face culling
+ * - Zero per-frame heap allocations (pre-allocated face pool, scratch vectors, and index sort)
  */
 class CharacterArtwork {
 
-    // Rich, high-contrast desert tactical palette tuned for sunlit ochre ground
-    private val colUniformMain = Color.parseColor("#4E6243")     // Olive drab BDU
-    private val colUniformLight = Color.parseColor("#6B835B")    // Sunlit olive highlight
-    private val colUniformShade = Color.parseColor("#313F2B")    // Shaded olive fold
-    private val colUniformRim = Color.argb(115, 206, 224, 178)   // Warm sunlit rim on cloth
+    // -------------------------------------------------------------------------
+    // Cohesive Desert Explorer Palette (warm sandstone, muted teal, dark olive, warm brown)
+    // -------------------------------------------------------------------------
+    private val colSandstone = Color.parseColor("#DEC59B")       // Layered shoulder mantle
+    private val colSandstoneTrim = Color.parseColor("#C7A775")   // Collar / seam binding
+    private val colSandstoneFlap = Color.parseColor("#D5BA8F")   // Cap rear sun-flap & cuffs
+    private val colSandstoneLight = Color.parseColor("#ECE0C6")  // Rolled sleeve cuff fold
 
-    private val colVestMain = Color.parseColor("#2F363A")        // Slate ballistic carrier
-    private val colVestLight = Color.parseColor("#4A555B")       // Beveled sunlit armor plane
-    private val colVestShade = Color.parseColor("#1D2225")       // Deep slate shadow plane
-    private val colMolle = Color.parseColor("#22272A")           // Webbing stripe accent
+    private val colTeal = Color.parseColor("#3B7B78")            // Explorer cowl, hatband, trim
+    private val colTealLight = Color.parseColor("#549893")       // Goggle glass, canteen highlight
+    private val colTealDeep = Color.parseColor("#285554")        // Sash knot & deep accent
 
-    private val colCoyote = Color.parseColor("#9E8058")          // Coyote tan pouches/straps
-    private val colCoyoteLight = Color.parseColor("#C2A274")     // Pouch top flap highlight
-    private val colCoyoteShade = Color.parseColor("#685236")     // Pouch underside shadow
+    private val colOlive = Color.parseColor("#4B573D")           // Field tunic & cap crown
+    private val colOliveMid = Color.parseColor("#5A6849")        // Trousers & rolled bedroll
+    private val colOliveDark = Color.parseColor("#36402B")       // Split skirt shadow / pockets
 
-    private val colShemagh = Color.parseColor("#D4C09B")         // Desert tan shemagh / gaiter
-    private val colShemaghLight = Color.parseColor("#EAD9B8")
-    private val colShemaghShade = Color.parseColor("#968464")
+    private val colBrown = Color.parseColor("#6E4B33")           // Leather backpack & boots
+    private val colBrownLight = Color.parseColor("#886042")      // Straps, bracers, rifle stock
+    private val colBrownDark = Color.parseColor("#482F1E")       // Boot soles, pouch undersides, belt
+    private val colHair = Color.parseColor("#422D21")            // Cropped dark brown explorer hair
 
-    private val colPants = Color.parseColor("#3E4436")           // Charcoal-olive BDU trousers
-    private val colPantsLight = Color.parseColor("#555D4A")
-    private val colPantsShade = Color.parseColor("#282C23")
+    private val colSkin = Color.parseColor("#D9A882")            // Warm sunlit human skin
+    private val colBrass = Color.parseColor("#D4A44D")           // Restrained buckles & clasps
+    private val colSlateEye = Color.parseColor("#262B2B")        // Minimal eye/brow planes
 
-    private val colBoot = Color.parseColor("#3B332C")            // Leather combat boot
-    private val colBootLight = Color.parseColor("#564A40")       // Toe highlight
-    private val colBootSole = Color.parseColor("#1B1714")        // Thick lug sole
+    private val colGunMetal = Color.parseColor("#3C4448")        // Matte receiver & barrel
+    private val colGunMetalLight = Color.parseColor("#59646A")   // Upper rail & barrel band
+    private val colGunMetalDark = Color.parseColor("#252B2E")    // Lower receiver & magazine
 
-    private val colGlove = Color.parseColor("#2B2E2B")           // Armored tactical glove
-    private val colGloveLight = Color.parseColor("#454A45")
-    private val colGloveShade = Color.parseColor("#1A1C1A")
+    private val colSilhouetteTint = Color.argb(128, 72, 198, 190)
+    private val colEdgeSubtle = Color.argb(46, 38, 26, 18)       // Soft umber lip on layered edges
+    private val colEdgeCrisp = Color.argb(82, 34, 22, 15)        // Slightly stronger trim on rim/sole
 
-    private val colSkin = Color.parseColor("#E1AF87")            // Warm sunlit skin
-    private val colSkinLight = Color.parseColor("#F1C9A6")
-    private val colSkinShade = Color.parseColor("#B47D58")
+    // Lighting matches Projection25D cast shadow offset (+0.82 East, +0.52 South -> sun from WNW + high above)
+    private val sunX = -0.555f
+    private val sunY = -0.230f
+    private val sunZ = 0.799f
 
-    private val colPackMain = Color.parseColor("#4A573E")        // Assault rucksack
-    private val colPackLight = Color.parseColor("#677758")       // Top flap sunlit face
-    private val colPackShade = Color.parseColor("#2D3626")       // Right shadow facet
-    private val colPackSide = Color.parseColor("#3B4631")        // 3D depth side wall
-    private val colTarpRoll = Color.parseColor("#867E64")        // Rolled field tarp
-    private val colTarpLight = Color.parseColor("#A59C80")
+    // -------------------------------------------------------------------------
+    // Pre-allocated Face Pool (zero allocation inside drawCharacter)
+    // -------------------------------------------------------------------------
+    private class PolyFace {
+        var x0 = 0f; var y0 = 0f
+        var x1 = 0f; var y1 = 0f
+        var x2 = 0f; var y2 = 0f
+        var x3 = 0f; var y3 = 0f
+        var isQuad = true
+        var depth = 0f
+        var fillColor = 0
+        var edgeColor = 0
+        var edgeWidth = 0f
+    }
 
-    private val colHelmet = Color.parseColor("#45563B")          // FAST ballistic helmet
-    private val colHelmetLight = Color.parseColor("#627754")     // Sunlit crown
-    private val colHelmetShade = Color.parseColor("#2A3524")     // Rear/lower shadow
-    private val colHelmetRim = Color.parseColor("#232928")       // ARC rail & edge trim
-    private val colHeadset = Color.parseColor("#2E332E")         // Tactical ear-pro
+    private val maxFaces = 768
+    private val faces = Array(maxFaces) { PolyFace() }
+    private val faceOrder = IntArray(maxFaces)
+    private var faceCount = 0
 
-    private val colGoggleFrame = Color.parseColor("#202527")
-    private val colGoggleLens = Color.parseColor("#38B7AE")      // Smoked cyan-teal visor
-    private val colGoggleSpec = Color.argb(185, 224, 255, 250)   // Diagonal glass glint
-    private val colBrass = Color.parseColor("#E5BC60")           // Rank insignia / hardware
-    private val colFlagAccent = Color.parseColor("#C7633B")      // Subtle desert patch accent
+    // Active transform state for current drawCharacter call
+    private var originX = 0f
+    private var originY = 0f
+    private var fwdX = 0f
+    private var fwdY = -1f
+    private var rightX = 1f
+    private var rightY = 0f
+    private var viewY = 0.819f
+    private var viewZ = 0.574f
+    private var activeProj: Projection25D? = null
 
-    private val colGunMetal = Color.parseColor("#2B3238")        // Receiver & buffer tube
-    private val colGunMetalLight = Color.parseColor("#576570")   // Machined rail highlights
-    private val colGunMetalDark = Color.parseColor("#1A1F23")    // Lower receiver / mag
-    private val colGunStock = Color.parseColor("#414A3B")        // Olive polymer furniture
-    private val colGunStockLight = Color.parseColor("#5B6652")
-    private val colGunOptic = Color.parseColor("#56DCD0")        // Holo sight lens
+    // Reusable 3D joint vectors (f = forward, r = right, z = up)
+    private class Vec3(var f: Float = 0f, var r: Float = 0f, var z: Float = 0f) {
+        fun set(nf: Float, nr: Float, nz: Float): Vec3 {
+            f = nf; r = nr; z = nz; return this
+        }
+    }
 
-    private val colOutline = Color.argb(185, 20, 16, 13)
-    private val colSilhouetteTint = Color.argb(128, 72, 206, 196)
-    private val colWarmRim = Color.argb(88, 255, 232, 184)
+    private val jPelvis = Vec3()
+    private val jWaist = Vec3()
+    private val jChest = Vec3()
+    private val jNeckBase = Vec3()
+    private val jHead = Vec3()
+    private val jLHip = Vec3()
+    private val jRHip = Vec3()
+    private val jLKnee = Vec3()
+    private val jRKnee = Vec3()
+    private val jLAnkle = Vec3()
+    private val jRAnkle = Vec3()
+    private val jLShoulder = Vec3()
+    private val jRShoulder = Vec3()
+    private val jLElbow = Vec3()
+    private val jRElbow = Vec3()
+    private val jLHand = Vec3()
+    private val jRHand = Vec3()
+    private val jGunStock = Vec3()
+    private val jGunRear = Vec3()
+    private val jGunFront = Vec3()
+    private val jGunMuzzle = Vec3()
 
-    // Pre-allocated scratch points to keep draw loop allocation-free
-    private val sHip = ScreenPoint()
-    private val sShoulderCenter = ScreenPoint()
-    private val sNeck = ScreenPoint()
-    private val sHead = ScreenPoint()
-    private val sLeftHip = ScreenPoint()
-    private val sRightHip = ScreenPoint()
-    private val sLeftKnee = ScreenPoint()
-    private val sRightKnee = ScreenPoint()
-    private val sLeftFoot = ScreenPoint()
-    private val sRightFoot = ScreenPoint()
-    private val sLeftShoulder = ScreenPoint()
-    private val sRightShoulder = ScreenPoint()
-    private val sLeftElbow = ScreenPoint()
-    private val sRightElbow = ScreenPoint()
-    private val sLeftHand = ScreenPoint()
-    private val sRightHand = ScreenPoint()
-    private val sPackCenter = ScreenPoint()
-    private val sPackTop = ScreenPoint()
-    private val sAntennaBase = ScreenPoint()
-    private val sAntennaTip = ScreenPoint()
-    private val sScarfMid = ScreenPoint()
-    private val sScarfEnd = ScreenPoint()
-    private val sVisor = ScreenPoint()
-    private val sEyeL = ScreenPoint()
-    private val sEyeR = ScreenPoint()
+    // Scratch vectors for ring/prism generation & IK
+    private val ringAx = FloatArray(10)
+    private val ringAy = FloatArray(10)
+    private val ringAz = FloatArray(10)
+    private val ringBx = FloatArray(10)
+    private val ringBy = FloatArray(10)
+    private val ringBz = FloatArray(10)
+    private val tmpBoxX = FloatArray(8)
+    private val tmpBoxY = FloatArray(8)
+    private val tmpBoxZ = FloatArray(8)
+
     private val sShadowBase = ScreenPoint()
     private val sShadowTip = ScreenPoint()
-    private val sGunStock = ScreenPoint()
-    private val sGunGrip = ScreenPoint()
-    private val sGunBodyRear = ScreenPoint()
-    private val sGunBodyFront = ScreenPoint()
-    private val sGunMuzzle = ScreenPoint()
+    private val sLeftFootShadow = ScreenPoint()
+    private val sRightFootShadow = ScreenPoint()
+    private val sProj0 = ScreenPoint()
+    private val sProj1 = ScreenPoint()
+    private val sProj2 = ScreenPoint()
+    private val sProj3 = ScreenPoint()
+    private val sHeadTop = ScreenPoint()
+    private val sShoulderCenter = ScreenPoint()
+    private val sHipCenter = ScreenPoint()
+    private val sGunFrontScr = ScreenPoint()
+    private val sGunRearScr = ScreenPoint()
+    private val sGunMuzzleScr = ScreenPoint()
+    private val sSilL = ScreenPoint()
+    private val sSilR = ScreenPoint()
 
-    // Reusable depth-sortable body layer tags (includes gun)
-    private val partOrder = IntArray(9)
-    private val partDepth = FloatArray(9)
-    private val pouchXs = FloatArray(3)
+    // Cached edge flags
+    private val edgeNone = 0
+    private val edgeSubtle = 1
+    private val edgeCrisp = 2
 
+    // -------------------------------------------------------------------------
+    // Soft Grounded Contact Shadow + Directional Cast Shadow
+    // -------------------------------------------------------------------------
     fun drawShadow(
         canvas: Canvas,
         proj: Projection25D,
@@ -149,31 +175,20 @@ class CharacterArtwork {
         drawSoftLayer: Boolean,
     ) {
         val fill = cache.fillPaint
-        // 1. Grounded contact shadow directly beneath soldier's boots
+        val fwdX = cos(pose.facingAngleRad)
+        val fwdY = sin(pose.facingAngleRad)
+        val rightX = -fwdY
+        val rightY = fwdX
+
         proj.project(worldX, worldY, 0f, sShadowBase)
-        val rx = proj.widthToPixels(0.48f)
-        val ry = proj.depthToPixels(0.33f)
+        val rx = proj.widthToPixels(0.46f)
+        val ry = proj.depthToPixels(0.32f)
 
-        if (drawSoftLayer) {
-            fill.color = Color.argb(42, 42, 24, 14)
-            cache.rectA.set(
-                sShadowBase.x - rx * 1.32f,
-                sShadowBase.y - ry * 1.30f,
-                sShadowBase.x + rx * 1.32f,
-                sShadowBase.y + ry * 1.30f,
-            )
-            canvas.drawOval(cache.rectA, fill)
-        }
-
-        fill.color = Color.argb(112, 34, 18, 10)
-        cache.rectA.set(sShadowBase.x - rx, sShadowBase.y - ry, sShadowBase.x + rx, sShadowBase.y + ry)
-        canvas.drawOval(cache.rectA, fill)
-
-        // 2. Directional cast shadow stretching East-Southeast from the soldier's height
+        // 1. Directional cast shadow stretching East-Southeast from explorer height
         if (drawCastShadow) {
-            val h = 1.96f + pose.bodyBobMeters
-            val tipX = worldX + h * proj.shadowOffsetXPerMeter * 0.85f
-            val tipY = worldY + h * proj.shadowOffsetYPerMeter * 0.85f
+            val h = 1.94f + pose.bodyBobMeters
+            val tipX = worldX + h * proj.shadowOffsetXPerMeter * 0.84f
+            val tipY = worldY + h * proj.shadowOffsetYPerMeter * 0.84f
             proj.project(tipX, tipY, 0f, sShadowTip)
 
             val dx = sShadowTip.x - sShadowBase.x
@@ -181,8 +196,8 @@ class CharacterArtwork {
             val len = hypot(dx, dy).coerceAtLeast(1f)
             val nx = -dy / len
             val ny = dx / len
-            val wBase = rx * 0.74f
-            val wTip = rx * 0.50f
+            val wBase = rx * 0.72f
+            val wTip = rx * 0.56f
 
             val path = cache.shadowPath
             path.reset()
@@ -192,10 +207,10 @@ class CharacterArtwork {
             path.lineTo(sShadowBase.x - nx * wBase, sShadowBase.y - ny * wBase)
             path.close()
 
-            fill.color = Color.argb(if (drawSoftLayer) 58 else 74, 44, 24, 14)
+            fill.color = Color.argb(if (drawSoftLayer) 50 else 66, 48, 28, 16)
             canvas.drawPath(path, fill)
 
-            val capR = rx * 0.58f
+            val capR = rx * 0.60f
             cache.rectA.set(
                 sShadowTip.x - capR,
                 sShadowTip.y - capR * proj.sinPitch,
@@ -204,13 +219,62 @@ class CharacterArtwork {
             )
             canvas.drawOval(cache.rectA, fill)
         }
+
+        // 2. Soft grounded ambient occlusion pool under the whole character
+        if (drawSoftLayer) {
+            fill.color = Color.argb(38, 42, 24, 14)
+            cache.rectA.set(
+                sShadowBase.x - rx * 1.24f,
+                sShadowBase.y - ry * 1.22f,
+                sShadowBase.x + rx * 1.24f,
+                sShadowBase.y + ry * 1.22f,
+            )
+            canvas.drawOval(cache.rectA, fill)
+        }
+
+        fill.color = Color.argb(72, 38, 22, 12)
+        cache.rectA.set(
+            sShadowBase.x - rx * 0.86f,
+            sShadowBase.y - ry * 0.84f,
+            sShadowBase.x + rx * 0.86f,
+            sShadowBase.y + ry * 0.84f,
+        )
+        canvas.drawOval(cache.rectA, fill)
+
+        // 3. Per-boot tight grounded contact shadows that soften smoothly when a foot lifts
+        val activeBlend = pose.activePoseBlend
+        val legSpacing = 0.138f + activeBlend * 0.012f
+        val lFootF = pose.leftLegSwing * 0.30f + 0.03f
+        val rFootF = pose.rightLegSwing * 0.30f + 0.03f
+        proj.project(worldX + fwdX * lFootF - rightX * legSpacing, worldY + fwdY * lFootF - rightY * legSpacing, 0f, sLeftFootShadow)
+        proj.project(worldX + fwdX * rFootF + rightX * legSpacing, worldY + fwdY * rFootF + rightY * legSpacing, 0f, sRightFootShadow)
+
+        val bootRx = proj.widthToPixels(0.165f)
+        val bootRy = proj.depthToPixels(0.125f)
+        val lAlpha = (92f * (1f - pose.leftLegLift * 2.2f).coerceIn(0.35f, 1f)).toInt()
+        val rAlpha = (92f * (1f - pose.rightLegLift * 2.2f).coerceIn(0.35f, 1f)).toInt()
+
+        fill.color = Color.argb(lAlpha, 32, 18, 10)
+        canvas.drawOval(
+            sLeftFootShadow.x - bootRx,
+            sLeftFootShadow.y - bootRy,
+            sLeftFootShadow.x + bootRx,
+            sLeftFootShadow.y + bootRy,
+            fill,
+        )
+        fill.color = Color.argb(rAlpha, 32, 18, 10)
+        canvas.drawOval(
+            sRightFootShadow.x - bootRx,
+            sRightFootShadow.y - bootRy,
+            sRightFootShadow.x + bootRx,
+            sRightFootShadow.y + bootRy,
+            fill,
+        )
     }
 
-    /**
-     * Draws the full stylized military operative at world ground position (worldX, worldY).
-     * When [silhouetteOnly] is true, draws a subtle translucent teal rim so the player
-     * remains readable while occluded behind tall foreground structures.
-     */
+    // -------------------------------------------------------------------------
+    // Main Character Entry Point
+    // -------------------------------------------------------------------------
     fun drawCharacter(
         canvas: Canvas,
         proj: Projection25D,
@@ -220,1149 +284,1147 @@ class CharacterArtwork {
         pose: CharacterPose,
         silhouetteOnly: Boolean = false,
     ) {
-        val fwdX = cos(pose.facingAngleRad)
-        val fwdY = sin(pose.facingAngleRad)
-        // Right vector perpendicular to forward in XY ground plane (screen +Y is South)
-        val rightX = -fwdY
-        val rightY = fwdX
+        this.originX = worldX
+        this.originY = worldY
+        this.fwdX = cos(pose.facingAngleRad)
+        this.fwdY = sin(pose.facingAngleRad)
+        this.rightX = -this.fwdY
+        this.rightY = this.fwdX
+        this.viewY = proj.cosPitch
+        this.viewZ = proj.sinPitch
+        this.activeProj = proj
+        this.faceCount = 0
 
+        val scale = proj.scale
         val bob = pose.bodyBobMeters
         val lean = pose.torsoLean
-        val scale = proj.scale
-
-        fun projJoint(f: Float, r: Float, z: Float, out: ScreenPoint) {
-            val wx = worldX + fwdX * f + rightX * r
-            val wy = worldY + fwdY * f + rightY * r
-            proj.project(wx, wy, z, out)
-        }
-
-        fun depthOf(f: Float, r: Float): Float = worldY + fwdY * f + rightY * r
-
-        // Heroic stylized proportions (~2.02m tall, broad shoulders, grounded stance)
-        val activeBlend = pose.activePoseBlend
-        val hipZ = 0.87f + bob - activeBlend * 0.022f
-        val shoulderZ = 1.46f + bob + activeBlend * 0.028f
-        val neckZ = 1.56f + bob + activeBlend * 0.022f
-        val headZ = 1.80f + bob + activeBlend * 0.018f
-
-        val leanFwd = lean * 0.28f
         val twist = pose.torsoTwist
-
-        projJoint(0f, 0f, hipZ, sHip)
-        projJoint(leanFwd, 0f, shoulderZ, sShoulderCenter)
-        projJoint(leanFwd * 1.15f, 0f, neckZ, sNeck)
-        projJoint(leanFwd * 1.25f, 0f, headZ, sHead)
-
-        // Hip & leg joints
-        val legSpacing = 0.165f + activeBlend * 0.016f
-        val lFootF = pose.leftLegSwing * 0.34f
-        val rFootF = pose.rightLegSwing * 0.34f
-        val lKneeF = lFootF * 0.55f + max(0f, pose.leftLegSwing) * 0.08f
-        val rKneeF = rFootF * 0.55f + max(0f, pose.rightLegSwing) * 0.08f
-
-        projJoint(0f, -legSpacing, hipZ - 0.04f, sLeftHip)
-        projJoint(0f, legSpacing, hipZ - 0.04f, sRightHip)
-        projJoint(lKneeF, -legSpacing, 0.45f + pose.leftLegLift * 0.65f, sLeftKnee)
-        projJoint(rKneeF, legSpacing, 0.45f + pose.rightLegLift * 0.65f, sRightKnee)
-        projJoint(lFootF, -legSpacing, 0.06f + pose.leftLegLift, sLeftFoot)
-        projJoint(rFootF, legSpacing, 0.06f + pose.rightLegLift, sRightFoot)
-
-        // Shoulder & arm joints (connected shoulder -> elbow -> hand)
-        val shHalfW = 0.325f + activeBlend * 0.026f
-        val lShF = leanFwd - sin(twist) * shHalfW
-        val rShF = leanFwd + sin(twist) * shHalfW
-        val lShR = -shHalfW * cos(twist)
-        val rShR = shHalfW * cos(twist)
-
-        val lArmF = lShF + pose.leftArmSwing * 0.28f
-        val rArmF = rShF + pose.rightArmSwing * 0.28f
+        val activeBlend = pose.activePoseBlend
         val recoil = pose.fireRecoil
         val reload = pose.reloadProgress
-        // Smooth bell curve peaking mid-reload (0 -> 1 -> 0) for arm & weapon tilt
-        val reloadBell = if (reload > 0f) sin(reload * Math.PI.toFloat()) else 0f
-        val armOut = 0.055f + activeBlend * 0.045f
-        val elbowZ = 1.15f + bob + activeBlend * 0.055f
-        val handFwdBias = 0.045f + activeBlend * 0.11f
-        val handZ = 0.90f + bob + activeBlend * 0.095f
+        val reloadBell = if (reload > 0f) sin(reload * PI.toFloat()) else 0f
 
-        val lElbowF = (lShF + lArmF) * 0.5f - (0.03f + activeBlend * 0.035f) + reloadBell * 0.18f
-        val rElbowF = (rShF + rArmF * 0.25f) * 0.5f + 0.08f - recoil * 0.07f - reloadBell * 0.04f
-        // Keep right-hand & muzzle anchors matched exactly with ProjectileSystem.fireFromMuzzle when idle/firing
-        val rHandF = 0.34f + activeBlend * 0.05f - recoil * 0.10f - reloadBell * 0.06f
-        val rHandR = 0.24f - reloadBell * 0.06f
-        val rHandZ = 1.16f + bob - activeBlend * 0.01f + recoil * 0.04f - reloadBell * 0.07f
-
-        // Smoothly bring left hand toward the rifle magazine well during reload
-        val lHandIdleF = lArmF + handFwdBias
-        val lHandIdleR = lShR - (armOut * 0.85f)
-        val lHandIdleZ = handZ + abs(pose.leftArmSwing) * 0.14f
-        val magWellF = rHandF + 0.14f
-        val magWellR = rHandR - 0.03f
-        val magWellZ = rHandZ - 0.08f - (sin((reload * 2f).coerceIn(0f, 1f) * Math.PI.toFloat()) * 0.05f)
-        val lHandF = lHandIdleF + (magWellF - lHandIdleF) * reloadBell
-        val lHandR = lHandIdleR + (magWellR - lHandIdleR) * reloadBell
-        val lHandZ = lHandIdleZ + (magWellZ - lHandIdleZ) * reloadBell
-
-        projJoint(lShF, lShR, shoulderZ - 0.03f, sLeftShoulder)
-        projJoint(rShF, rShR, shoulderZ - 0.03f, sRightShoulder)
-        projJoint(lElbowF, lShR - armOut + reloadBell * 0.14f, elbowZ + abs(pose.leftArmSwing) * 0.05f + reloadBell * 0.04f, sLeftElbow)
-        projJoint(rElbowF, rShR + 0.04f, elbowZ + 0.06f - reloadBell * 0.05f, sRightElbow)
-        projJoint(lHandF, lHandR, lHandZ, sLeftHand)
-        projJoint(rHandF, rHandR, rHandZ, sRightHand)
-
-        // Carbine anchored rigidly to right hand along operative facing direction
-        val gunPitch = recoil * 0.10f - reloadBell * 0.24f
-        projJoint(rHandF - 0.27f, rHandR + 0.02f, rHandZ + 0.02f - gunPitch * 0.05f, sGunStock)
-        projJoint(rHandF - 0.02f, rHandR, rHandZ - 0.02f, sGunGrip)
-        projJoint(rHandF - 0.04f, rHandR, rHandZ + 0.05f, sGunBodyRear)
-        projJoint(rHandF + 0.36f, rHandR, rHandZ + 0.06f + gunPitch * 0.14f, sGunBodyFront)
-        projJoint(rHandF + 0.62f, rHandR, rHandZ + 0.06f + gunPitch * 0.22f, sGunMuzzle)
-
-        // Assault rucksack & comms antenna positioned behind torso
-        val packBack = -0.26f + leanFwd * 0.5f
-        projJoint(packBack, 0f, 1.24f + bob + pose.backpackBounce, sPackCenter)
-        projJoint(packBack - 0.03f, 0f, 1.50f + bob + pose.backpackBounce, sPackTop)
-        projJoint(packBack - 0.04f, -0.15f, 1.48f + bob + pose.backpackBounce, sAntennaBase)
-        projJoint(packBack - 0.11f, -0.19f, 2.12f + bob + pose.backpackBounce * 1.45f, sAntennaTip)
-
-        // Compact desert shemagh tail trailing slightly behind collar
-        val scBaseX = worldX + fwdX * (leanFwd - 0.13f)
-        val scBaseY = worldY + fwdY * (leanFwd - 0.13f)
-        proj.project(
-            scBaseX + pose.scarfLagX * 0.38f - fwdX * 0.11f + rightX * pose.scarfFlutter * 0.32f,
-            scBaseY + pose.scarfLagY * 0.38f - fwdY * 0.11f + rightY * pose.scarfFlutter * 0.32f,
-            1.40f + bob,
-            sScarfMid,
-        )
-        proj.project(
-            scBaseX + pose.scarfLagX * 0.72f - fwdX * 0.21f + rightX * pose.scarfFlutter * 0.58f,
-            scBaseY + pose.scarfLagY * 0.72f - fwdY * 0.21f + rightY * pose.scarfFlutter * 0.58f,
-            1.26f + bob + pose.scarfFlutter * 0.16f,
-            sScarfEnd,
-        )
-
-        // Head front details (helmet brow glint & focused eyes)
-        projJoint(leanFwd * 1.25f + 0.28f, 0f, headZ + 0.07f, sVisor)
-        projJoint(leanFwd * 1.25f + 0.24f, -0.095f, headZ + 0.005f, sEyeL)
-        projJoint(leanFwd * 1.25f + 0.24f, 0.095f, headZ + 0.005f, sEyeR)
-
-        // Depth-sorted draw order: 0=LLeg, 1=RLeg, 2=LArm, 3=RArm, 4=Torso, 5=Pack, 6=Shemagh, 7=Head, 8=Gun
-        partOrder[0] = 0; partDepth[0] = depthOf(lFootF * 0.7f, -legSpacing)
-        partOrder[1] = 1; partDepth[1] = depthOf(rFootF * 0.7f, legSpacing)
-        partOrder[2] = 2; partDepth[2] = depthOf(lArmF, lShR - 0.08f)
-        partOrder[3] = 3; partDepth[3] = depthOf(rHandF * 0.7f, rHandR)
-        partOrder[4] = 4; partDepth[4] = depthOf(0f, 0f)
-        partOrder[5] = 5; partDepth[5] = depthOf(packBack - 0.14f, 0f)
-        partOrder[6] = 6; partDepth[6] = depthOf(-0.22f, 0f) - 0.03f
-        partOrder[7] = 7; partDepth[7] = depthOf(0.05f, 0f) + 0.06f
-        partOrder[8] = 8; partDepth[8] = depthOf(rHandF + 0.25f, rHandR) + 0.04f
-
-        for (i in 1 until 9) {
-            val keyPart = partOrder[i]
-            val keyDepth = partDepth[i]
-            var j = i - 1
-            while (j >= 0 && partDepth[j] > keyDepth) {
-                partOrder[j + 1] = partOrder[j]
-                partDepth[j + 1] = partDepth[j]
-                j--
-            }
-            partOrder[j + 1] = keyPart
-            partDepth[j + 1] = keyDepth
-        }
+        // Compute coherent 3D skeletal pose with exact 2-bone IK limbs
+        solveSkeleton(bob, lean, twist, activeBlend, recoil, reload, reloadBell, pose)
 
         val fill = cache.fillPaint
         val stroke = cache.strokePaint
         val strokeCapBackup = stroke.strokeCap
         val strokeJoinBackup = stroke.strokeJoin
+        stroke.strokeCap = Paint.Cap.ROUND
         stroke.strokeJoin = Paint.Join.ROUND
 
         if (silhouetteOnly) {
-            fill.color = colSilhouetteTint
-            stroke.color = colSilhouetteTint
-            stroke.strokeCap = Paint.Cap.ROUND
-            stroke.strokeWidth = 0.24f * scale
-            canvas.drawLine(sLeftHip.x, sLeftHip.y, sLeftFoot.x, sLeftFoot.y, stroke)
-            canvas.drawLine(sRightHip.x, sRightHip.y, sRightFoot.x, sRightFoot.y, stroke)
-            stroke.strokeWidth = 0.52f * scale
-            canvas.drawLine(sHip.x, sHip.y, sShoulderCenter.x, sShoulderCenter.y, stroke)
-            canvas.drawCircle(sHead.x, sHead.y, 0.25f * scale, fill)
+            drawOccludedSilhouette(canvas, proj, cache, fill, stroke, scale)
             stroke.strokeCap = strokeCapBackup
             stroke.strokeJoin = strokeJoinBackup
             return
         }
 
-        val outlineW = (0.025f * scale).coerceAtLeast(1.1f)
-        val facingFront = fwdY > 0.12f
         val pulse = pose.transitionPulse
-
         if (pulse > 0.01f) {
             drawTransitionGroundRing(canvas, proj, cache, stroke, worldX, worldY, pulse, pose.isActivatingTransition)
         }
 
-        for (i in 0 until 9) {
-            when (partOrder[i]) {
-                0 -> drawLeg(canvas, cache, fill, stroke, sLeftHip, sLeftKnee, sLeftFoot, scale, outlineW, fwdX < -0.15f, fwdX, fwdY)
-                1 -> drawLeg(canvas, cache, fill, stroke, sRightHip, sRightKnee, sRightFoot, scale, outlineW, fwdX > 0.15f, fwdX, fwdY)
-                2 -> drawArm(canvas, cache, fill, stroke, sLeftShoulder, sLeftElbow, sLeftHand, scale, outlineW, isSunlit = rightX < 0f, isLeftArm = true, fwdX = fwdX)
-                3 -> drawArm(canvas, cache, fill, stroke, sRightShoulder, sRightElbow, sRightHand, scale, outlineW, isSunlit = rightX > 0f, isLeftArm = false, fwdX = fwdX)
-                4 -> drawTorso(canvas, cache, fill, stroke, scale, outlineW, facingFront, fwdX, fwdY, rightX, activeBlend)
-                5 -> drawBackpack(canvas, cache, fill, stroke, scale, outlineW, fwdX, fwdY)
-                6 -> drawShemagh(canvas, cache, fill, stroke, scale, outlineW)
-                7 -> drawHeadAndHelmet(canvas, cache, fill, stroke, scale, outlineW, facingFront, fwdX, fwdY)
-                8 -> drawGun(canvas, cache, fill, stroke, scale, outlineW, pose.fireRecoil, pose.reloadProgress)
+        // 1. Emit complete low-poly explorer geometry into the depth-sorted face pool
+        buildLegsAndBoots(pose)
+        buildTorsoAndLayers(twist, lean, bob, activeBlend, pose)
+        buildBackpack(twist, lean, bob, pose)
+        buildArmsAndHands(reloadBell)
+        buildHeadAndExplorerCap(lean, bob, activeBlend, pose)
+        buildFieldCarbine(recoil, reload)
+
+        // 2. Sort visible faces strictly back-to-front by exact orthographic camera depth
+        sortFaces()
+
+        // 3. Rasterize sorted faceted polygons with anti-crack seam strokes
+        val path = cache.pathA
+        val seamStrokeW = (0.011f * scale).coerceIn(0.65f, 1.05f)
+        for (idx in 0 until faceCount) {
+            val f = faces[faceOrder[idx]]
+            path.reset()
+            path.moveTo(f.x0, f.y0)
+            path.lineTo(f.x1, f.y1)
+            path.lineTo(f.x2, f.y2)
+            if (f.isQuad) {
+                path.lineTo(f.x3, f.y3)
+            }
+            path.close()
+
+            fill.color = f.fillColor
+            canvas.drawPath(path, fill)
+
+            // Same-color thin stroke seals subpixel seams between adjacent low-poly facets
+            stroke.color = f.fillColor
+            stroke.strokeWidth = seamStrokeW
+            canvas.drawPath(path, stroke)
+
+            if (f.edgeWidth > 0f) {
+                stroke.color = f.edgeColor
+                stroke.strokeWidth = f.edgeWidth
+                canvas.drawPath(path, stroke)
             }
         }
 
+        // 4. Dynamic star-burst muzzle flash & reload progress arc (preserved gameplay feedback)
+        drawWeaponEffects(canvas, proj, cache, fill, stroke, scale, recoil, reload)
+
         if (pulse > 0.01f) {
-            drawTransitionRimHighlight(canvas, cache, stroke, scale, pulse, pose.isActivatingTransition, rightX, activeBlend)
+            drawTransitionRimHighlight(canvas, proj, cache, stroke, scale, pulse, pose.isActivatingTransition, activeBlend)
         }
 
         stroke.strokeCap = strokeCapBackup
         stroke.strokeJoin = strokeJoinBackup
     }
 
-    /**
-     * Populates [outPath] with a clean sculpted tapered quad between two joints,
-     * eliminating blocky uniform capsule-line limbs at close zoom.
-     */
-    private fun buildTaperedQuad(
-        ax: Float, ay: Float, halfWA: Float,
-        bx: Float, by: Float, halfWB: Float,
-        outPath: Path,
-        shadePath: Path? = null,
-    ) {
-        val dx = bx - ax
-        val dy = by - ay
-        val len = hypot(dx, dy).coerceAtLeast(0.001f)
-        val nx = -dy / len
-        val ny = dx / len
-        // Subtle end-cap extension so joints overlap seamlessly with zero gaps
-        val ex = (dx / len) * (halfWA * 0.28f)
-        val ey = (dy / len) * (halfWB * 0.28f)
-
-        val axL = ax - nx * halfWA - ex
-        val ayL = ay - ny * halfWA - ey
-        val axR = ax + nx * halfWA - ex
-        val ayR = ay + ny * halfWA - ey
-        val bxR = bx + nx * halfWB + ex
-        val byR = by + ny * halfWB + ey
-        val bxL = bx - nx * halfWB + ex
-        val byL = by - ny * halfWB + ey
-
-        outPath.reset()
-        outPath.moveTo(axL, ayL)
-        outPath.lineTo(axR, ayR)
-        outPath.lineTo(bxR, byR)
-        outPath.lineTo(bxL, byL)
-        outPath.close()
-
-        if (shadePath != null) {
-            val midAx = (axL + axR) * 0.5f + nx * (halfWA * 0.08f)
-            val midAy = (ayL + ayR) * 0.5f + ny * (halfWA * 0.08f)
-            val midBx = (bxL + bxR) * 0.5f + nx * (halfWB * 0.08f)
-            val midBy = (byL + byR) * 0.5f + ny * (halfWB * 0.08f)
-            shadePath.reset()
-            shadePath.moveTo(midAx, midAy)
-            shadePath.lineTo(axR, ayR)
-            shadePath.lineTo(bxR, byR)
-            shadePath.lineTo(midBx, midBy)
-            shadePath.close()
-        }
-    }
-
-    private fun drawLeg(
-        canvas: Canvas,
-        cache: RenderCache,
-        fill: Paint,
-        stroke: Paint,
-        hip: ScreenPoint,
-        knee: ScreenPoint,
-        foot: ScreenPoint,
-        scale: Float,
-        outlineW: Float,
-        isShaded: Boolean,
-        fwdX: Float,
-        fwdY: Float,
-    ) {
-        val mainColor = if (isShaded) colPantsShade else colPants
-        val shadeColor = if (isShaded) colBootSole else colPantsShade
-
-        // Upper thigh (tapered wide hip -> snug knee)
-        buildTaperedQuad(hip.x, hip.y, 0.128f * scale, knee.x, knee.y, 0.102f * scale, cache.pathA, cache.pathB)
-        fill.color = mainColor
-        canvas.drawPath(cache.pathA, fill)
-        fill.color = shadeColor
-        canvas.drawPath(cache.pathB, fill)
-        // Cargo pocket crease on thigh
-        if (!isShaded) {
-            fill.color = colPantsLight
-            val pkX = hip.x + (knee.x - hip.x) * 0.45f
-            val pkY = hip.y + (knee.y - hip.y) * 0.45f
-            canvas.drawRoundRect(
-                pkX - 0.055f * scale, pkY - 0.05f * scale,
-                pkX + 0.055f * scale, pkY + 0.055f * scale,
-                0.02f * scale, 0.02f * scale, fill,
-            )
-        }
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW
-        canvas.drawPath(cache.pathA, stroke)
-
-        // Lower calf/shin (tapered knee -> boot collar)
-        buildTaperedQuad(knee.x, knee.y, 0.102f * scale, foot.x, foot.y - 0.03f * scale, 0.088f * scale, cache.pathA, cache.pathB)
-        fill.color = mainColor
-        canvas.drawPath(cache.pathA, fill)
-        fill.color = shadeColor
-        canvas.drawPath(cache.pathB, fill)
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW
-        canvas.drawPath(cache.pathA, stroke)
-
-        // Strapped hard-shell tactical knee pad
-        val padRx = 0.098f * scale
-        val padRy = 0.072f * scale
-        stroke.color = colCoyoteShade
-        stroke.strokeWidth = 0.028f * scale
-        canvas.drawLine(knee.x - padRx * 1.05f, knee.y, knee.x + padRx * 1.05f, knee.y, stroke)
-
-        cache.rectA.set(knee.x - padRx, knee.y - padRy, knee.x + padRx, knee.y + padRy)
-        fill.color = if (isShaded) colVestShade else colVestMain
-        canvas.drawRoundRect(cache.rectA, 0.045f * scale, 0.045f * scale, fill)
-        // Beveled sunlit top cap on knee pad
-        fill.color = if (isShaded) colVestMain else colVestLight
-        canvas.drawRoundRect(
-            knee.x - padRx * 0.78f, knee.y - padRy * 0.80f,
-            knee.x + padRx * 0.45f, knee.y - padRy * 0.10f,
-            0.03f * scale, 0.03f * scale, fill,
-        )
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.85f
-        canvas.drawRoundRect(cache.rectA, 0.045f * scale, 0.045f * scale, stroke)
-
-        // Articulated heavy combat boot (lug sole, ankle collar, toe cap oriented with facing)
-        val bootRx = 0.135f * scale
-        val bootRy = 0.085f * scale
-        val toeX = fwdX * 0.055f * scale
-        val toeY = fwdY * 0.028f * scale
-
-        // Ankle cuff
-        fill.color = colBoot
-        canvas.drawRoundRect(
-            foot.x - 0.095f * scale, foot.y - 0.115f * scale,
-            foot.x + 0.095f * scale, foot.y + 0.02f * scale,
-            0.03f * scale, 0.03f * scale, fill,
-        )
-        // Thick rubber lug sole
-        fill.color = colBootSole
-        cache.rectA.set(
-            foot.x - bootRx + toeX * 0.6f,
-            foot.y - bootRy * 0.30f + toeY,
-            foot.x + bootRx + toeX * 0.6f,
-            foot.y + bootRy * 1.12f + toeY,
-        )
-        canvas.drawOval(cache.rectA, fill)
-        // Leather boot upper
-        cache.rectB.set(
-            foot.x - bootRx * 0.94f + toeX * 0.65f,
-            foot.y - bootRy * 0.95f + toeY,
-            foot.x + bootRx * 0.94f + toeX * 0.65f,
-            foot.y + bootRy * 0.68f + toeY,
-        )
-        fill.color = colBoot
-        canvas.drawOval(cache.rectB, fill)
-        // Crisp sunlit toe cap specular
-        fill.color = colBootLight
-        canvas.drawOval(
-            foot.x - bootRx * 0.56f + toeX * 0.8f,
-            foot.y - bootRy * 0.72f + toeY,
-            foot.x + bootRx * 0.32f + toeX * 0.8f,
-            foot.y + bootRy * 0.10f + toeY,
-            fill,
-        )
-        // Crisp lace ticks when visible from front
-        if (fwdY > 0.2f) {
-            stroke.color = colCoyoteShade
-            stroke.strokeWidth = (0.016f * scale).coerceAtLeast(0.9f)
-            canvas.drawLine(foot.x - 0.04f * scale, foot.y - 0.06f * scale, foot.x + 0.04f * scale, foot.y - 0.06f * scale, stroke)
-        }
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.9f
-        canvas.drawOval(cache.rectB, stroke)
-    }
-
-    private fun drawArm(
-        canvas: Canvas,
-        cache: RenderCache,
-        fill: Paint,
-        stroke: Paint,
-        shoulder: ScreenPoint,
-        elbow: ScreenPoint,
-        hand: ScreenPoint,
-        scale: Float,
-        outlineW: Float,
-        isSunlit: Boolean,
-        isLeftArm: Boolean,
-        fwdX: Float,
-    ) {
-        // Tapered upper olive BDU sleeve (shoulder -> elbow cuff)
-        buildTaperedQuad(shoulder.x, shoulder.y, 0.112f * scale, elbow.x, elbow.y, 0.092f * scale, cache.pathA, cache.pathB)
-        fill.color = if (isSunlit) colUniformLight else colUniformMain
-        canvas.drawPath(cache.pathA, fill)
-        fill.color = if (isSunlit) colUniformMain else colUniformShade
-        canvas.drawPath(cache.pathB, fill)
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW
-        canvas.drawPath(cache.pathA, stroke)
-
-        // Rolled sleeve cuff fold band at elbow
-        val cuffR = 0.095f * scale
-        fill.color = if (isSunlit) colUniformMain else colUniformShade
-        canvas.drawOval(elbow.x - cuffR, elbow.y - cuffR * 0.56f, elbow.x + cuffR, elbow.y + cuffR * 0.56f, fill)
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.7f
-        canvas.drawOval(elbow.x - cuffR, elbow.y - cuffR * 0.56f, elbow.x + cuffR, elbow.y + cuffR * 0.56f, stroke)
-
-        // Velcro shoulder unit flag patch on upper sleeve
-        val px = shoulder.x + (elbow.x - shoulder.x) * 0.34f + (if (isLeftArm) -0.02f else 0.02f) * scale * (1f - abs(fwdX) * 0.4f)
-        val py = shoulder.y + (elbow.y - shoulder.y) * 0.34f
-        fill.color = colCoyoteShade
-        canvas.drawRoundRect(px - 0.048f * scale, py - 0.032f * scale, px + 0.048f * scale, py + 0.032f * scale, 0.014f * scale, 0.014f * scale, fill)
-        fill.color = if (isLeftArm) colBrass else colFlagAccent
-        canvas.drawRect(px - 0.036f * scale, py - 0.020f * scale, px + 0.012f * scale, py - 0.002f * scale, fill)
-
-        // Tapered forearm (rolled sleeve skin)
-        buildTaperedQuad(elbow.x, elbow.y, 0.076f * scale, hand.x, hand.y, 0.064f * scale, cache.pathA, cache.pathB)
-        fill.color = if (isSunlit) colSkin else colSkinShade
-        canvas.drawPath(cache.pathA, fill)
-        fill.color = colSkinShade
-        canvas.drawPath(cache.pathB, fill)
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.85f
-        canvas.drawPath(cache.pathA, stroke)
-
-        // Tactical GPS wrist watch on left forearm
-        if (isLeftArm) {
-            val wx = elbow.x + (hand.x - elbow.x) * 0.72f
-            val wy = elbow.y + (hand.y - elbow.y) * 0.72f
-            fill.color = colVestShade
-            canvas.drawCircle(wx, wy, 0.056f * scale, fill)
-            fill.color = colGoggleLens
-            canvas.drawCircle(wx, wy, 0.026f * scale, fill)
-        }
-
-        // Armored combat glove hand
-        val hr = 0.092f * scale
-        fill.color = colOutline
-        canvas.drawCircle(hand.x, hand.y, hr + outlineW * 0.55f, fill)
-        fill.color = if (isSunlit) colGlove else colGloveShade
-        canvas.drawCircle(hand.x, hand.y, hr, fill)
-        // Carbon knuckle guard highlight
-        fill.color = if (isSunlit) colCoyote else colCoyoteShade
-        canvas.drawRoundRect(
-            hand.x - hr * 0.62f, hand.y - hr * 0.36f,
-            hand.x + hr * 0.62f, hand.y + hr * 0.14f,
-            0.025f * scale, 0.025f * scale, fill,
-        )
-    }
-
-    private fun drawTorso(
-        canvas: Canvas,
-        cache: RenderCache,
-        fill: Paint,
-        stroke: Paint,
-        scale: Float,
-        outlineW: Float,
-        facingFront: Boolean,
-        fwdX: Float,
-        fwdY: Float,
-        rightX: Float,
+    // -------------------------------------------------------------------------
+    // Skeletal Pose & Analytical 2-Bone IK Solver
+    // -------------------------------------------------------------------------
+    private fun solveSkeleton(
+        bob: Float,
+        lean: Float,
+        twist: Float,
         activeBlend: Float,
+        recoil: Float,
+        reload: Float,
+        reloadBell: Float,
+        pose: CharacterPose,
     ) {
-        val topHalfW = (0.325f + activeBlend * 0.026f + abs(rightX) * 0.04f) * scale
-        val botHalfW = 0.245f * scale
-        val hipBotY = sHip.y + 0.06f * scale
+        val leanFwd = lean * 0.24f
+        val hipZ = 0.88f + bob - activeBlend * 0.020f
+        val waistZ = 1.07f + bob * 0.98f
+        val chestZ = 1.38f + bob + activeBlend * 0.018f
+        val neckZ = 1.49f + bob + activeBlend * 0.016f
+        val headZ = 1.69f + bob + activeBlend * 0.014f
 
-        // 1. Base contoured olive drab combat blouse
-        val bodyPath = cache.pathA
-        bodyPath.reset()
-        bodyPath.moveTo(sShoulderCenter.x - topHalfW, sShoulderCenter.y + 0.02f * scale)
-        bodyPath.quadTo(sShoulderCenter.x, sShoulderCenter.y - 0.12f * scale, sShoulderCenter.x + topHalfW, sShoulderCenter.y + 0.02f * scale)
-        bodyPath.lineTo(sHip.x + botHalfW, hipBotY)
-        bodyPath.lineTo(sHip.x - botHalfW, hipBotY)
-        bodyPath.close()
+        jPelvis.set(0f, 0f, hipZ)
+        jWaist.set(leanFwd * 0.35f, 0f, waistZ)
+        jChest.set(leanFwd * 0.92f, 0f, chestZ)
+        jNeckBase.set(leanFwd * 1.04f, 0f, neckZ)
+        jHead.set(leanFwd * 1.12f, 0f, headZ)
 
-        fill.color = colUniformMain
-        canvas.drawPath(bodyPath, fill)
+        // Legs (hip -> IK knee -> ankle): 0.388 + 0.378 = 0.766m for natural ~16° standing bend
+        val legSpacing = 0.136f + activeBlend * 0.012f
+        jLHip.set(0f, -legSpacing, hipZ - 0.032f)
+        jRHip.set(0f, legSpacing, hipZ - 0.032f)
 
-        // Directional sunlit/shaded split across blouse
-        val shadePath = cache.pathB
-        shadePath.reset()
-        val midTopX = sShoulderCenter.x - fwdX * 0.05f * scale
-        val midBotX = sHip.x - fwdX * 0.04f * scale
-        shadePath.moveTo(midTopX, sShoulderCenter.y - 0.06f * scale)
-        shadePath.lineTo(sShoulderCenter.x + topHalfW, sShoulderCenter.y + 0.02f * scale)
-        shadePath.lineTo(sHip.x + botHalfW, hipBotY)
-        shadePath.lineTo(midBotX, hipBotY)
-        shadePath.close()
-        fill.color = colUniformShade
-        canvas.drawPath(shadePath, fill)
+        val lAnkleF = pose.leftLegSwing * 0.30f
+        val rAnkleF = pose.rightLegSwing * 0.30f
+        val lAnkleZ = 0.115f + pose.leftLegLift * 0.92f
+        val rAnkleZ = 0.115f + pose.rightLegLift * 0.92f
+        jLAnkle.set(lAnkleF, -legSpacing, lAnkleZ)
+        jRAnkle.set(rAnkleF, legSpacing, rAnkleZ)
 
-        // 2. Sculpted ballistic plate carrier (angled hex chest armor silhouette)
-        val vTopW = topHalfW * 0.78f
-        val vMidW = topHalfW * 0.86f
-        val vBotW = botHalfW * 0.90f
-        val vTopY = sShoulderCenter.y + 0.02f * scale
-        val vMidY = sShoulderCenter.y + (sHip.y - sShoulderCenter.y) * 0.42f
-        val vBotY = sHip.y - 0.07f * scale
-
-        val vestPath = cache.pathC
-        vestPath.reset()
-        vestPath.moveTo(sShoulderCenter.x - vTopW * 0.72f, vTopY - 0.04f * scale)
-        vestPath.lineTo(sShoulderCenter.x + vTopW * 0.72f, vTopY - 0.04f * scale)
-        vestPath.lineTo(sShoulderCenter.x + vMidW, vMidY)
-        vestPath.lineTo(sHip.x + vBotW, vBotY)
-        vestPath.lineTo(sHip.x - vBotW, vBotY)
-        vestPath.lineTo(sShoulderCenter.x - vMidW, vMidY)
-        vestPath.close()
-
-        fill.color = colVestMain
-        canvas.drawPath(vestPath, fill)
-
-        // Beveled sunlit top-left armor facet
-        fill.color = colVestLight
-        cache.pathB.reset()
-        cache.pathB.moveTo(sShoulderCenter.x - vTopW * 0.72f, vTopY - 0.04f * scale)
-        cache.pathB.lineTo(sShoulderCenter.x + vTopW * 0.20f, vTopY - 0.04f * scale)
-        cache.pathB.lineTo(sShoulderCenter.x - vMidW * 0.15f, vMidY)
-        cache.pathB.lineTo(sShoulderCenter.x - vMidW, vMidY)
-        cache.pathB.close()
-        canvas.drawPath(cache.pathB, fill)
-
-        // Right-side shadow facet
-        fill.color = colVestShade
-        cache.pathB.reset()
-        cache.pathB.moveTo(sShoulderCenter.x + vTopW * 0.18f, vTopY - 0.04f * scale)
-        cache.pathB.lineTo(sShoulderCenter.x + vTopW * 0.72f, vTopY - 0.04f * scale)
-        cache.pathB.lineTo(sShoulderCenter.x + vMidW, vMidY)
-        cache.pathB.lineTo(sHip.x + vBotW, vBotY)
-        cache.pathB.lineTo(sHip.x + vBotW * 0.08f, vBotY)
-        cache.pathB.close()
-        canvas.drawPath(cache.pathB, fill)
-
-        // Crisp shoulder strap pads linking front/back plates
-        fill.color = colCoyoteShade
-        val strapW = 0.095f * scale
-        canvas.drawRoundRect(
-            sShoulderCenter.x - vTopW * 0.78f, sShoulderCenter.y - 0.08f * scale,
-            sShoulderCenter.x - vTopW * 0.78f + strapW, vTopY + 0.10f * scale,
-            0.03f * scale, 0.03f * scale, fill,
+        solveTwoBoneIK(
+            jLHip.f, jLHip.r, jLHip.z,
+            jLAnkle.f, jLAnkle.r, jLAnkle.z,
+            1.0f, -0.06f, 0.12f,
+            0.388f, 0.378f,
+            jLKnee, jLAnkle,
         )
-        canvas.drawRoundRect(
-            sShoulderCenter.x + vTopW * 0.78f - strapW, sShoulderCenter.y - 0.08f * scale,
-            sShoulderCenter.x + vTopW * 0.78f, vTopY + 0.10f * scale,
-            0.03f * scale, 0.03f * scale, fill,
+        solveTwoBoneIK(
+            jRHip.f, jRHip.r, jRHip.z,
+            jRAnkle.f, jRAnkle.r, jRAnkle.z,
+            1.0f, 0.06f, 0.12f,
+            0.388f, 0.378f,
+            jRKnee, jRAnkle,
         )
 
-        // Horizontal MOLLE webbing rows across plate carrier
-        stroke.color = colMolle
-        stroke.strokeWidth = (0.022f * scale).coerceAtLeast(1.0f)
-        val molle1Y = vTopY + (vBotY - vTopY) * 0.34f
-        val molle2Y = vTopY + (vBotY - vTopY) * 0.50f
-        canvas.drawLine(sShoulderCenter.x - vMidW * 0.80f, molle1Y, sShoulderCenter.x + vMidW * 0.80f, molle1Y, stroke)
-        canvas.drawLine(sShoulderCenter.x - vMidW * 0.84f, molle2Y, sShoulderCenter.x + vMidW * 0.84f, molle2Y, stroke)
+        // Shoulders rotated cleanly with torso twist
+        val shHalfW = 0.246f + activeBlend * 0.014f
+        val sinT = sin(twist)
+        val cosT = cos(twist)
+        jLShoulder.set(leanFwd * 0.92f - sinT * shHalfW, -cosT * shHalfW, chestZ - 0.012f)
+        jRShoulder.set(leanFwd * 0.92f + sinT * shHalfW, cosT * shHalfW, chestZ - 0.012f)
 
-        // Front chest details (mag pouches, flaps, rank chevron, radio PTT LED)
-        if (facingFront) {
-            val pY = vTopY + (vBotY - vTopY) * 0.52f
-            val pH = (vBotY - vTopY) * 0.44f
-            val pW = vBotW * 0.52f
-            pouchXs[0] = sHip.x - vBotW * 0.84f
-            pouchXs[1] = sHip.x - pW * 0.5f
-            pouchXs[2] = sHip.x + vBotW * 0.84f - pW
-            for (i in 0 until 3) {
-                val px = pouchXs[i]
-                // Deep shadow base
-                fill.color = colVestShade
-                canvas.drawRoundRect(px, pY + 0.02f * scale, px + pW, pY + pH + 0.015f * scale, 0.025f * scale, 0.025f * scale, fill)
-                // Main coyote mag pouch body
-                fill.color = colCoyote
-                canvas.drawRoundRect(px, pY, px + pW, pY + pH, 0.025f * scale, 0.025f * scale, fill)
-                // Sunlit top flap
-                fill.color = colCoyoteLight
-                canvas.drawRoundRect(px, pY, px + pW, pY + pH * 0.38f, 0.02f * scale, 0.02f * scale, fill)
-                // Small dark Velcro pull-tab
-                fill.color = colVestShade
-                canvas.drawCircle(px + pW * 0.5f, pY + pH * 0.44f, 0.016f * scale, fill)
-            }
+        // Right hand rigidly anchored to match ProjectileSystem.fireFromMuzzle (rHandF = 0.34, rHandR = 0.24)
+        val rHandF = 0.34f + activeBlend * 0.03f - recoil * 0.085f - reloadBell * 0.05f
+        val rHandR = 0.24f - reloadBell * 0.055f
+        val rHandZ = 1.13f + bob - activeBlend * 0.008f + recoil * 0.032f - reloadBell * 0.06f
+        jRHand.set(rHandF, rHandR, rHandZ)
 
-            // Gold rank insignia patch centered on upper chest
-            val rX = sShoulderCenter.x
-            val rY = vTopY + 0.08f * scale
-            fill.color = colCoyoteShade
-            canvas.drawRoundRect(rX - 0.072f * scale, rY - 0.042f * scale, rX + 0.072f * scale, rY + 0.042f * scale, 0.016f * scale, 0.016f * scale, fill)
-            fill.color = colBrass
-            stroke.color = colBrass
-            stroke.strokeWidth = (0.022f * scale).coerceAtLeast(1.1f)
-            canvas.drawLine(rX - 0.04f * scale, rY + 0.012f * scale, rX, rY - 0.018f * scale, stroke)
-            canvas.drawLine(rX, rY - 0.018f * scale, rX + 0.04f * scale, rY + 0.012f * scale, stroke)
+        // Relaxed natural left arm swing beside thigh; smoothly reaches rifle mag well on reload
+        val lIdleF = jLShoulder.f + pose.leftArmSwing * 0.28f + 0.050f + activeBlend * 0.05f
+        val lIdleR = jLShoulder.r - (0.022f + activeBlend * 0.020f)
+        val lIdleZ = 0.875f + bob + abs(pose.leftArmSwing) * 0.12f + activeBlend * 0.045f
 
-            // Shoulder PTT radio clip + active teal LED
-            val radX = sShoulderCenter.x - vTopW * 0.54f
-            val radY = vTopY + 0.09f * scale
-            fill.color = colVestShade
-            canvas.drawRoundRect(radX - 0.036f * scale, radY - 0.05f * scale, radX + 0.036f * scale, radY + 0.05f * scale, 0.015f * scale, 0.015f * scale, fill)
-            fill.color = colGoggleLens
-            canvas.drawCircle(radX, radY - 0.022f * scale, 0.018f * scale, fill)
-        } else if (abs(fwdX) > 0.5f && fwdY <= 0.12f) {
-            // Side cummerbund detail when viewed in 3/4 or profile
-            fill.color = colCoyoteShade
-            canvas.drawRect(
-                sHip.x - vBotW * 0.72f, vMidY + 0.04f * scale,
-                sHip.x + vBotW * 0.72f, vBotY - 0.03f * scale, fill,
-            )
-        }
+        val magPull = sin((reload * 2f).coerceIn(0f, 1f) * PI.toFloat()) * 0.045f
+        val magWellF = rHandF + 0.16f
+        val magWellR = rHandR - 0.05f
+        val magWellZ = rHandZ - 0.085f - magPull
 
-        // Crisp tactical sling crossing diagonally toward rifle shoulder
-        stroke.color = colOutline
-        stroke.strokeWidth = 0.088f * scale
-        stroke.strokeCap = Paint.Cap.ROUND
-        canvas.drawLine(sShoulderCenter.x - topHalfW * 0.54f, sShoulderCenter.y + 0.02f * scale, sHip.x + botHalfW * 0.62f, sHip.y - 0.05f * scale, stroke)
-        stroke.color = colCoyote
-        stroke.strokeWidth = 0.064f * scale
-        canvas.drawLine(sShoulderCenter.x - topHalfW * 0.54f, sShoulderCenter.y + 0.02f * scale, sHip.x + botHalfW * 0.62f, sHip.y - 0.05f * scale, stroke)
-
-        // Heavy tactical duty belt with side pouches & metallic buckle
-        val beltH = 0.112f * scale
-        cache.rectA.set(sHip.x - botHalfW * 1.07f, sHip.y - beltH * 0.65f, sHip.x + botHalfW * 1.07f, sHip.y + beltH * 0.48f)
-        fill.color = colVestShade
-        canvas.drawRoundRect(cache.rectA, beltH * 0.34f, beltH * 0.34f, fill)
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.85f
-        canvas.drawRoundRect(cache.rectA, beltH * 0.34f, beltH * 0.34f, stroke)
-
-        // Hip utility pouch & brass tactical buckle
-        fill.color = colCoyoteShade
-        canvas.drawRoundRect(sHip.x - botHalfW * 1.12f, sHip.y - beltH * 0.5f, sHip.x - botHalfW * 0.70f, sHip.y + beltH * 0.70f, 0.03f * scale, 0.03f * scale, fill)
-        fill.color = colVestMain
-        canvas.drawRoundRect(sHip.x + botHalfW * 0.68f, sHip.y - beltH * 0.42f, sHip.x + botHalfW * 1.10f, sHip.y + beltH * 0.82f, 0.03f * scale, 0.03f * scale, fill)
-        if (facingFront) {
-            fill.color = colBrass
-            canvas.drawRoundRect(sHip.x - 0.072f * scale, sHip.y - beltH * 0.52f, sHip.x + 0.072f * scale, sHip.y + beltH * 0.36f, 0.018f * scale, 0.018f * scale, fill)
-            fill.color = colVestShade
-            canvas.drawRect(sHip.x - 0.03f * scale, sHip.y - beltH * 0.25f, sHip.x + 0.03f * scale, sHip.y + beltH * 0.08f, fill)
-        }
-
-        // Crisp outer rim stroke on vest & sunlit shoulder rim
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW
-        canvas.drawPath(bodyPath, stroke)
-        canvas.drawPath(vestPath, stroke)
-        stroke.color = colWarmRim
-        stroke.strokeWidth = (0.018f * scale).coerceAtLeast(0.9f)
-        canvas.drawLine(
-            sShoulderCenter.x - topHalfW * 0.85f, sShoulderCenter.y - 0.03f * scale,
-            sShoulderCenter.x + topHalfW * 0.15f, sShoulderCenter.y - 0.075f * scale, stroke,
-        )
-    }
-
-    private fun drawBackpack(
-        canvas: Canvas,
-        cache: RenderCache,
-        fill: Paint,
-        stroke: Paint,
-        scale: Float,
-        outlineW: Float,
-        fwdX: Float,
-        fwdY: Float,
-    ) {
-        // Coiled tactical whip antenna extending above the soldier's left shoulder
-        stroke.color = colOutline
-        stroke.strokeWidth = (0.044f * scale).coerceAtLeast(1.8f)
-        stroke.strokeCap = Paint.Cap.ROUND
-        canvas.drawLine(sAntennaBase.x, sAntennaBase.y, sAntennaTip.x, sAntennaTip.y, stroke)
-        stroke.color = colGunMetalLight
-        stroke.strokeWidth = (0.024f * scale).coerceAtLeast(1.0f)
-        canvas.drawLine(sAntennaBase.x, sAntennaBase.y, sAntennaTip.x, sAntennaTip.y, stroke)
-        // Base spring collar & glowing beacon tip
-        fill.color = colVestShade
-        canvas.drawCircle(sAntennaBase.x, sAntennaBase.y, 0.045f * scale, fill)
-        fill.color = colBrass
-        canvas.drawCircle(sAntennaTip.x, sAntennaTip.y, 0.028f * scale, fill)
-
-        val packW = (0.41f + abs(fwdX) * 0.06f) * scale
-        val packH = 0.46f * scale
-        val left = sPackCenter.x - packW * 0.5f
-        val top = sPackCenter.y - packH * 0.52f
-        val right = sPackCenter.x + packW * 0.5f
-        val bottom = sPackCenter.y + packH * 0.48f
-        val r = 0.068f * scale
-
-        // 3D protruding side wall visible when facing East/West
-        if (abs(fwdX) > 0.25f) {
-            val sideDepth = (0.085f * scale) * if (fwdX > 0f) -1f else 1f
-            val sx = if (fwdX > 0f) left else right
-            cache.rectB.set(minOf(sx, sx + sideDepth), top + 0.03f * scale, maxOf(sx, sx + sideDepth), bottom - 0.02f * scale)
-            fill.color = colPackSide
-            canvas.drawRoundRect(cache.rectB, r * 0.6f, r * 0.6f, fill)
-            stroke.color = colOutline
-            stroke.strokeWidth = outlineW * 0.8f
-            canvas.drawRoundRect(cache.rectB, r * 0.6f, r * 0.6f, stroke)
-        }
-
-        // Main olive tactical assault pack
-        cache.rectA.set(left, top, right, bottom)
-        fill.color = colPackMain
-        canvas.drawRoundRect(cache.rectA, r, r, fill)
-
-        // Right-side shadow facet
-        cache.rectB.set(sPackCenter.x + packW * 0.06f, top, right, bottom)
-        fill.color = colPackShade
-        canvas.drawRoundRect(cache.rectB, r * 0.7f, r * 0.7f, fill)
-
-        // Top sunlit storm flap with stitched shadow lip
-        cache.rectB.set(left - 0.015f * scale, top - 0.02f * scale, right + 0.015f * scale, top + packH * 0.34f)
-        fill.color = colPackLight
-        canvas.drawRoundRect(cache.rectB, r, r, fill)
-        fill.color = Color.argb(68, 22, 26, 18)
-        canvas.drawRect(left + 0.02f * scale, top + packH * 0.32f, right - 0.02f * scale, top + packH * 0.37f, fill)
-
-        // Horizontal MOLLE webbing bars
-        stroke.color = colMolle
-        stroke.strokeWidth = (0.024f * scale).coerceAtLeast(1.0f)
-        canvas.drawLine(left + 0.04f * scale, top + packH * 0.54f, right - 0.04f * scale, top + packH * 0.54f, stroke)
-        canvas.drawLine(left + 0.04f * scale, top + packH * 0.72f, right - 0.04f * scale, top + packH * 0.72f, stroke)
-
-        // Rear morale patch when viewed from behind
-        if (fwdY < -0.15f) {
-            fill.color = colCoyoteShade
-            canvas.drawRoundRect(
-                sPackCenter.x - 0.075f * scale, top + packH * 0.12f,
-                sPackCenter.x + 0.075f * scale, top + packH * 0.25f,
-                0.015f * scale, 0.015f * scale, fill,
-            )
-            fill.color = colBrass
-            canvas.drawCircle(sPackCenter.x, top + packH * 0.185f, 0.022f * scale, fill)
-        }
-
-        // Dual coyote vertical compression straps & side-release buckles
-        fill.color = colCoyote
-        val strapW = 0.052f * scale
-        val s1X = left + packW * 0.27f
-        val s2X = right - packW * 0.27f
-        canvas.drawRect(s1X - strapW * 0.5f, top + 0.02f * scale, s1X + strapW * 0.5f, bottom - 0.03f * scale, fill)
-        canvas.drawRect(s2X - strapW * 0.5f, top + 0.02f * scale, s2X + strapW * 0.5f, bottom - 0.03f * scale, fill)
-        fill.color = colVestShade
-        canvas.drawRoundRect(s1X - 0.034f * scale, top + packH * 0.30f, s1X + 0.034f * scale, top + packH * 0.42f, 0.012f * scale, 0.012f * scale, fill)
-        canvas.drawRoundRect(s2X - 0.034f * scale, top + packH * 0.30f, s2X + 0.034f * scale, top + packH * 0.42f, 0.012f * scale, 0.012f * scale, fill)
-
-        // Small brass carabiner clip on left strap
-        stroke.color = colBrass
-        stroke.strokeWidth = (0.018f * scale).coerceAtLeast(0.9f)
-        canvas.drawCircle(s1X - 0.055f * scale, top + packH * 0.58f, 0.026f * scale, stroke)
-
-        // Rolled tactical tarp strapped across top with sunlit crest
-        val rollH = 0.14f * scale
-        cache.rectB.set(sPackTop.x - packW * 0.55f, sPackTop.y - rollH * 0.5f, sPackTop.x + packW * 0.55f, sPackTop.y + rollH * 0.5f)
-        fill.color = colTarpRoll
-        canvas.drawRoundRect(cache.rectB, rollH * 0.5f, rollH * 0.5f, fill)
-        fill.color = colTarpLight
-        canvas.drawRoundRect(
-            sPackTop.x - packW * 0.46f, sPackTop.y - rollH * 0.42f,
-            sPackTop.x + packW * 0.36f, sPackTop.y - rollH * 0.06f,
-            rollH * 0.25f, rollH * 0.25f, fill,
-        )
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.9f
-        canvas.drawRoundRect(cache.rectB, rollH * 0.5f, rollH * 0.5f, stroke)
-
-        // Outline
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW
-        canvas.drawRoundRect(cache.rectA, r, r, stroke)
-    }
-
-    private fun drawShemagh(
-        canvas: Canvas,
-        cache: RenderCache,
-        fill: Paint,
-        stroke: Paint,
-        scale: Float,
-        outlineW: Float,
-    ) {
-        // Textured desert shemagh / tactical neck wrap
-        cache.rectA.set(sNeck.x - 0.25f * scale, sNeck.y - 0.07f * scale, sNeck.x + 0.25f * scale, sNeck.y + 0.12f * scale)
-        fill.color = colShemaghShade
-        canvas.drawOval(cache.rectA, fill)
-
-        cache.rectB.set(sNeck.x - 0.23f * scale, sNeck.y - 0.09f * scale, sNeck.x + 0.23f * scale, sNeck.y + 0.075f * scale)
-        fill.color = colShemagh
-        canvas.drawOval(cache.rectB, fill)
-
-        // Sunlit rim highlight fold
-        fill.color = colShemaghLight
-        canvas.drawOval(sNeck.x - 0.17f * scale, sNeck.y - 0.075f * scale, sNeck.x + 0.08f * scale, sNeck.y + 0.005f * scale, fill)
-
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.72f
-        canvas.drawOval(cache.rectB, stroke)
-
-        // Compact dynamic tail trailing behind neck collar
-        stroke.strokeCap = Paint.Cap.ROUND
-        stroke.color = colShemaghShade
-        stroke.strokeWidth = 0.105f * scale
-        canvas.drawLine(sNeck.x, sNeck.y + 0.03f * scale, sScarfMid.x, sScarfMid.y, stroke)
-        stroke.color = colShemagh
-        stroke.strokeWidth = 0.080f * scale
-        canvas.drawLine(sNeck.x, sNeck.y + 0.015f * scale, sScarfEnd.x, sScarfEnd.y, stroke)
-    }
-
-    private fun drawHeadAndHelmet(
-        canvas: Canvas,
-        cache: RenderCache,
-        fill: Paint,
-        stroke: Paint,
-        scale: Float,
-        outlineW: Float,
-        facingFront: Boolean,
-        fwdX: Float,
-        fwdY: Float,
-    ) {
-        val headR = 0.235f * scale
-
-        // Neck connector
-        fill.color = colSkinShade
-        canvas.drawRect(
-            sNeck.x - 0.09f * scale,
-            sHead.y + headR * 0.42f,
-            sNeck.x + 0.09f * scale,
-            sNeck.y + 0.04f * scale,
-            fill,
+        jLHand.set(
+            lIdleF + (magWellF - lIdleF) * reloadBell,
+            lIdleR + (magWellR - lIdleR) * reloadBell,
+            lIdleZ + (magWellZ - lIdleZ) * reloadBell,
         )
 
-        // Sculpted head shape (rounded crown tapering to firm jawline)
-        val facePath = cache.pathA
-        facePath.reset()
-        facePath.moveTo(sHead.x - headR * 0.92f, sHead.y - headR * 0.15f)
-        facePath.quadTo(sHead.x - headR * 0.95f, sHead.y - headR * 1.02f, sHead.x, sHead.y - headR * 1.02f)
-        facePath.quadTo(sHead.x + headR * 0.95f, sHead.y - headR * 1.02f, sHead.x + headR * 0.92f, sHead.y - headR * 0.15f)
-        facePath.quadTo(sHead.x + headR * 0.85f, sHead.y + headR * 0.78f, sHead.x, sHead.y + headR * 1.00f)
-        facePath.quadTo(sHead.x - headR * 0.85f, sHead.y + headR * 0.78f, sHead.x - headR * 0.92f, sHead.y - headR * 0.15f)
-        facePath.close()
-
-        fill.color = colSkin
-        canvas.drawPath(facePath, fill)
-
-        // Sunlit left cheek highlight
-        fill.color = colSkinLight
-        canvas.drawCircle(sHead.x - headR * 0.34f, sHead.y - headR * 0.06f, headR * 0.28f, fill)
-
-        // Lower tactical face gaiter (covers chin & mouth when facing front/side — super sharp tactical look!)
-        if (fwdY > -0.45f) {
-            cache.pathB.reset()
-            cache.pathB.moveTo(sHead.x - headR * 0.88f, sHead.y + headR * 0.18f)
-            cache.pathB.quadTo(sHead.x, sHead.y + headR * 0.06f, sHead.x + headR * 0.88f, sHead.y + headR * 0.18f)
-            cache.pathB.quadTo(sHead.x + headR * 0.76f, sHead.y + headR * 0.82f, sHead.x, sHead.y + headR * 1.02f)
-            cache.pathB.quadTo(sHead.x - headR * 0.76f, sHead.y + headR * 0.82f, sHead.x - headR * 0.88f, sHead.y + headR * 0.18f)
-            cache.pathB.close()
-            fill.color = colShemagh
-            canvas.drawPath(cache.pathB, fill)
-            stroke.color = colShemaghShade
-            stroke.strokeWidth = (0.018f * scale).coerceAtLeast(0.9f)
-            canvas.drawLine(sHead.x - headR * 0.62f, sHead.y + headR * 0.45f, sHead.x + headR * 0.62f, sHead.y + headR * 0.45f, stroke)
-        }
-
-        // Focused eyes + subtle brow line peeking between helmet & face gaiter
-        if (facingFront || abs(fwdX) > 0.42f) {
-            val eyeR = 0.028f * scale
-            if (facingFront) {
-                fill.color = colOutline
-                canvas.drawCircle(sEyeL.x, sEyeL.y, eyeR, fill)
-                canvas.drawCircle(sEyeR.x, sEyeR.y, eyeR, fill)
-                // Crisp brow strokes for resolute expression
-                stroke.color = colVestShade
-                stroke.strokeWidth = (0.022f * scale).coerceAtLeast(1.1f)
-                canvas.drawLine(sEyeL.x - 0.042f * scale, sEyeL.y - 0.038f * scale, sEyeL.x + 0.035f * scale, sEyeL.y - 0.026f * scale, stroke)
-                canvas.drawLine(sEyeR.x - 0.035f * scale, sEyeR.y - 0.026f * scale, sEyeR.x + 0.042f * scale, sEyeR.y - 0.038f * scale, stroke)
-            } else {
-                val sideX = sHead.x + fwdX * headR * 0.56f
-                fill.color = colOutline
-                canvas.drawCircle(sideX, sHead.y + 0.005f * scale, eyeR, fill)
-            }
-        }
-
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.9f
-        canvas.drawPath(facePath, stroke)
-
-        // Contoured FAST ballistic combat helmet (flared rear nape guard & clean ear-cut)
-        val helmetRx = 0.285f * scale
-        val helmetTopH = 0.295f * scale
-        val hatY = sHead.y - headR * 0.20f
-        val rimShiftX = fwdX * 0.028f * scale
-        val rimShiftY = fwdY * 0.018f * scale
-
-        // Brow shadow cast underneath helmet lip
-        fill.color = Color.argb(95, 22, 18, 14)
-        cache.rectA.set(
-            sHead.x - helmetRx * 0.92f + rimShiftX,
-            hatY - 0.05f * scale + rimShiftY,
-            sHead.x + helmetRx * 0.92f + rimShiftX,
-            hatY + 0.09f * scale + rimShiftY,
+        // Coherent elbow pole vectors (gentle rearward bend at idle, forward tuck on reload)
+        solveTwoBoneIK(
+            jLShoulder.f, jLShoulder.r, jLShoulder.z,
+            jLHand.f, jLHand.r, jLHand.z,
+            -0.82f + reloadBell * 0.60f, -0.34f + reloadBell * 0.12f, -0.15f,
+            0.268f, 0.258f,
+            jLElbow, jLHand,
         )
-        canvas.drawOval(cache.rectA, fill)
-
-        val hPath = cache.pathC
-        hPath.reset()
-        val rearDip = if (fwdY < -0.15f) 0.14f * scale else 0.045f * scale
-        hPath.moveTo(sHead.x - helmetRx, hatY + rearDip)
-        hPath.quadTo(sHead.x - helmetRx * 1.06f, hatY - helmetTopH * 0.92f, sHead.x, hatY - helmetTopH)
-        hPath.quadTo(sHead.x + helmetRx * 1.06f, hatY - helmetTopH * 0.92f, sHead.x + helmetRx, hatY + rearDip)
-        hPath.quadTo(sHead.x, hatY + 0.09f * scale + rearDip * 0.35f, sHead.x - helmetRx, hatY + rearDip)
-        hPath.close()
-
-        fill.color = colHelmet
-        canvas.drawPath(hPath, fill)
-
-        // Right-side shadow plane across helmet shell
-        fill.color = colHelmetShade
-        cache.rectA.set(sHead.x + helmetRx * 0.10f, hatY - helmetTopH * 0.96f, sHead.x + helmetRx * 0.98f, hatY + 0.06f * scale)
-        canvas.drawArc(cache.rectA, -65f, 175f, false, fill)
-
-        // Sunlit top-left dome highlight for believable 2.5D volume
-        fill.color = colHelmetLight
-        cache.rectA.set(sHead.x - helmetRx * 0.72f, hatY - helmetTopH * 0.92f, sHead.x + helmetRx * 0.32f, hatY - 0.06f * scale)
-        canvas.drawOval(cache.rectA, fill)
-
-        // Crisp dark rubberized rim & side ARC rail band
-        fill.color = colHelmetRim
-        canvas.drawRoundRect(
-            sHead.x - helmetRx * 1.02f, hatY - 0.042f * scale,
-            sHead.x + helmetRx * 1.02f, hatY + 0.035f * scale,
-            0.03f * scale, 0.03f * scale, fill,
+        solveTwoBoneIK(
+            jRShoulder.f, jRShoulder.r, jRShoulder.z,
+            jRHand.f, jRHand.r, jRHand.z,
+            -0.78f, 0.48f, -0.22f,
+            0.278f, 0.264f,
+            jRElbow, jRHand,
         )
 
-        // Rear velcro patch when viewed from behind
-        if (fwdY < -0.2f) {
-            fill.color = colCoyoteShade
-            canvas.drawRoundRect(
-                sHead.x - 0.095f * scale, hatY - 0.155f * scale,
-                sHead.x + 0.095f * scale, hatY - 0.055f * scale,
-                0.02f * scale, 0.02f * scale, fill,
-            )
-            fill.color = colBrass
-            canvas.drawCircle(sHead.x, hatY - 0.105f * scale, 0.02f * scale, fill)
-        }
-
-        // Tactical ear-pro comms headset cups & mini boom mic
-        fill.color = colHeadset
-        canvas.drawRoundRect(
-            sHead.x - helmetRx * 1.05f, hatY - 0.01f * scale,
-            sHead.x - helmetRx * 0.72f, hatY + 0.125f * scale,
-            0.04f * scale, 0.04f * scale, fill,
-        )
-        canvas.drawRoundRect(
-            sHead.x + helmetRx * 0.72f, hatY - 0.01f * scale,
-            sHead.x + helmetRx * 1.05f, hatY + 0.125f * scale,
-            0.04f * scale, 0.04f * scale, fill,
-        )
-        if (fwdY > -0.2f) {
-            // Subtle boom microphone curving toward cheek
-            stroke.color = colVestShade
-            stroke.strokeWidth = (0.02f * scale).coerceAtLeast(1.0f)
-            canvas.drawLine(
-                sHead.x - helmetRx * 0.85f, hatY + 0.11f * scale,
-                sHead.x - 0.09f * scale + fwdX * 0.08f * scale, hatY + 0.18f * scale, stroke,
-            )
-        }
-
-        // Crisp dark outline + warm top-left sunlight rim stroke
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 1.05f
-        canvas.drawPath(hPath, stroke)
-        stroke.color = colWarmRim
-        stroke.strokeWidth = (0.020f * scale).coerceAtLeast(0.95f)
-        cache.rectB.set(sHead.x - helmetRx * 0.90f, hatY - helmetTopH * 0.96f, sHead.x + helmetRx * 0.90f, hatY + 0.06f * scale)
-        canvas.drawArc(cache.rectB, 195f, 110f, false, stroke)
-
-        // Wrap-around smoked tactical visor goggles with glass specular slashes + NVG shroud
-        if (fwdY > -0.35f) {
-            val gY = hatY - 0.055f * scale
-            val gShiftX = fwdX * 0.11f * scale
-            // Dark frame strap
-            cache.rectA.set(sHead.x + gShiftX - 0.18f * scale, gY - 0.068f * scale, sHead.x + gShiftX + 0.18f * scale, gY + 0.068f * scale)
-            fill.color = colGoggleFrame
-            canvas.drawRoundRect(cache.rectA, 0.048f * scale, 0.048f * scale, fill)
-            // Left & right tinted lenses
-            fill.color = colGoggleLens
-            canvas.drawRoundRect(sHead.x + gShiftX - 0.145f * scale, gY - 0.044f * scale, sHead.x + gShiftX - 0.015f * scale, gY + 0.044f * scale, 0.025f * scale, 0.025f * scale, fill)
-            canvas.drawRoundRect(sHead.x + gShiftX + 0.015f * scale, gY - 0.044f * scale, sHead.x + gShiftX + 0.145f * scale, gY + 0.044f * scale, 0.025f * scale, 0.025f * scale, fill)
-            // Diagonal glass reflection glint slashes
-            stroke.color = colGoggleSpec
-            stroke.strokeWidth = (0.022f * scale).coerceAtLeast(1.0f)
-            canvas.drawLine(sHead.x + gShiftX - 0.11f * scale, gY + 0.025f * scale, sHead.x + gShiftX - 0.055f * scale, gY - 0.028f * scale, stroke)
-            canvas.drawLine(sHead.x + gShiftX + 0.045f * scale, gY + 0.025f * scale, sHead.x + gShiftX + 0.10f * scale, gY - 0.028f * scale, stroke)
-
-            // 3-screw trapezoidal brass/slate NVG shroud bracket above goggles
-            fill.color = colVestShade
-            canvas.drawRoundRect(sHead.x + gShiftX - 0.046f * scale, hatY - 0.185f * scale, sHead.x + gShiftX + 0.046f * scale, hatY - 0.115f * scale, 0.015f * scale, 0.015f * scale, fill)
-            fill.color = colBrass
-            canvas.drawCircle(sHead.x + gShiftX, hatY - 0.150f * scale, 0.018f * scale, fill)
-        }
-
-        // Subtle forward visor glint so facing direction stays unmistakable from above
-        fill.color = colBrass
-        canvas.drawCircle(sVisor.x, sVisor.y - 0.01f * scale, 0.022f * scale, fill)
+        // Field carbine anchored cleanly to right hand & braced toward right shoulder
+        val gunPitch = recoil * 0.09f - reloadBell * 0.22f
+        jGunStock.set(rHandF - 0.28f, rHandR - 0.010f, rHandZ + 0.068f - gunPitch * 0.05f)
+        jGunRear.set(rHandF - 0.03f, rHandR, rHandZ + 0.052f)
+        jGunFront.set(rHandF + 0.36f, rHandR, rHandZ + 0.056f + gunPitch * 0.14f)
+        jGunMuzzle.set(rHandF + 0.62f, rHandR, rHandZ + 0.056f + gunPitch * 0.22f)
     }
 
     /**
-     * Sculpted matte tactical carbine with collapsible buttstock, curved ribbed magazine,
-     * vented olive handguard, holographic optic with cyan glass glint, fluted barrel,
-     * muzzle brake, and star-burst muzzle flash on manual fire.
+     * Exact analytical 2-bone inverse kinematics solver keeping upper and lower segment
+     * lengths constant across every stride phase, turn angle, and reload transition.
      */
-    private fun drawGun(
+    private fun solveTwoBoneIK(
+        ax: Float, ay: Float, az: Float,
+        tx: Float, ty: Float, tz: Float,
+        poleX: Float, poleY: Float, poleZ: Float,
+        len1: Float, len2: Float,
+        outMid: Vec3,
+        outEnd: Vec3,
+    ) {
+        var dx = tx - ax
+        var dy = ty - ay
+        var dz = tz - az
+        val rawDist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
+        val minDist = abs(len1 - len2) + 0.012f
+        val maxDist = (len1 + len2) * 0.992f
+        val d = rawDist.coerceIn(minDist, maxDist)
+
+        dx /= rawDist; dy /= rawDist; dz /= rawDist
+        outEnd.set(ax + dx * d, ay + dy * d, az + dz * d)
+
+        // Law of cosines for mid-joint projection along bone axis and perpendicular bend plane
+        val along = ((len1 * len1 - len2 * len2 + d * d) / (2f * d)).coerceIn(-len1, len1)
+        val perp = sqrt(max(0f, len1 * len1 - along * along))
+
+        // Gram-Schmidt orthogonalize pole vector against bone direction
+        val pDot = poleX * dx + poleY * dy + poleZ * dz
+        var px = poleX - pDot * dx
+        var py = poleY - pDot * dy
+        var pz = poleZ - pDot * dz
+        val pLen = sqrt(px * px + py * py + pz * pz)
+        if (pLen < 1e-4f) {
+            px = 0f; py = 1f; pz = 0f
+        } else {
+            px /= pLen; py /= pLen; pz /= pLen
+        }
+
+        outMid.set(
+            ax + dx * along + px * perp,
+            ay + dy * along + py * perp,
+            az + dz * along + pz * perp,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Geometry Builders (Connected Stylized Low-Poly Human Volumes)
+    // -------------------------------------------------------------------------
+    private fun buildLegsAndBoots(pose: CharacterPose) {
+        buildLeg(jLHip, jLKnee, jLAnkle, sideSign = -1f, strideSwing = pose.leftLegSwing)
+        buildLeg(jRHip, jRKnee, jRAnkle, sideSign = 1f, strideSwing = pose.rightLegSwing)
+    }
+
+    private fun buildLeg(
+        hip: Vec3,
+        knee: Vec3,
+        ankle: Vec3,
+        sideSign: Float,
+        strideSwing: Float,
+    ) {
+        // Tapered hexagonal upper trouser thigh (hip -> knee)
+        emitTaperedPrism(
+            hip.f, hip.r, hip.z + 0.03f,
+            knee.f, knee.r, knee.z - 0.01f,
+            0.106f, 0.102f,
+            0.078f, 0.076f,
+            6, colOliveMid, 0.94f, edgeNone, 0f, capStart = true, capEnd = true,
+        )
+
+        // Small lateral cargo pocket wedge on outer thigh (subtle layered detail)
+        val pkF = hip.f + (knee.f - hip.f) * 0.42f
+        val pkZ = hip.z + (knee.z - hip.z) * 0.42f
+        emitOrientedBoxLocal(
+            pkF, hip.r + sideSign * 0.088f, pkZ,
+            0.052f, 0.018f, 0.068f,
+            0.044f, 0.016f,
+            colOliveDark, 0.95f, edgeSubtle, 0.004f,
+        )
+
+        // Lower trouser calf (knee -> boot collar)
+        emitTaperedPrism(
+            knee.f, knee.r, knee.z + 0.015f,
+            ankle.f, ankle.r, ankle.z + 0.05f,
+            0.076f, 0.074f,
+            0.062f, 0.060f,
+            6, colOlive, 0.90f, edgeNone, 0f, capStart = true, capEnd = true,
+        )
+
+        // Faceted warm-brown leather knee patch wrapping forward knee joint (zero gap when bent!)
+        emitOrientedBoxLocal(
+            knee.f + 0.042f, knee.r, knee.z - 0.005f,
+            0.038f, 0.062f, 0.058f,
+            0.034f, 0.056f,
+            colBrown, 0.98f, edgeSubtle, 0.006f,
+        )
+
+        // Boot pitch aligns gently with stride motion
+        val footTilt = (-strideSwing * 0.18f).coerceIn(-0.18f, 0.22f)
+        val bootBaseZ = ankle.z - 0.115f
+        val heelF = ankle.f - 0.082f
+        val toeF = ankle.f + 0.155f
+        val soleZ = bootBaseZ + max(0f, -footTilt * 0.12f)
+        val toeLift = max(0f, footTilt * 0.14f)
+
+        // Boot leather ankle cuff collar
+        emitTaperedPrism(
+            ankle.f, ankle.r, ankle.z + 0.105f,
+            ankle.f, ankle.r, ankle.z - 0.015f,
+            0.068f, 0.068f,
+            0.074f, 0.071f,
+            6, colBrownLight, 0.96f, edgeSubtle, 0.004f, capStart = true, capEnd = true,
+        )
+
+        // Thick espresso lug sole slab
+        emitFrustumBox(
+            heelF, toeF,
+            ankle.r - 0.076f, ankle.r + 0.076f,
+            soleZ, soleZ + 0.042f,
+            heelF + 0.006f, toeF - 0.004f,
+            ankle.r - 0.074f, ankle.r + 0.074f,
+            colBrownDark, 0.84f, edgeCrisp, 0.003f,
+            topExtraZ = toeLift,
+        )
+
+        // Sculpted brown leather boot upper + angled toe wedge
+        emitFrustumBox(
+            heelF + 0.008f, toeF - 0.008f,
+            ankle.r - 0.070f, ankle.r + 0.070f,
+            soleZ + 0.040f, ankle.z + 0.005f,
+            heelF + 0.020f, ankle.f + 0.078f,
+            ankle.r - 0.056f, ankle.r + 0.056f,
+            colBrown, 0.96f, edgeSubtle, 0.005f,
+            topExtraZ = toeLift * 0.7f,
+        )
+    }
+
+    private fun buildTorsoAndLayers(
+        twist: Float,
+        lean: Float,
+        bob: Float,
+        activeBlend: Float,
+        pose: CharacterPose,
+    ) {
+        val leanFwd = lean * 0.24f
+        val pelvisZ = jPelvis.z
+        val waistZ = jWaist.z
+        val chestZ = jChest.z
+
+        // 1. Pelvis / lower tunic base (connects hips cleanly to waist)
+        emitTwistedFrustum(
+            0f, pelvisZ - 0.08f, 0.125f, 0.172f, 0f,
+            jWaist.f, waistZ + 0.01f, 0.122f, 0.180f, twist * 0.45f,
+            colOliveDark, 0.91f, edgeNone, 0f,
+        )
+
+        // 2. Layered split desert tunic skirt / coattails (short, tailored drape with gentle stride flare)
+        val flapFlareL = 0.012f + max(0f, -pose.leftLegSwing) * 0.038f
+        val flapFlareR = 0.012f + max(0f, -pose.rightLegSwing) * 0.038f
+        val flapFrontL = 0.015f + max(0f, pose.leftLegSwing) * 0.048f
+        val flapFrontR = 0.015f + max(0f, pose.rightLegSwing) * 0.048f
+        val hemZ = pelvisZ - 0.115f
+        val hemTopZ = pelvisZ + 0.045f
+        // Front left & right layered hem panels (dark olive with warm sandstone lower border)
+        emitFabricFlap(
+            0.126f, -0.02f, hemTopZ,
+            0.126f, -0.174f, hemTopZ,
+            0.130f + flapFrontL, -0.186f, hemZ,
+            0.130f + flapFrontL * 0.7f, -0.024f, hemZ,
+            colOlive, colSandstoneTrim, 0.95f,
+        )
+        emitFabricFlap(
+            0.126f, 0.174f, hemTopZ,
+            0.126f, 0.02f, hemTopZ,
+            0.130f + flapFrontR * 0.7f, 0.024f, hemZ,
+            0.130f + flapFrontR, 0.186f, hemZ,
+            colOlive, colSandstoneTrim, 0.95f,
+        )
+        // Rear tailored coattail panel
+        emitFabricFlap(
+            -0.124f, -0.174f, hemTopZ,
+            -0.124f, 0.174f, hemTopZ,
+            -0.134f - max(flapFlareL, flapFlareR), 0.186f, hemZ - 0.010f,
+            -0.134f - max(flapFlareL, flapFlareR), -0.186f, hemZ - 0.010f,
+            colOliveDark, colSandstoneTrim, 0.88f,
+        )
+
+        // 3. Main athletic tapered torso (dark olive field tunic)
+        val chestHalfR = 0.236f + activeBlend * 0.012f
+        val chestHalfF = 0.146f
+        emitTwistedFrustum(
+            jWaist.f, waistZ - 0.01f, 0.122f, 0.184f, twist * 0.45f,
+            jChest.f, chestZ + 0.09f, chestHalfF, chestHalfR, twist,
+            colOlive, 0.98f, edgeNone, 0f,
+        )
+
+        // 4. Warm brown utility belt + brass front buckle + hip satchel & muted teal cloth tab
+        emitTwistedFrustum(
+            jPelvis.f + 0.01f, pelvisZ + 0.035f, 0.138f, 0.196f, twist * 0.25f,
+            jPelvis.f + 0.018f, pelvisZ + 0.115f, 0.136f, 0.194f, twist * 0.35f,
+            colBrownDark, 0.96f, edgeSubtle, 0.006f,
+        )
+        // Small front brass buckle
+        emitOrientedBoxLocal(
+            jPelvis.f + 0.148f, 0f, pelvisZ + 0.075f,
+            0.016f, 0.038f, 0.030f,
+            0.015f, 0.034f,
+            colBrass, 1.04f, edgeSubtle, 0.012f,
+        )
+        // Right-side leather hip satchel pouch
+        emitOrientedBoxLocal(
+            jPelvis.f - 0.01f, 0.212f, pelvisZ + 0.02f,
+            0.068f, 0.042f, 0.076f,
+            0.064f, 0.038f,
+            colBrown, 0.97f, edgeSubtle, 0.009f,
+        )
+        emitOrientedBoxLocal(
+            jPelvis.f - 0.01f, 0.255f, pelvisZ + 0.052f,
+            0.022f, 0.008f, 0.016f,
+            0.020f, 0.007f,
+            colBrass, 1.05f, edgeNone, 0.014f,
+        )
+        // Left-side muted teal explorer sash-tab for crisp color balance
+        val tabSwing = pose.scarfFlutter * 0.25f + pose.leftLegSwing * 0.04f
+        emitDoubleQuad(
+            jPelvis.f + 0.05f, -0.205f, pelvisZ + 0.055f,
+            jPelvis.f - 0.04f, -0.205f, pelvisZ + 0.055f,
+            jPelvis.f - 0.055f - tabSwing, -0.228f, pelvisZ - 0.145f,
+            jPelvis.f + 0.038f - tabSwing * 0.7f, -0.224f, pelvisZ - 0.135f,
+            colTeal, 0.98f, edgeSubtle, 0.010f,
+        )
+
+        // 5. Layered warm sandstone desert shoulder mantle / short asymmetric poncho-shawl
+        val mTopZ = chestZ + 0.105f
+        val mMidZ = chestZ - 0.032f
+        val mFrontTipZ = chestZ - 0.165f
+        val sinT = sin(twist)
+        val cosT = cos(twist)
+
+        // Helper shifts point from un-twisted torso frame by twist
+        fun rotF(f: Float, r: Float): Float = jChest.f + f * cosT + r * sinT
+        fun rotR(f: Float, r: Float): Float = -f * sinT + r * cosT
+
+        // Mantle collar base wrap
+        emitTwistedFrustum(
+            jChest.f, chestZ + 0.03f, chestHalfF + 0.016f, chestHalfR + 0.018f, twist,
+            jNeckBase.f, mTopZ + 0.01f, 0.120f, 0.148f, twist * 0.9f,
+            colSandstone, 1.00f, edgeSubtle, 0.007f,
+        )
+
+        // Sculpted symmetric V-pointed front mantle drape with muted-teal border trim
+        emitFabricFlap(
+            rotF(0.144f, -0.228f), rotR(0.144f, -0.228f), chestZ + 0.055f,
+            rotF(0.156f, 0.0f), rotR(0.156f, 0.0f), chestZ + 0.055f,
+            rotF(0.176f, 0.0f), rotR(0.176f, 0.0f), mFrontTipZ - 0.015f,
+            rotF(0.168f, -0.236f), rotR(0.168f, -0.236f), mMidZ - 0.045f,
+            colSandstone, colTeal, 0.99f,
+        )
+        emitFabricFlap(
+            rotF(0.156f, 0.0f), rotR(0.156f, 0.0f), chestZ + 0.055f,
+            rotF(0.144f, 0.228f), rotR(0.144f, 0.228f), chestZ + 0.055f,
+            rotF(0.168f, 0.236f), rotR(0.168f, 0.236f), mMidZ - 0.045f,
+            rotF(0.176f, 0.0f), rotR(0.176f, 0.0f), mFrontTipZ - 0.015f,
+            colSandstone, colTeal, 0.99f,
+        )
+
+        // Rear shorter shoulder mantle (tucks cleanly above the leather backpack!)
+        emitFabricFlap(
+            rotF(-0.146f, -0.226f), rotR(-0.146f, -0.226f), chestZ + 0.058f,
+            rotF(-0.146f, 0.226f), rotR(-0.146f, 0.226f), chestZ + 0.058f,
+            rotF(-0.166f, 0.205f), rotR(-0.166f, 0.205f), chestZ - 0.042f,
+            rotF(-0.166f, -0.205f), rotR(-0.166f, -0.205f), chestZ - 0.042f,
+            colSandstone, colSandstoneTrim, 0.94f,
+        )
+
+        // Left & right draped shoulder mantle caps wrapping smoothly around the upper deltoid
+        val lFlapSwing = pose.leftArmSwing * 0.028f
+        val rFlapSwing = pose.rightArmSwing * 0.018f
+        emitDoubleQuad(
+            rotF(0.132f, -0.170f), rotR(0.132f, -0.170f), chestZ + 0.095f,
+            rotF(-0.126f, -0.170f), rotR(-0.126f, -0.170f), chestZ + 0.095f,
+            rotF(-0.122f + lFlapSwing, -0.296f), rotR(-0.122f + lFlapSwing, -0.296f), chestZ - 0.036f,
+            rotF(0.130f + lFlapSwing, -0.296f), rotR(0.130f + lFlapSwing, -0.296f), chestZ - 0.036f,
+            colSandstone, 1.00f, edgeSubtle, 0.008f,
+        )
+        emitDoubleQuad(
+            rotF(-0.126f, 0.170f), rotR(-0.126f, 0.170f), chestZ + 0.095f,
+            rotF(0.132f, 0.170f), rotR(0.132f, 0.170f), chestZ + 0.095f,
+            rotF(0.130f + rFlapSwing, 0.296f), rotR(0.130f + rFlapSwing, 0.296f), chestZ - 0.036f,
+            rotF(-0.122f + rFlapSwing, 0.296f), rotR(-0.122f + rFlapSwing, 0.296f), chestZ - 0.036f,
+            colSandstone, 1.00f, edgeSubtle, 0.008f,
+        )
+
+        // 6. Warm brown leather backpack harness straps across chest + brass slider buckles
+        for (side in -1..1 step 2) {
+            val sr = side * 0.126f
+            // Upper strap hugging over shoulder top toward pack (t along -fwd -> u=up, v=right)
+            emitTaperedPrism(
+                rotF(0.145f, sr), rotR(0.145f, sr), chestZ + 0.088f,
+                rotF(-0.155f, sr * 0.96f), rotR(-0.155f, sr * 0.96f), chestZ + 0.082f,
+                0.028f, 0.011f,
+                0.028f, 0.011f,
+                4, colBrownLight, 0.99f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+            )
+            // Front descending strap over sandstone mantle down toward belt
+            emitTaperedPrism(
+                rotF(0.168f, sr), rotR(0.168f, sr), chestZ + 0.072f,
+                rotF(0.148f, sr * 0.92f), rotR(0.148f, sr * 0.92f), pelvisZ + 0.10f,
+                0.015f, 0.026f,
+                0.015f, 0.026f,
+                4, colBrown, 0.98f, edgeSubtle, 0.011f, capStart = false, capEnd = false,
+            )
+            // Small brass slider buckle on front strap
+            emitOrientedBoxLocal(
+                rotF(0.186f, sr), rotR(0.186f, sr), chestZ - 0.04f,
+                0.010f, 0.028f, 0.022f,
+                0.009f, 0.026f,
+                colBrass, 1.05f, edgeNone, 0.015f,
+            )
+        }
+        // Cross sternum cinch strap (thin warm brown leather)
+        emitTaperedPrism(
+            rotF(0.182f, -0.125f), rotR(0.182f, -0.125f), chestZ - 0.038f,
+            rotF(0.182f, 0.125f), rotR(0.182f, 0.125f), chestZ - 0.038f,
+            0.012f, 0.014f,
+            0.012f, 0.014f,
+            4, colBrownDark, 0.98f, edgeNone, 0.014f, capStart = false, capEnd = false,
+        )
+
+        // 7. Muted teal draped neck cowl / scarf + fluttering 2-segment cloth tail
+        emitTwistedFrustum(
+            jNeckBase.f, chestZ + 0.078f, 0.118f, 0.144f, twist * 0.8f,
+            jNeckBase.f + 0.008f, jNeckBase.z + 0.056f, 0.104f, 0.126f, twist * 0.6f,
+            colTeal, 1.02f, edgeSubtle, 0.010f,
+        )
+        // Secondary sunlit front fold on scarf
+        emitTwistedFrustum(
+            jNeckBase.f + 0.016f, chestZ + 0.092f, 0.108f, 0.130f, twist * 0.7f,
+            jNeckBase.f + 0.018f, jNeckBase.z + 0.030f, 0.104f, 0.122f, twist * 0.6f,
+            colTealLight, 1.02f, edgeNone, 0.012f,
+        )
+
+        // Dynamic scarf tail trailing behind collar using existing pose.scarfLag / flutter
+        val lagLocalF = pose.scarfLagX * fwdX + pose.scarfLagY * fwdY
+        val lagLocalR = pose.scarfLagX * rightX + pose.scarfLagY * rightY
+        val sF0 = rotF(-0.115f, -0.055f)
+        val sR0 = rotR(-0.115f, -0.055f)
+        val sZ0 = jNeckBase.z + 0.015f
+        val sF1 = sF0 - 0.14f + lagLocalF * 0.36f
+        val sR1 = sR0 - 0.03f + lagLocalR * 0.36f + pose.scarfFlutter * 0.28f
+        val sZ1 = sZ0 - 0.12f + abs(pose.scarfFlutter) * 0.08f
+        val sF2 = sF1 - 0.14f + lagLocalF * 0.38f
+        val sR2 = sR1 - 0.02f + lagLocalR * 0.38f + pose.scarfFlutter * 0.56f
+        val sZ2 = sZ1 - 0.14f + pose.scarfFlutter * 0.14f
+
+        emitDoubleQuad(
+            sF0, sR0 - 0.038f, sZ0,
+            sF0, sR0 + 0.038f, sZ0,
+            sF1, sR1 + 0.048f, sZ1,
+            sF1, sR1 - 0.048f, sZ1,
+            colTeal, 1.00f, edgeSubtle, 0.008f,
+        )
+        emitDoubleQuad(
+            sF1, sR1 - 0.048f, sZ1,
+            sF1, sR1 + 0.048f, sZ1,
+            sF2, sR2 + 0.034f, sZ2,
+            sF2, sR2 - 0.034f, sZ2,
+            colTealDeep, 0.96f, edgeSubtle, 0.008f,
+        )
+
+        // Subtle neck skin column rising into sculpted head
+        emitTaperedPrism(
+            jNeckBase.f, 0f, jNeckBase.z + 0.01f,
+            jHead.f - 0.01f, 0f, jHead.z - 0.08f,
+            0.068f, 0.066f,
+            0.062f, 0.060f,
+            6, colSkin, 0.88f, edgeNone, 0f, capStart = false, capEnd = true,
+        )
+    }
+
+    private fun buildBackpack(twist: Float, lean: Float, bob: Float, pose: CharacterPose) {
+        val bounce = pose.backpackBounce
+        val leanFwd = lean * 0.24f
+        val baseF = -0.140f + leanFwd * 0.55f
+        val packBackF = baseF - 0.195f
+        val packBotZ = 0.990f + bob + bounce * 0.85f
+        val packTopZ = 1.400f + bob + bounce
+
+        // Main chamfered warm-brown leather expedition pack (connected tightly against upper back)
+        emitFrustumBox(
+            packBackF, baseF,
+            -0.195f, 0.195f,
+            packBotZ, packTopZ,
+            packBackF + 0.022f, baseF,
+            -0.178f, 0.178f,
+            colBrown, 0.96f, edgeSubtle, 0.002f,
+        )
+
+        // Slightly overhanging angled leather top storm flap
+        emitFrustumBox(
+            packBackF - 0.016f, baseF + 0.010f,
+            -0.204f, 0.204f,
+            packTopZ - 0.115f, packTopZ + 0.018f,
+            packBackF + 0.010f, baseF + 0.010f,
+            -0.184f, 0.184f,
+            colBrownLight, 1.00f, edgeSubtle, 0.005f,
+        )
+
+        // Lower rear leather utility pocket
+        emitFrustumBox(
+            packBackF - 0.056f, packBackF + 0.004f,
+            -0.132f, 0.132f,
+            packBotZ + 0.035f, packBotZ + 0.195f,
+            packBackF - 0.046f, packBackF + 0.004f,
+            -0.122f, 0.122f,
+            colBrownLight, 0.97f, edgeSubtle, 0.006f,
+        )
+
+        // Twin vertical espresso leather cinch straps + brass buckles
+        for (side in -1..1 step 2) {
+            val sr = side * 0.105f
+            emitFrustumBox(
+                packBackF - 0.064f, packBackF - 0.010f,
+                sr - 0.022f, sr + 0.022f,
+                packBotZ + 0.025f, packTopZ + 0.012f,
+                packBackF - 0.026f, packBackF + 0.008f,
+                sr - 0.022f, sr + 0.022f,
+                colBrownDark, 0.96f, edgeNone, 0.008f,
+            )
+            // Small brass cinch buckle
+            emitOrientedBoxLocal(
+                packBackF - 0.036f, sr, packTopZ - 0.112f,
+                0.012f, 0.028f, 0.024f,
+                0.010f, 0.025f,
+                colBrass, 1.05f, edgeNone, 0.011f,
+            )
+        }
+
+        // Compact dark-olive rolled bedroll strapped horizontally across top of pack
+        val rollZ = packTopZ + 0.068f
+        val rollF = packBackF + 0.095f
+        emitTaperedPrism(
+            rollF, -0.215f, rollZ,
+            rollF, 0.215f, rollZ,
+            0.072f, 0.068f,
+            0.072f, 0.068f,
+            8, colOliveMid, 0.98f, edgeSubtle, 0.005f, capStart = true, capEnd = true,
+        )
+        // Twin warm-brown tie bands securing the bedroll
+        for (side in -1..1 step 2) {
+            val rr = side * 0.125f
+            emitTaperedPrism(
+                rollF, rr - 0.016f, rollZ,
+                rollF, rr + 0.016f, rollZ,
+                0.077f, 0.073f,
+                0.077f, 0.073f,
+                8, colBrownDark, 0.96f, edgeNone, 0.008f, capStart = false, capEnd = false,
+            )
+        }
+
+        // Muted-teal enamel field canteen strapped to the pack's right flank (asymmetric color accent!)
+        val canR = 0.236f
+        val canF = packBackF + 0.115f
+        emitTaperedPrism(
+            canF, canR, packBotZ + 0.07f,
+            canF, canR, packBotZ + 0.245f,
+            0.048f, 0.044f,
+            0.048f, 0.044f,
+            6, colTealLight, 1.00f, edgeSubtle, 0.006f, capStart = true, capEnd = true,
+        )
+        emitTaperedPrism(
+            canF, canR, packBotZ + 0.245f,
+            canF, canR, packBotZ + 0.278f,
+            0.022f, 0.022f,
+            0.020f, 0.020f,
+            6, colBrass, 1.04f, edgeNone, 0.009f, capStart = false, capEnd = true,
+        )
+
+        // Short brass-tipped explorer surveyor rod tucked on left flank (clean vertical silhouette accent)
+        emitTaperedPrism(
+            packBackF + 0.06f, -0.206f, packBotZ + 0.18f,
+            packBackF + 0.01f, -0.214f, packTopZ + 0.34f,
+            0.013f, 0.013f,
+            0.009f, 0.009f,
+            4, colBrownDark, 0.95f, edgeNone, 0.005f, capStart = true, capEnd = true,
+        )
+        emitOrientedBoxLocal(
+            packBackF + 0.008f, -0.214f, packTopZ + 0.352f,
+            0.016f, 0.016f, 0.022f,
+            0.012f, 0.012f,
+            colBrass, 1.06f, edgeNone, 0.008f,
+        )
+        // Unused parameter suppression note: twist keeps signature symmetry if pack shifts later
+        @Suppress("UNUSED_EXPRESSION")
+        twist
+    }
+
+    private fun buildArmsAndHands(reloadBell: Float) {
+        buildArm(jLShoulder, jLElbow, jLHand, sideSign = -1f, isLeft = true, reloadBell = reloadBell)
+        buildArm(jRShoulder, jRElbow, jRHand, sideSign = 1f, isLeft = false, reloadBell = reloadBell)
+    }
+
+    private fun buildArm(
+        shoulder: Vec3,
+        elbow: Vec3,
+        hand: Vec3,
+        sideSign: Float,
+        isLeft: Boolean,
+        reloadBell: Float,
+    ) {
+        // 1. Coherent faceted deltoid/shoulder socket cap bridging torso side directly to upper arm
+        val dirF = elbow.f - shoulder.f
+        val dirR = elbow.r - shoulder.r
+        val dirZ = elbow.z - shoulder.z
+        val dLen = sqrt(dirF * dirF + dirR * dirR + dirZ * dirZ).coerceAtLeast(1e-4f)
+        val uf = dirF / dLen; val ur = dirR / dLen; val uz = dirZ / dLen
+
+        emitTaperedPrism(
+            shoulder.f - uf * 0.02f, shoulder.r - sideSign * 0.048f, shoulder.z + 0.032f,
+            shoulder.f + uf * 0.075f, shoulder.r + ur * 0.075f, shoulder.z + uz * 0.075f,
+            0.072f, 0.068f,
+            0.076f, 0.072f,
+            6, colOlive, 0.96f, edgeNone, 0f, capStart = true, capEnd = true,
+        )
+
+        // 2. Tapered dark-olive upper sleeve (shoulder -> elbow)
+        emitTaperedPrism(
+            shoulder.f, shoulder.r, shoulder.z,
+            elbow.f, elbow.r, elbow.z,
+            0.073f, 0.070f,
+            0.060f, 0.058f,
+            6, colOlive, 0.95f, edgeNone, 0f, capStart = true, capEnd = true,
+        )
+
+        // 3. Rolled sandstone sleeve cuff collar seamlessly covering the elbow hinge
+        val fDirF = hand.f - elbow.f
+        val fDirR = hand.r - elbow.r
+        val fDirZ = hand.z - elbow.z
+        val fLen = sqrt(fDirF * fDirF + fDirR * fDirR + fDirZ * fDirZ).coerceAtLeast(1e-4f)
+        val ff = fDirF / fLen; val fr = fDirR / fLen; val fz = fDirZ / fLen
+
+        val cuF = uf + ff; val cuR = ur + fr; val cuZ = uz + fz
+        val cuLen = sqrt(cuF * cuF + cuR * cuR + cuZ * cuZ).coerceAtLeast(1e-4f)
+        val cf = cuF / cuLen; val cr = cuR / cuLen; val cz = cuZ / cuLen
+        emitTaperedPrism(
+            elbow.f - cf * 0.030f, elbow.r - cr * 0.030f, elbow.z - cz * 0.030f,
+            elbow.f + cf * 0.032f, elbow.r + cr * 0.032f, elbow.z + cz * 0.032f,
+            0.064f, 0.062f,
+            0.066f, 0.064f,
+            6, colSandstoneLight, 0.99f, edgeSubtle, 0.004f, capStart = true, capEnd = true,
+        )
+
+        // 4. Tapered warm-skin forearm (rolled cuff -> leather wrist bracer)
+        val bracerStartF = elbow.f + ff * (fLen * 0.60f)
+        val bracerStartR = elbow.r + fr * (fLen * 0.60f)
+        val bracerStartZ = elbow.z + fz * (fLen * 0.60f)
+        emitTaperedPrism(
+            elbow.f, elbow.r, elbow.z,
+            bracerStartF, bracerStartR, bracerStartZ,
+            0.054f, 0.052f,
+            0.047f, 0.046f,
+            6, colSkin, 0.98f, edgeNone, 0f, capStart = true, capEnd = true,
+        )
+
+        // 5. Warm brown leather wrist bracer / cuff guard + subtle muted-teal compass dial on left wrist
+        emitTaperedPrism(
+            bracerStartF, bracerStartR, bracerStartZ,
+            hand.f - ff * 0.015f, hand.r - fr * 0.015f, hand.z - fz * 0.015f,
+            0.051f, 0.049f,
+            0.049f, 0.047f,
+            6, colBrownLight, 0.98f, edgeSubtle, 0.004f, capStart = true, capEnd = true,
+        )
+        if (isLeft && reloadBell < 0.25f) {
+            emitOrientedBoxLocal(
+                bracerStartF + ff * 0.04f, bracerStartR + fr * 0.04f - 0.042f, bracerStartZ + fz * 0.04f + 0.024f,
+                0.018f, 0.018f, 0.016f,
+                0.016f, 0.016f,
+                colTealLight, 1.04f, edgeNone, 0.010f,
+            )
+        }
+
+        // 6. Sculpted faceted leather glove hand (palm + finger wedge, never a cartoon circle!)
+        emitTaperedPrism(
+            hand.f - ff * 0.015f, hand.r - fr * 0.015f, hand.z - fz * 0.015f,
+            hand.f + ff * 0.072f, hand.r + fr * 0.072f, hand.z + fz * 0.072f,
+            0.048f, 0.042f,
+            0.042f, 0.032f,
+            6, colBrownDark, 0.96f, edgeSubtle, 0.005f, capStart = true, capEnd = true,
+        )
+    }
+
+    private fun buildHeadAndExplorerCap(
+        lean: Float,
+        bob: Float,
+        activeBlend: Float,
+        pose: CharacterPose,
+    ) {
+        val hf = jHead.f
+        val hz = jHead.z
+        val leanTilt = lean * 0.04f
+
+        // 1. Sculpted 8-sided low-poly human head (slightly enlarged ~8% for clear heroic readability)
+        // Chin / jaw tier
+        emitOctaRingFrustum(
+            hf + 0.015f, hz - 0.150f, 0.096f, 0.088f,
+            hf + 0.008f, hz - 0.042f, 0.135f, 0.128f,
+            colSkin, 0.95f, capBottom = true, capTop = false,
+        )
+        // Cheek / brow tier
+        emitOctaRingFrustum(
+            hf + 0.008f, hz - 0.042f, 0.135f, 0.128f,
+            hf + leanTilt, hz + 0.094f, 0.138f, 0.134f,
+            colSkin, 1.00f, capBottom = false, capTop = true,
+        )
+
+        // Small low-poly nose wedge projecting forward along facing direction (reads superbly in 3/4 view!)
+        emitFrustumBox(
+            hf + 0.120f, hf + 0.166f,
+            -0.022f, 0.022f,
+            hz - 0.056f, hz + 0.012f,
+            hf + 0.124f, hf + 0.148f,
+            -0.014f, 0.014f,
+            colSkin, 1.02f, edgeSubtle, 0.010f,
+        )
+
+        // Restrained brow shadow strip & tiny focused dark-slate eyes
+        emitOrientedBoxLocal(
+            hf + 0.132f, -0.050f, hz + 0.016f,
+            0.010f, 0.022f, 0.012f,
+            0.010f, 0.020f,
+            colSlateEye, 0.95f, edgeNone, 0.012f,
+        )
+        emitOrientedBoxLocal(
+            hf + 0.132f, 0.050f, hz + 0.016f,
+            0.010f, 0.022f, 0.012f,
+            0.010f, 0.020f,
+            colSlateEye, 0.95f, edgeNone, 0.012f,
+        )
+
+        // Neat cropped dark-brown explorer hair wrapping back & temples (leaves warm jawline clear!)
+        emitFrustumBox(
+            hf - 0.146f, hf + 0.014f,
+            -0.140f, 0.140f,
+            hz - 0.048f, hz + 0.078f,
+            hf - 0.142f, hf + 0.020f,
+            -0.142f, 0.142f,
+            colHair, 0.93f, edgeNone, 0.003f,
+        )
+
+        // 2. Original Stylized Desert Explorer Field Cap (olive crown + teal band + flush goggles + crisp short visor + sun-flap)
+        val brimZ = hz + 0.080f
+        // Muted teal cloth hatband wrapping cleanly around crown base
+        emitOctaRingFrustum(
+            hf + leanTilt - 0.006f, brimZ - 0.004f, 0.156f, 0.150f,
+            hf + leanTilt - 0.004f, brimZ + 0.058f, 0.154f, 0.148f,
+            colTeal, 1.01f, capBottom = true, capTop = false,
+        )
+        // Lower dark-olive faceted crown tier
+        emitOctaRingFrustum(
+            hf + leanTilt - 0.004f, brimZ + 0.056f, 0.154f, 0.148f,
+            hf + leanTilt - 0.008f, brimZ + 0.138f, 0.130f, 0.122f,
+            colOlive, 1.00f, capBottom = false, capTop = false,
+        )
+        // Upper gently creased cap crown peak
+        emitOctaRingFrustum(
+            hf + leanTilt - 0.008f, brimZ + 0.136f, 0.130f, 0.122f,
+            hf + leanTilt - 0.012f, brimZ + 0.178f, 0.074f, 0.064f,
+            colOliveMid, 1.03f, capBottom = false, capTop = true,
+        )
+
+        // Short crisp front sun-visor brim (angled gently so eyes, nose & face stay clearly readable at 35° pitch)
+        emitDoubleQuad(
+            hf + leanTilt + 0.118f, -0.142f, brimZ + 0.006f,
+            hf + leanTilt + 0.118f, 0.142f, brimZ + 0.006f,
+            hf + leanTilt + 0.214f, 0.102f, brimZ - 0.014f,
+            hf + leanTilt + 0.214f, -0.102f, brimZ - 0.014f,
+            colOliveDark, 0.99f, edgeCrisp, 0.008f,
+        )
+        // Subtle warm-brown leather rim trim along front lip of brim
+        emitDoubleQuad(
+            hf + leanTilt + 0.202f, -0.108f, brimZ - 0.011f,
+            hf + leanTilt + 0.202f, 0.108f, brimZ - 0.011f,
+            hf + leanTilt + 0.222f, 0.098f, brimZ - 0.017f,
+            hf + leanTilt + 0.222f, -0.098f, brimZ - 0.017f,
+            colBrown, 0.99f, edgeNone, 0.010f,
+        )
+
+        // Short layered warm-sandstone rear desert sun-flap (drapes lightly with scarf flutter)
+        val flapSway = pose.scarfFlutter * 0.12f
+        emitDoubleQuad(
+            hf + leanTilt - 0.140f, -0.132f, brimZ + 0.002f,
+            hf + leanTilt - 0.140f, 0.132f, brimZ + 0.002f,
+            hf + leanTilt - 0.194f, 0.152f + flapSway, brimZ - 0.168f,
+            hf + leanTilt - 0.194f, -0.152f + flapSway, brimZ - 0.168f,
+            colSandstoneFlap, 0.96f, edgeSubtle, 0.004f,
+        )
+
+        // Flush warm-brown leather-rimmed explorer goggles seated snugly on the front hatband
+        val gF = hf + leanTilt + 0.144f
+        val gZ = brimZ + 0.034f
+        for (side in -1..1 step 2) {
+            val gr = side * 0.056f
+            emitOrientedBoxLocal(
+                gF, gr, gZ,
+                0.014f, 0.042f, 0.026f,
+                0.012f, 0.038f,
+                colBrown, 1.00f, edgeSubtle, 0.011f,
+            )
+            emitOrientedBoxLocal(
+                gF + 0.012f, gr, gZ,
+                0.006f, 0.032f, 0.018f,
+                0.005f, 0.029f,
+                colTealLight, 1.08f, edgeNone, 0.014f,
+            )
+        }
+        // Brass nose bridge linking the goggle cups
+        emitOrientedBoxLocal(
+            gF + 0.008f, 0f, gZ + 0.004f,
+            0.008f, 0.018f, 0.008f,
+            0.007f, 0.016f,
+            colBrass, 1.05f, edgeNone, 0.013f,
+        )
+        // Unused param check
+        @Suppress("UNUSED_EXPRESSION")
+        bob; @Suppress("UNUSED_EXPRESSION")
+        activeBlend
+    }
+
+    private fun buildFieldCarbine(recoil: Float, reloadProgress: Float) {
+        // Cohesive desert-explorer field carbine: carved warm-brown wood stock/fore-end,
+        // matte gunmetal-slate receiver & barrel, brass barrel bands, and muted-teal lens optic
+        val magDrop = if (reloadProgress > 0f) sin(reloadProgress * PI.toFloat()) * 0.14f else 0f
+
+        // 1. Carved warm-brown wood buttstock (t along +fwd -> u=up, v=right, so raR=vertical height, raF=width)
+        emitTaperedPrism(
+            jGunStock.f, jGunStock.r, jGunStock.z - 0.02f,
+            jGunRear.f, jGunRear.r, jGunRear.z,
+            0.024f, 0.050f,
+            0.024f, 0.032f,
+            4, colBrownLight, 0.99f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+        )
+        // Buttpad cap
+        emitOrientedBoxLocal(
+            jGunStock.f - 0.01f, jGunStock.r, jGunStock.z - 0.02f,
+            0.012f, 0.024f, 0.048f,
+            0.010f, 0.022f,
+            colBrownDark, 0.92f, edgeNone, 0.010f,
+        )
+
+        // 2. Pistol grip seated snugly inside right glove
+        emitTaperedPrism(
+            jGunRear.f + 0.02f, jGunRear.r, jGunRear.z - 0.02f,
+            jRHand.f, jRHand.r, jRHand.z - 0.035f,
+            0.026f, 0.020f,
+            0.022f, 0.018f,
+            4, colBrownDark, 0.96f, edgeNone, 0.008f, capStart = false, capEnd = true,
+        )
+
+        // 3. Matte slate main receiver
+        val recMidF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.48f
+        val recMidR = jGunRear.r + (jGunFront.r - jGunRear.r) * 0.48f
+        val recMidZ = jGunRear.z + (jGunFront.z - jGunRear.z) * 0.48f
+        emitTaperedPrism(
+            jGunRear.f, jGunRear.r, jGunRear.z,
+            recMidF, recMidR, recMidZ,
+            0.026f, 0.040f,
+            0.026f, 0.038f,
+            4, colGunMetal, 1.00f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+        )
+
+        // 4. Warm-brown wood fore-end handguard + brass barrel band
+        emitTaperedPrism(
+            recMidF, recMidR, recMidZ,
+            jGunFront.f, jGunFront.r, jGunFront.z,
+            0.024f, 0.033f,
+            0.021f, 0.027f,
+            4, colBrown, 0.99f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+        )
+        emitTaperedPrism(
+            jGunFront.f - 0.035f, jGunFront.r, jGunFront.z,
+            jGunFront.f + 0.005f, jGunFront.r, jGunFront.z,
+            0.025f, 0.033f,
+            0.025f, 0.033f,
+            4, colBrass, 1.04f, edgeNone, 0.013f, capStart = false, capEnd = true,
+        )
+
+        // 5. Detachable faceted magazine (drops cleanly during reload)
+        val magBaseF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.42f
+        val magBaseR = jGunRear.r
+        val magBaseZ = jGunRear.z - 0.03f - magDrop
+        emitTaperedPrism(
+            magBaseF, magBaseR, magBaseZ,
+            magBaseF + 0.025f, magBaseR, magBaseZ - 0.125f,
+            0.028f, 0.018f,
+            0.026f, 0.016f,
+            4, colGunMetalDark, 0.96f, edgeSubtle, 0.009f, capStart = true, capEnd = true,
+        )
+
+        // 6. Compact brass/slate optic with muted teal lens glint
+        val optF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.28f
+        val optZ = jGunRear.z + 0.056f
+        emitOrientedBoxLocal(
+            optF, jGunRear.r, optZ,
+            0.048f, 0.024f, 0.026f,
+            0.042f, 0.022f,
+            colGunMetalLight, 1.00f, edgeSubtle, 0.014f,
+        )
+        emitOrientedBoxLocal(
+            optF + 0.044f, jGunRear.r, optZ,
+            0.008f, 0.016f, 0.016f,
+            0.007f, 0.014f,
+            colTealLight, 1.10f, edgeNone, 0.016f,
+        )
+
+        // 7. Slender faceted barrel & muzzle brake
+        emitTaperedPrism(
+            jGunFront.f, jGunFront.r, jGunFront.z,
+            jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
+            0.018f, 0.018f,
+            0.016f, 0.016f,
+            6, colGunMetalLight, 1.01f, edgeNone, 0.011f, capStart = true, capEnd = true,
+        )
+        emitTaperedPrism(
+            jGunMuzzle.f - 0.04f, jGunMuzzle.r, jGunMuzzle.z,
+            jGunMuzzle.f + 0.01f, jGunMuzzle.r, jGunMuzzle.z,
+            0.025f, 0.025f,
+            0.025f, 0.025f,
+            6, colGunMetalDark, 0.98f, edgeNone, 0.012f, capStart = true, capEnd = true,
+        )
+        @Suppress("UNUSED_EXPRESSION")
+        recoil
+    }
+
+    // -------------------------------------------------------------------------
+    // Occluded Silhouette, Muzzle Flash, Reload Arc & Transition Effects
+    // -------------------------------------------------------------------------
+    private fun drawOccludedSilhouette(
         canvas: Canvas,
+        proj: Projection25D,
         cache: RenderCache,
         fill: Paint,
         stroke: Paint,
         scale: Float,
-        outlineW: Float,
+    ) {
+        fill.color = colSilhouetteTint
+        stroke.color = colSilhouetteTint
+        projJointScreen(jLHip, sSilL)
+        projJointScreen(jLAnkle, sSilR)
+        stroke.strokeWidth = 0.16f * scale
+        canvas.drawLine(sSilL.x, sSilL.y, sSilR.x, sSilR.y, stroke)
+        projJointScreen(jRHip, sSilL)
+        projJointScreen(jRAnkle, sSilR)
+        canvas.drawLine(sSilL.x, sSilL.y, sSilR.x, sSilR.y, stroke)
+
+        projJointScreen(jPelvis, sHipCenter)
+        projJointScreen(jChest, sShoulderCenter)
+        stroke.strokeWidth = 0.44f * scale
+        canvas.drawLine(sHipCenter.x, sHipCenter.y, sShoulderCenter.x, sShoulderCenter.y, stroke)
+
+        projJointScreen(jHead, sHeadTop)
+        cache.rectA.set(
+            sHeadTop.x - 0.18f * scale,
+            sHeadTop.y - 0.24f * scale,
+            sHeadTop.x + 0.18f * scale,
+            sHeadTop.y + 0.14f * scale,
+        )
+        canvas.drawRoundRect(cache.rectA, 0.09f * scale, 0.09f * scale, fill)
+        // Small hint of explorer cap brim in silhouette
+        proj.project(
+            originX + fwdX * (jHead.f + 0.18f),
+            originY + fwdY * (jHead.f + 0.18f),
+            jHead.z + 0.06f,
+            sSilR,
+        )
+        stroke.strokeWidth = 0.08f * scale
+        canvas.drawLine(sHeadTop.x, sHeadTop.y - 0.08f * scale, sSilR.x, sSilR.y, stroke)
+    }
+
+    private fun drawWeaponEffects(
+        canvas: Canvas,
+        proj: Projection25D,
+        cache: RenderCache,
+        fill: Paint,
+        stroke: Paint,
+        scale: Float,
         recoil: Float,
         reloadProgress: Float,
     ) {
-        stroke.strokeCap = Paint.Cap.ROUND
-
-        // 1. Collapsible olive polymer buttstock + rubber buttpad
-        buildTaperedQuad(sGunStock.x, sGunStock.y, 0.075f * scale, sGunBodyRear.x, sGunBodyRear.y, 0.048f * scale, cache.pathA)
-        fill.color = colGunStock
-        canvas.drawPath(cache.pathA, fill)
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.9f
-        canvas.drawPath(cache.pathA, stroke)
-        // Buttpad edge
-        fill.color = colGunMetalDark
-        canvas.drawCircle(sGunStock.x, sGunStock.y, 0.068f * scale, fill)
-
-        // 2. Pistol grip seated snugly inside gloved right hand
-        stroke.color = colOutline
-        stroke.strokeWidth = 0.095f * scale
-        canvas.drawLine(sGunBodyRear.x, sGunBodyRear.y, sGunGrip.x, sGunGrip.y, stroke)
-        stroke.color = colGunMetalDark
-        stroke.strokeWidth = 0.068f * scale
-        canvas.drawLine(sGunBodyRear.x, sGunBodyRear.y, sGunGrip.x, sGunGrip.y, stroke)
-
-        // 3. Curved ribbed magazine below mid-receiver (drops out & re-seats during reload)
-        val magDrop = if (reloadProgress > 0f) {
-            sin(reloadProgress * Math.PI.toFloat()) * 0.16f * scale
-        } else {
-            0f
-        }
-        val magX = sGunBodyRear.x + (sGunBodyFront.x - sGunBodyRear.x) * 0.44f
-        val magY = sGunBodyRear.y + (sGunBodyFront.y - sGunBodyRear.y) * 0.44f + magDrop
-        stroke.color = colOutline
-        stroke.strokeWidth = 0.090f * scale
-        canvas.drawLine(magX, magY + 0.02f * scale, magX + 0.032f * scale, magY + 0.165f * scale, stroke)
-        stroke.color = colGunMetalDark
-        stroke.strokeWidth = 0.064f * scale
-        canvas.drawLine(magX, magY + 0.02f * scale, magX + 0.032f * scale, magY + 0.165f * scale, stroke)
-
-        // Subtle overhead tactical progress arc while reloading
+        // Clean overhead reload progress ring
         if (reloadProgress > 0.01f) {
-            val arcR = 0.19f * scale
-            val arcY = sHead.y - 0.56f * scale
-            cache.rectA.set(sHead.x - arcR, arcY - arcR, sHead.x + arcR, arcY + arcR)
-            stroke.color = Color.argb(145, 22, 26, 28)
-            stroke.strokeWidth = (0.048f * scale).coerceAtLeast(2.2f)
+            projJointScreen(jHead, sHeadTop)
+            val arcR = 0.16f * scale
+            val arcY = sHeadTop.y - 0.42f * scale
+            cache.rectA.set(sHeadTop.x - arcR, arcY - arcR, sHeadTop.x + arcR, arcY + arcR)
+            stroke.color = Color.argb(138, 30, 26, 22)
+            stroke.strokeWidth = (0.044f * scale).coerceAtLeast(2.0f)
             canvas.drawArc(cache.rectA, 0f, 360f, false, stroke)
-            stroke.color = colGunOptic
-            stroke.strokeWidth = (0.034f * scale).coerceAtLeast(1.6f)
+            stroke.color = colTealLight
+            stroke.strokeWidth = (0.032f * scale).coerceAtLeast(1.5f)
             canvas.drawArc(cache.rectA, -90f, reloadProgress * 360f, false, stroke)
         }
 
-        // 4. Sculpted matte receiver body
-        buildTaperedQuad(sGunBodyRear.x, sGunBodyRear.y, 0.072f * scale, sGunBodyFront.x, sGunBodyFront.y, 0.064f * scale, cache.pathA, cache.pathB)
-        fill.color = colGunMetal
-        canvas.drawPath(cache.pathA, fill)
-        fill.color = colGunMetalDark
-        canvas.drawPath(cache.pathB, fill)
-
-        // Olive vented tactical handguard covering front half of receiver
-        val hgX = sGunBodyRear.x + (sGunBodyFront.x - sGunBodyRear.x) * 0.48f
-        val hgY = sGunBodyRear.y + (sGunBodyFront.y - sGunBodyRear.y) * 0.48f
-        buildTaperedQuad(hgX, hgY, 0.066f * scale, sGunBodyFront.x, sGunBodyFront.y, 0.058f * scale, cache.pathB)
-        fill.color = colGunStock
-        canvas.drawPath(cache.pathB, fill)
-        stroke.color = colGunStockLight
-        stroke.strokeWidth = (0.024f * scale).coerceAtLeast(1.0f)
-        canvas.drawLine(hgX, hgY - 0.026f * scale, sGunBodyFront.x, sGunBodyFront.y - 0.024f * scale, stroke)
-
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW
-        canvas.drawPath(cache.pathA, stroke)
-
-        // Top machined Picatinny rail highlight
-        val railLift = 0.052f * scale
-        stroke.color = colGunMetalLight
-        stroke.strokeWidth = (0.036f * scale).coerceAtLeast(1.4f)
-        canvas.drawLine(sGunBodyRear.x, sGunBodyRear.y - railLift, sGunBodyFront.x, sGunBodyFront.y - railLift, stroke)
-
-        // 5. Holographic optic sight housing with glowing cyan lens glint
-        val optX = sGunBodyRear.x + (sGunBodyFront.x - sGunBodyRear.x) * 0.28f
-        val optY = sGunBodyRear.y + (sGunBodyFront.y - sGunBodyRear.y) * 0.28f - 0.088f * scale
-        cache.rectA.set(optX - 0.072f * scale, optY - 0.050f * scale, optX + 0.072f * scale, optY + 0.044f * scale)
-        fill.color = colGunMetalDark
-        canvas.drawRoundRect(cache.rectA, 0.020f * scale, 0.020f * scale, fill)
-        fill.color = colGunMetalLight
-        canvas.drawRoundRect(optX - 0.058f * scale, optY - 0.038f * scale, optX + 0.058f * scale, optY + 0.030f * scale, 0.015f * scale, 0.015f * scale, fill)
-        fill.color = colGunOptic
-        canvas.drawCircle(optX + 0.022f * scale, optY - 0.004f * scale, 0.020f * scale, fill)
-        stroke.color = colOutline
-        stroke.strokeWidth = outlineW * 0.7f
-        canvas.drawRoundRect(cache.rectA, 0.020f * scale, 0.020f * scale, stroke)
-
-        // 6. Slender fluted barrel + slotted muzzle brake
-        stroke.color = colOutline
-        stroke.strokeWidth = 0.072f * scale + outlineW * 0.6f
-        canvas.drawLine(sGunBodyFront.x, sGunBodyFront.y, sGunMuzzle.x, sGunMuzzle.y, stroke)
-        stroke.color = colGunMetalLight
-        stroke.strokeWidth = 0.046f * scale
-        canvas.drawLine(sGunBodyFront.x, sGunBodyFront.y, sGunMuzzle.x, sGunMuzzle.y, stroke)
-        // Suppressor / slotted muzzle brake tip
-        fill.color = colGunMetalDark
-        canvas.drawCircle(sGunMuzzle.x, sGunMuzzle.y, 0.055f * scale, fill)
-        fill.color = colGunMetalLight
-        canvas.drawCircle(sGunMuzzle.x, sGunMuzzle.y, 0.024f * scale, fill)
-
-        // 7. Dynamic directional star-burst muzzle flash on manual shot
+        // Stylized low-poly faceted muzzle flash on manual fire
         if (recoil > 0.25f) {
             val f = ((recoil - 0.25f) / 0.75f).coerceIn(0f, 1f)
-            val dx = sGunMuzzle.x - sGunBodyFront.x
-            val dy = sGunMuzzle.y - sGunBodyFront.y
+            projJointScreen(jGunFront, sGunFrontScr)
+            projJointScreen(jGunMuzzle, sGunMuzzleScr)
+            val dx = sGunMuzzleScr.x - sGunFrontScr.x
+            val dy = sGunMuzzleScr.y - sGunFrontScr.y
             val len = hypot(dx, dy).coerceAtLeast(1f)
             val dirX = dx / len
             val dirY = dy / len
             val perpX = -dirY
             val perpY = dirX
 
-            val mx = sGunMuzzle.x + dirX * (0.04f * scale)
-            val my = sGunMuzzle.y + dirY * (0.04f * scale)
-            val spikeFwd = (0.34f * f + 0.10f) * scale
-            val spikeSide = (0.18f * f + 0.06f) * scale
+            val mx = sGunMuzzleScr.x + dirX * (0.035f * scale)
+            val my = sGunMuzzleScr.y + dirY * (0.035f * scale)
+            val spikeFwd = (0.30f * f + 0.09f) * scale
+            val spikeSide = (0.16f * f + 0.05f) * scale
 
-            // Outer fiery orange star-burst
-            cache.pathA.reset()
-            cache.pathA.moveTo(mx + dirX * spikeFwd, my + dirY * spikeFwd)
-            cache.pathA.lineTo(mx + perpX * spikeSide * 0.42f, my + perpY * spikeSide * 0.42f)
-            cache.pathA.lineTo(mx + perpX * spikeSide, my + perpY * spikeSide)
-            cache.pathA.lineTo(mx - dirX * spikeSide * 0.35f, my - dirY * spikeSide * 0.35f)
-            cache.pathA.lineTo(mx - perpX * spikeSide, my - perpY * spikeSide)
-            cache.pathA.lineTo(mx - perpX * spikeSide * 0.42f, my - perpY * spikeSide * 0.42f)
-            cache.pathA.close()
-            fill.color = Color.argb((f * 215f).toInt(), 248, 134, 52)
-            canvas.drawPath(cache.pathA, fill)
+            val path = cache.pathA
+            path.reset()
+            path.moveTo(mx + dirX * spikeFwd, my + dirY * spikeFwd)
+            path.lineTo(mx + perpX * spikeSide * 0.42f, my + perpY * spikeSide * 0.42f)
+            path.lineTo(mx + perpX * spikeSide, my + perpY * spikeSide)
+            path.lineTo(mx - dirX * spikeSide * 0.32f, my - dirY * spikeSide * 0.32f)
+            path.lineTo(mx - perpX * spikeSide, my - perpY * spikeSide)
+            path.lineTo(mx - perpX * spikeSide * 0.42f, my - perpY * spikeSide * 0.42f)
+            path.close()
+            fill.color = Color.argb((f * 212f).toInt(), 246, 148, 62)
+            canvas.drawPath(path, fill)
 
-            // Crisp white-gold inner core
-            fill.color = Color.argb((f * 250f).toInt(), 255, 248, 206)
-            canvas.drawCircle(mx + dirX * spikeFwd * 0.22f, my + dirY * spikeFwd * 0.22f, (0.105f * f + 0.035f) * scale, fill)
+            fill.color = Color.argb((f * 246f).toInt(), 255, 246, 204)
+            canvas.drawCircle(
+                mx + dirX * spikeFwd * 0.22f,
+                my + dirY * spikeFwd * 0.22f,
+                (0.095f * f + 0.032f) * scale,
+                fill,
+            )
+            @Suppress("UNUSED_EXPRESSION")
+            proj; @Suppress("UNUSED_EXPRESSION")
+            sGunRearScr
         }
     }
 
@@ -1377,53 +1439,536 @@ class CharacterArtwork {
         isActivating: Boolean,
     ) {
         proj.project(worldX, worldY, 0f, sShadowBase)
-        val expand = 1f + (1f - pulse) * 0.42f
-        val rx = proj.widthToPixels(0.56f * expand)
-        val ry = proj.depthToPixels(0.38f * expand)
-        val alpha = (pulse * if (isActivating) 168f else 120f).toInt().coerceIn(0, 220)
+        val expand = 1f + (1f - pulse) * 0.40f
+        val rx = proj.widthToPixels(0.54f * expand)
+        val ry = proj.depthToPixels(0.36f * expand)
+        val alpha = (pulse * if (isActivating) 158f else 112f).toInt().coerceIn(0, 210)
         stroke.color = if (isActivating) {
-            Color.argb(alpha, 108, 224, 214)
+            Color.argb(alpha, 96, 204, 196)
         } else {
-            Color.argb(alpha, 244, 206, 138)
+            Color.argb(alpha, 232, 198, 134)
         }
-        stroke.strokeWidth = (2.8f + pulse * 2.2f) * proj.zoom
+        stroke.strokeWidth = (2.6f + pulse * 2.0f) * proj.zoom
         cache.rectA.set(sShadowBase.x - rx, sShadowBase.y - ry, sShadowBase.x + rx, sShadowBase.y + ry)
         canvas.drawOval(cache.rectA, stroke)
     }
 
     private fun drawTransitionRimHighlight(
         canvas: Canvas,
+        proj: Projection25D,
         cache: RenderCache,
         stroke: Paint,
         scale: Float,
         pulse: Float,
         isActivating: Boolean,
-        rightX: Float,
         activeBlend: Float,
     ) {
-        val alpha = (pulse * if (isActivating) 142f else 98f).toInt().coerceIn(0, 190)
-        val rimColor = if (isActivating) {
-            Color.argb(alpha, 245, 222, 168)
+        val alpha = (pulse * if (isActivating) 128f else 88f).toInt().coerceIn(0, 175)
+        stroke.color = if (isActivating) {
+            Color.argb(alpha, 240, 216, 162)
         } else {
-            Color.argb(alpha, 128, 224, 214)
+            Color.argb(alpha, 118, 206, 198)
         }
-        stroke.color = rimColor
-        stroke.strokeCap = Paint.Cap.ROUND
-        stroke.strokeWidth = (0.042f * scale).coerceAtLeast(1.8f)
-
-        val shSpan = (0.31f + activeBlend * 0.026f + abs(rightX) * 0.04f) * scale
+        stroke.strokeWidth = (0.036f * scale).coerceAtLeast(1.6f)
+        projJointScreen(jChest, sShoulderCenter)
+        val shSpan = (0.28f + activeBlend * 0.018f) * scale
         cache.rectA.set(
             sShoulderCenter.x - shSpan,
-            sShoulderCenter.y - 0.12f * scale,
+            sShoulderCenter.y - 0.14f * scale,
             sShoulderCenter.x + shSpan,
-            sShoulderCenter.y + 0.16f * scale,
+            sShoulderCenter.y + 0.12f * scale,
         )
         canvas.drawArc(cache.rectA, 195f, 150f, false, stroke)
 
-        val helmetRx = 0.285f * scale
-        val helmetRy = 0.20f * scale
-        val hatY = sHead.y - (0.235f * scale) * 0.35f
-        cache.rectB.set(sHead.x - helmetRx, hatY - helmetRy, sHead.x + helmetRx, hatY + helmetRy)
+        projJointScreen(jHead, sHeadTop)
+        val hatRx = 0.21f * scale
+        val hatRy = 0.16f * scale
+        cache.rectB.set(
+            sHeadTop.x - hatRx,
+            sHeadTop.y - 0.26f * scale,
+            sHeadTop.x + hatRx,
+            sHeadTop.y - 0.26f * scale + hatRy * 2f,
+        )
         canvas.drawArc(cache.rectB, 200f, 140f, false, stroke)
+        @Suppress("UNUSED_EXPRESSION")
+        proj
+    }
+
+    // -------------------------------------------------------------------------
+    // Low-Poly 3D Primitive Emitters & Consistent Faceted Shading
+    // -------------------------------------------------------------------------
+    private fun projJointScreen(j: Vec3, out: ScreenPoint) {
+        val proj = activeProj ?: return
+        proj.project(originX + fwdX * j.f + rightX * j.r, originY + fwdY * j.f + rightY * j.r, j.z, out)
+    }
+
+    private fun toWX(f: Float, r: Float): Float = originX + fwdX * f + rightX * r
+    private fun toWY(f: Float, r: Float): Float = originY + fwdY * f + rightY * r
+
+    private fun emitTaperedPrism(
+        af: Float, ar: Float, az: Float,
+        bf: Float, br: Float, bz: Float,
+        raF: Float, raR: Float,
+        rbF: Float, rbR: Float,
+        sides: Int,
+        baseColor: Int,
+        ao: Float,
+        edgeStyle: Int,
+        depthBias: Float,
+        capStart: Boolean,
+        capEnd: Boolean,
+    ) {
+        val ax = toWX(af, ar); val ay = toWY(af, ar)
+        val bx = toWX(bf, br); val by = toWY(bf, br)
+        val dx = bx - ax; val dy = by - ay; val dz = bz - az
+        val len = sqrt(dx * dx + dy * dy + dz * dz)
+        if (len < 1e-4f) return
+        val tx = dx / len; val ty = dy / len; val tz = dz / len
+
+        // Stable orthonormal basis around bone axis (uses character forward unless parallel)
+        var refX = fwdX; var refY = fwdY; var refZ = 0f
+        val dRef = abs(tx * refX + ty * refY + tz * refZ)
+        if (dRef > 0.90f) {
+            refX = rightX; refY = rightY; refZ = 0f
+        }
+        // u = cross(t, ref)
+        var ux = ty * refZ - tz * refY
+        var uy = tz * refX - tx * refZ
+        var uz = tx * refY - ty * refX
+        val uLen = sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(1e-4f)
+        ux /= uLen; uy /= uLen; uz /= uLen
+        // v = cross(t, u)
+        val vx = ty * uz - tz * uy
+        val vy = tz * ux - tx * uz
+        val vz = tx * uy - ty * ux
+
+        val cx = (ax + bx) * 0.5f
+        val cy = (ay + by) * 0.5f
+        val cz = (az + bz) * 0.5f
+
+        val phase = if (sides == 4) (PI / 4.0).toFloat() else 0f
+        val step = (2.0 * PI / sides).toFloat()
+        for (i in 0 until sides) {
+            val ang = phase + i * step
+            val c = cos(ang)
+            val s = sin(ang)
+            ringAx[i] = ax + ux * (c * raR) + vx * (s * raF)
+            ringAy[i] = ay + uy * (c * raR) + vy * (s * raF)
+            ringAz[i] = az + uz * (c * raR) + vz * (s * raF)
+            ringBx[i] = bx + ux * (c * rbR) + vx * (s * rbF)
+            ringBy[i] = by + uy * (c * rbR) + vy * (s * rbF)
+            ringBz[i] = bz + uz * (c * rbR) + vz * (s * rbF)
+        }
+
+        for (i in 0 until sides) {
+            val n = (i + 1) % sides
+            emitQuadWorld(
+                ringAx[i], ringAy[i], ringAz[i],
+                ringAx[n], ringAy[n], ringAz[n],
+                ringBx[n], ringBy[n], ringBz[n],
+                ringBx[i], ringBy[i], ringBz[i],
+                cx, cy, cz,
+                baseColor, ao, edgeStyle, depthBias, doubleSided = false,
+            )
+        }
+        if (capStart) {
+            emitFanCap(ax, ay, az, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.96f, edgeStyle, depthBias)
+        }
+        if (capEnd) {
+            emitFanCap(bx, by, bz, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 0.96f, edgeStyle, depthBias)
+        }
+    }
+
+    private fun emitTwistedFrustum(
+        botF: Float, botZ: Float, botHalfF: Float, botHalfR: Float, botTwist: Float,
+        topF: Float, topZ: Float, topHalfF: Float, topHalfR: Float, topTwist: Float,
+        baseColor: Int,
+        ao: Float,
+        edgeStyle: Int,
+        depthBias: Float,
+    ) {
+        // 8-sided chamfered box profile produces softer, cleaner stylized low-poly torso planes than a flat brick
+        val sides = 8
+        val bCos = cos(botTwist); val bSin = sin(botTwist)
+        val tCos = cos(topTwist); val tSin = sin(topTwist)
+
+        for (i in 0 until sides) {
+            val ang = (i * (2.0 * PI / sides) + PI / 8.0).toFloat()
+            // Superellipse-like rounded chamfer (1.08 clamp keeps crisp flat front/back/side faces!)
+            val cf = cos(ang).let { it * 1.12f }.coerceIn(-1f, 1f)
+            val cr = sin(ang).let { it * 1.12f }.coerceIn(-1f, 1f)
+
+            val bf = botF + cf * botHalfF * bCos + cr * botHalfR * bSin
+            val br = -cf * botHalfF * bSin + cr * botHalfR * bCos
+            ringAx[i] = toWX(bf, br); ringAy[i] = toWY(bf, br); ringAz[i] = botZ
+
+            val tf = topF + cf * topHalfF * tCos + cr * topHalfR * tSin
+            val tr = -cf * topHalfF * tSin + cr * topHalfR * tCos
+            ringBx[i] = toWX(tf, tr); ringBy[i] = toWY(tf, tr); ringBz[i] = topZ
+        }
+
+        val cx = toWX((botF + topF) * 0.5f, 0f)
+        val cy = toWY((botF + topF) * 0.5f, 0f)
+        val cz = (botZ + topZ) * 0.5f
+
+        for (i in 0 until sides) {
+            val n = (i + 1) % sides
+            emitQuadWorld(
+                ringAx[i], ringAy[i], ringAz[i],
+                ringAx[n], ringAy[n], ringAz[n],
+                ringBx[n], ringBy[n], ringBz[n],
+                ringBx[i], ringBy[i], ringBz[i],
+                cx, cy, cz,
+                baseColor, ao, edgeStyle, depthBias, doubleSided = false,
+            )
+        }
+        emitFanCap(toWX(topF, 0f), toWY(topF, 0f), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.02f, edgeStyle, depthBias)
+    }
+
+    private fun emitOctaRingFrustum(
+        botF: Float, botZ: Float, botHalfF: Float, botHalfR: Float,
+        topF: Float, topZ: Float, topHalfF: Float, topHalfR: Float,
+        baseColor: Int,
+        ao: Float,
+        capBottom: Boolean,
+        capTop: Boolean,
+    ) {
+        val sides = 8
+        for (i in 0 until sides) {
+            val ang = (i * (2.0 * PI / sides) + PI / 8.0).toFloat()
+            val cf = cos(ang); val cr = sin(ang)
+            val bf = botF + cf * botHalfF; val br = cr * botHalfR
+            ringAx[i] = toWX(bf, br); ringAy[i] = toWY(bf, br); ringAz[i] = botZ
+            val tf = topF + cf * topHalfF; val tr = cr * topHalfR
+            ringBx[i] = toWX(tf, tr); ringBy[i] = toWY(tf, tr); ringBz[i] = topZ
+        }
+        val cx = toWX((botF + topF) * 0.5f, 0f)
+        val cy = toWY((botF + topF) * 0.5f, 0f)
+        val cz = (botZ + topZ) * 0.5f
+
+        for (i in 0 until sides) {
+            val n = (i + 1) % sides
+            emitQuadWorld(
+                ringAx[i], ringAy[i], ringAz[i],
+                ringAx[n], ringAy[n], ringAz[n],
+                ringBx[n], ringBy[n], ringBz[n],
+                ringBx[i], ringBy[i], ringBz[i],
+                cx, cy, cz,
+                baseColor, ao, edgeNone, 0f, doubleSided = false,
+            )
+        }
+        if (capBottom) {
+            emitFanCap(toWX(botF, 0f), toWY(botF, 0f), botZ, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.88f, edgeNone, 0f)
+        }
+        if (capTop) {
+            emitFanCap(toWX(topF, 0f), toWY(topF, 0f), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.03f, edgeNone, 0f)
+        }
+    }
+
+    private fun emitFrustumBox(
+        bMinF: Float, bMaxF: Float, bMinR: Float, bMaxR: Float, botZ: Float, topZ: Float,
+        tMinF: Float, tMaxF: Float, tMinR: Float, tMaxR: Float,
+        baseColor: Int,
+        ao: Float,
+        edgeStyle: Int,
+        depthBias: Float,
+        topExtraZ: Float = 0f,
+    ) {
+        tmpBoxX[0] = toWX(bMinF, bMinR); tmpBoxY[0] = toWY(bMinF, bMinR); tmpBoxZ[0] = botZ
+        tmpBoxX[1] = toWX(bMaxF, bMinR); tmpBoxY[1] = toWY(bMaxF, bMinR); tmpBoxZ[1] = botZ + topExtraZ * 0.65f
+        tmpBoxX[2] = toWX(bMaxF, bMaxR); tmpBoxY[2] = toWY(bMaxF, bMaxR); tmpBoxZ[2] = botZ + topExtraZ * 0.65f
+        tmpBoxX[3] = toWX(bMinF, bMaxR); tmpBoxY[3] = toWY(bMinF, bMaxR); tmpBoxZ[3] = botZ
+
+        tmpBoxX[4] = toWX(tMinF, tMinR); tmpBoxY[4] = toWY(tMinF, tMinR); tmpBoxZ[4] = topZ
+        tmpBoxX[5] = toWX(tMaxF, tMinR); tmpBoxY[5] = toWY(tMaxF, tMinR); tmpBoxZ[5] = topZ + topExtraZ
+        tmpBoxX[6] = toWX(tMaxF, tMaxR); tmpBoxY[6] = toWY(tMaxF, tMaxR); tmpBoxZ[6] = topZ + topExtraZ
+        tmpBoxX[7] = toWX(tMinF, tMaxR); tmpBoxY[7] = toWY(tMinF, tMaxR); tmpBoxZ[7] = topZ
+
+        var cx = 0f; var cy = 0f; var cz = 0f
+        for (i in 0 until 8) { cx += tmpBoxX[i]; cy += tmpBoxY[i]; cz += tmpBoxZ[i] }
+        cx *= 0.125f; cy *= 0.125f; cz *= 0.125f
+
+        emitBoxQuadIdx(0, 1, 5, 4, cx, cy, cz, baseColor, ao, edgeStyle, depthBias)
+        emitBoxQuadIdx(1, 2, 6, 5, cx, cy, cz, baseColor, ao, edgeStyle, depthBias)
+        emitBoxQuadIdx(2, 3, 7, 6, cx, cy, cz, baseColor, ao, edgeStyle, depthBias)
+        emitBoxQuadIdx(3, 0, 4, 7, cx, cy, cz, baseColor, ao, edgeStyle, depthBias)
+        emitBoxQuadIdx(4, 5, 6, 7, cx, cy, cz, baseColor, ao * 1.03f, edgeStyle, depthBias)
+        emitBoxQuadIdx(0, 3, 2, 1, cx, cy, cz, baseColor, ao * 0.85f, edgeStyle, depthBias)
+    }
+
+    private fun emitOrientedBoxLocal(
+        cf: Float, cr: Float, cz: Float,
+        bHalfF: Float, bHalfR: Float, halfZ: Float,
+        tHalfF: Float, tHalfR: Float,
+        baseColor: Int,
+        ao: Float,
+        edgeStyle: Int,
+        depthBias: Float,
+    ) {
+        emitFrustumBox(
+            cf - bHalfF, cf + bHalfF, cr - bHalfR, cr + bHalfR, cz - halfZ, cz + halfZ,
+            cf - tHalfF, cf + tHalfF, cr - tHalfR, cr + tHalfR,
+            baseColor, ao, edgeStyle, depthBias,
+        )
+    }
+
+    private fun emitBoxQuadIdx(
+        i0: Int, i1: Int, i2: Int, i3: Int,
+        cx: Float, cy: Float, cz: Float,
+        baseColor: Int,
+        ao: Float,
+        edgeStyle: Int,
+        depthBias: Float,
+    ) {
+        emitQuadWorld(
+            tmpBoxX[i0], tmpBoxY[i0], tmpBoxZ[i0],
+            tmpBoxX[i1], tmpBoxY[i1], tmpBoxZ[i1],
+            tmpBoxX[i2], tmpBoxY[i2], tmpBoxZ[i2],
+            tmpBoxX[i3], tmpBoxY[i3], tmpBoxZ[i3],
+            cx, cy, cz,
+            baseColor, ao, edgeStyle, depthBias, doubleSided = false,
+        )
+    }
+
+    private fun emitFabricFlap(
+        f0: Float, r0: Float, z0: Float,
+        f1: Float, r1: Float, z1: Float,
+        f2: Float, r2: Float, z2: Float,
+        f3: Float, r3: Float, z3: Float,
+        bodyColor: Int,
+        trimColor: Int,
+        ao: Float,
+    ) {
+        // Upper main fabric section (~78% height) + clean contrasting hem border strip (~22%)
+        val t = 0.78f
+        val mf2 = f1 + (f2 - f1) * t; val mr2 = r1 + (r2 - r1) * t; val mz2 = z1 + (z2 - z1) * t
+        val mf3 = f0 + (f3 - f0) * t; val mr3 = r0 + (r3 - r0) * t; val mz3 = z0 + (z3 - z0) * t
+
+        emitDoubleQuad(f0, r0, z0, f1, r1, z1, mf2, mr2, mz2, mf3, mr3, mz3, bodyColor, ao, edgeNone, 0.004f)
+        emitDoubleQuad(mf3, mr3, mz3, mf2, mr2, mz2, f2, r2, z2, f3, r3, z3, trimColor, ao * 0.98f, edgeSubtle, 0.006f)
+    }
+
+    private fun emitDoubleQuad(
+        f0: Float, r0: Float, z0: Float,
+        f1: Float, r1: Float, z1: Float,
+        f2: Float, r2: Float, z2: Float,
+        f3: Float, r3: Float, z3: Float,
+        baseColor: Int,
+        ao: Float,
+        edgeStyle: Int,
+        depthBias: Float,
+    ) {
+        val x0 = toWX(f0, r0); val y0 = toWY(f0, r0)
+        val x1 = toWX(f1, r1); val y1 = toWY(f1, r1)
+        val x2 = toWX(f2, r2); val y2 = toWY(f2, r2)
+        val x3 = toWX(f3, r3); val y3 = toWY(f3, r3)
+        emitQuadWorld(
+            x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3,
+            (x0 + x1 + x2 + x3) * 0.25f, (y0 + y1 + y2 + y3) * 0.25f, (z0 + z1 + z2 + z3) * 0.25f,
+            baseColor, ao, edgeStyle, depthBias, doubleSided = true,
+        )
+    }
+
+    private fun emitFanCap(
+        cxCap: Float, cyCap: Float, czCap: Float,
+        rx: FloatArray, ry: FloatArray, rz: FloatArray,
+        sides: Int,
+        volCx: Float, volCy: Float, volCz: Float,
+        baseColor: Int,
+        ao: Float,
+        edgeStyle: Int,
+        depthBias: Float,
+    ) {
+        for (i in 0 until sides) {
+            val n = (i + 1) % sides
+            emitTriWorld(
+                cxCap, cyCap, czCap,
+                rx[i], ry[i], rz[i],
+                rx[n], ry[n], rz[n],
+                volCx, volCy, volCz,
+                baseColor, ao, edgeStyle, depthBias,
+            )
+        }
+    }
+
+    private fun emitQuadWorld(
+        x0: Float, y0: Float, z0: Float,
+        x1: Float, y1: Float, z1: Float,
+        x2: Float, y2: Float, z2: Float,
+        x3: Float, y3: Float, z3: Float,
+        refX: Float, refY: Float, refZ: Float,
+        baseColor: Int,
+        ao: Float,
+        edgeStyle: Int,
+        depthBias: Float,
+        doubleSided: Boolean,
+    ) {
+        if (faceCount >= maxFaces) return
+        val proj = activeProj ?: return
+
+        val ux = x1 - x0; val uy = y1 - y0; val uz = z1 - z0
+        val vx = x2 - x0; val vy = y2 - y0; val vz = z2 - z0
+        var nx = uy * vz - uz * vy
+        var ny = uz * vx - ux * vz
+        var nz = ux * vy - uy * vx
+        val nLen = sqrt(nx * nx + ny * ny + nz * nz)
+        if (nLen < 1e-6f) return
+        nx /= nLen; ny /= nLen; nz /= nLen
+
+        val cx = (x0 + x1 + x2 + x3) * 0.25f
+        val cy = (y0 + y1 + y2 + y3) * 0.25f
+        val cz = (z0 + z1 + z2 + z3) * 0.25f
+
+        if (!doubleSided) {
+            if (nx * (cx - refX) + ny * (cy - refY) + nz * (cz - refZ) < 0f) {
+                nx = -nx; ny = -ny; nz = -nz
+            }
+            if (ny * viewY + nz * viewZ <= 0.001f) return
+        } else {
+            if (ny * viewY + nz * viewZ < 0f) {
+                nx = -nx; ny = -ny; nz = -nz
+            }
+        }
+
+        proj.project(x0, y0, z0, sProj0)
+        proj.project(x1, y1, z1, sProj1)
+        proj.project(x2, y2, z2, sProj2)
+        proj.project(x3, y3, z3, sProj3)
+
+        val face = faces[faceCount]
+        face.x0 = sProj0.x; face.y0 = sProj0.y
+        face.x1 = sProj1.x; face.y1 = sProj1.y
+        face.x2 = sProj2.x; face.y2 = sProj2.y
+        face.x3 = sProj3.x; face.y3 = sProj3.y
+        face.isQuad = true
+        face.depth = cy * viewY + cz * viewZ + depthBias
+        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao)
+        when (edgeStyle) {
+            edgeCrisp -> {
+                face.edgeColor = colEdgeCrisp
+                face.edgeWidth = (0.015f * proj.scale).coerceIn(0.85f, 1.45f)
+            }
+            edgeSubtle -> {
+                face.edgeColor = colEdgeSubtle
+                face.edgeWidth = (0.011f * proj.scale).coerceIn(0.65f, 1.15f)
+            }
+            else -> face.edgeWidth = 0f
+        }
+        faceOrder[faceCount] = faceCount
+        faceCount++
+    }
+
+    private fun emitTriWorld(
+        x0: Float, y0: Float, z0: Float,
+        x1: Float, y1: Float, z1: Float,
+        x2: Float, y2: Float, z2: Float,
+        refX: Float, refY: Float, refZ: Float,
+        baseColor: Int,
+        ao: Float,
+        edgeStyle: Int,
+        depthBias: Float,
+    ) {
+        if (faceCount >= maxFaces) return
+        val proj = activeProj ?: return
+
+        val ux = x1 - x0; val uy = y1 - y0; val uz = z1 - z0
+        val vx = x2 - x0; val vy = y2 - y0; val vz = z2 - z0
+        var nx = uy * vz - uz * vy
+        var ny = uz * vx - ux * vz
+        var nz = ux * vy - uy * vx
+        val nLen = sqrt(nx * nx + ny * ny + nz * nz)
+        if (nLen < 1e-6f) return
+        nx /= nLen; ny /= nLen; nz /= nLen
+
+        val cx = (x0 + x1 + x2) / 3f
+        val cy = (y0 + y1 + y2) / 3f
+        val cz = (z0 + z1 + z2) / 3f
+
+        if (nx * (cx - refX) + ny * (cy - refY) + nz * (cz - refZ) < 0f) {
+            nx = -nx; ny = -ny; nz = -nz
+        }
+        if (ny * viewY + nz * viewZ <= 0.001f) return
+
+        proj.project(x0, y0, z0, sProj0)
+        proj.project(x1, y1, z1, sProj1)
+        proj.project(x2, y2, z2, sProj2)
+
+        val face = faces[faceCount]
+        face.x0 = sProj0.x; face.y0 = sProj0.y
+        face.x1 = sProj1.x; face.y1 = sProj1.y
+        face.x2 = sProj2.x; face.y2 = sProj2.y
+        face.isQuad = false
+        face.depth = cy * viewY + cz * viewZ + depthBias
+        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao)
+        when (edgeStyle) {
+            edgeCrisp -> {
+                face.edgeColor = colEdgeCrisp
+                face.edgeWidth = (0.015f * proj.scale).coerceIn(0.85f, 1.45f)
+            }
+            edgeSubtle -> {
+                face.edgeColor = colEdgeSubtle
+                face.edgeWidth = (0.011f * proj.scale).coerceIn(0.65f, 1.15f)
+            }
+            else -> face.edgeWidth = 0f
+        }
+        faceOrder[faceCount] = faceCount
+        faceCount++
+    }
+
+    /**
+     * Soft stylized ambient + directional lighting shader inspired by readable low-poly desert art:
+     * warm WNW afternoon sunlight on upper-left planes, cool-slate ambient shading on shadow faces,
+     * and gentle warm sandstone bounce light under overhangs and downward facets.
+     */
+    private fun shadeFacet(baseColor: Int, nx: Float, ny: Float, nz: Float, ao: Float): Int {
+        val ndotl = nx * sunX + ny * sunY + nz * sunZ
+        val wrap = ((ndotl + 0.60f) / 1.60f).coerceIn(0f, 1f)
+        val smoothDiff = wrap * wrap * (3f - 2f * wrap)
+        val hemi = ((nz + 1f) * 0.5f).coerceIn(0f, 1f)
+
+        val litAmt = (0.48f + 0.60f * smoothDiff) * ao
+        val warmBoost = ((ndotl - 0.16f) / 0.84f).coerceIn(0f, 1f) * 0.15f
+        val coolShade = ((-ndotl + 0.12f) / 1.12f).coerceIn(0f, 1f) * 0.24f
+        val sandBounce = ((0.35f - nz) / 1.35f).coerceIn(0f, 1f) * 0.12f * (1f - hemi)
+
+        val br = Color.red(baseColor)
+        val bg = Color.green(baseColor)
+        val bb = Color.blue(baseColor)
+
+        var r = br * litAmt + 255f * warmBoost + 224f * sandBounce
+        var g = bg * litAmt + 240f * warmBoost + 184f * sandBounce
+        var b = bb * litAmt + 210f * warmBoost + 132f * sandBounce
+
+        if (coolShade > 0f) {
+            r = r * (1f - coolShade * 0.30f) + 52f * (coolShade * 0.30f)
+            g = g * (1f - coolShade * 0.22f) + 64f * (coolShade * 0.22f)
+            b = b * (1f - coolShade * 0.16f) + 72f * (coolShade * 0.16f)
+        }
+
+        return Color.rgb(
+            r.toInt().coerceIn(0, 255),
+            g.toInt().coerceIn(0, 255),
+            b.toInt().coerceIn(0, 255),
+        )
+    }
+
+    /**
+     * Allocation-free Shell sort over active face indices (back-to-front by camera depth).
+     */
+    private fun sortFaces() {
+        var gap = faceCount shr 1
+        while (gap > 0) {
+            for (i in gap until faceCount) {
+                val keyIdx = faceOrder[i]
+                val keyDepth = faces[keyIdx].depth
+                var j = i
+                while (j >= gap && faces[faceOrder[j - gap]].depth > keyDepth) {
+                    faceOrder[j] = faceOrder[j - gap]
+                    j -= gap
+                }
+                faceOrder[j] = keyIdx
+            }
+            gap = gap shr 1
+        }
     }
 }
