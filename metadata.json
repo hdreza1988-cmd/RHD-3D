@@ -1,0 +1,6 @@
+{
+  "name": "RHD 2.5D Prototype",
+  "description": "A standalone 2.5D desert sandbox exploration prototype built with Kotlin, Jetpack Compose, and procedural Android Canvas rendering.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
