@@ -415,6 +415,7 @@ class Rhd25dUnitTest {
         var sawHeelStrike = false
         var sawToeOff = false
         var maxAbsBob = 0f
+        var maxLateralWeightShift = 0f
 
         // Slow walk (0.32x maxSpeed) for 1.5s
         repeat(90) {
@@ -425,6 +426,7 @@ class Rhd25dUnitTest {
             if (p.leftFootPitch < -0.05f || p.rightFootPitch < -0.05f) sawHeelStrike = true
             if (p.leftFootPitch > 0.08f || p.rightFootPitch > 0.08f) sawToeOff = true
             maxAbsBob = maxOf(maxAbsBob, abs(p.bodyBobMeters))
+            maxLateralWeightShift = maxOf(maxLateralWeightShift, abs(p.pelvisShiftR))
             prevBob = p.bodyBobMeters
             prevWalkW = p.walkWeight
             prevRunW = p.runWeight
@@ -432,6 +434,7 @@ class Rhd25dUnitTest {
         assertEquals(LocomotionState.WALK, anim.pose.locomotion)
         assertTrue("Slow walk should show heel-strike dorsiflexion", sawHeelStrike)
         assertTrue("Slow walk should show toe-off plantarflexion", sawToeOff)
+        assertTrue("Mech should transfer chassis weight over supporting leg (max=$maxLateralWeightShift)", maxLateralWeightShift > 0.025f)
         assertTrue("Walk footsteps should fire naturally (got $walkSteps)", walkSteps in 2..6)
 
         // Ramp into full run (1.0x maxSpeed) for 1.5s

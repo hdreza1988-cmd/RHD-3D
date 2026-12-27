@@ -11,59 +11,48 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Renders an original stylized low-poly 2.5D human desert explorer directly in 3D character
+ * Renders an original stylized 2.5D industrial humanoid mech directly in 3D character
  * space and projects every faceted surface through [Projection25D].
  *
  * Design principles:
- * - Readable heroic humanoid silhouette with coherent shoulder, elbow, hip, and knee volumes
- * - True 2-bone analytical IK keeps upper/lower limb lengths exact across walk, run, turn, and reload
- * - Cohesive four-family desert palette: warm sandstone, muted teal, dark olive, warm brown
- * - Consistent afternoon sun direction matching [Projection25D] cast shadows, paired with soft
- *   hemisphere ambient shading and warm sandstone ground bounce for crisp faceted readability
+ * - Heavy industrial utility-walker proportions inspired by classic exo-loader / AMP aesthetics
+ *   while maintaining a distinct original chassis, roll-cage sensor turret, and angular cowling
+ * - Palette: industrial hazard yellow, deep charcoal gray, and brushed metallic silver with
+ *   chipped/scuffed edge wear, panel seam lines, and restrained amber/cyan indicator lights
+ * - True 2-bone analytical IK keeps heavy hydraulic legs & arms coherently connected across
+ *   idle, weight-transferred mechanical walking, turning, firing recoil, and reloading
  * - Exact orthographic depth sorting (wy * cosPitch + wz * sinPitch) and back-face culling
  * - Zero per-frame heap allocations (pre-allocated face pool, scratch vectors, and index sort)
  */
 class CharacterArtwork {
 
     // -------------------------------------------------------------------------
-    // Cohesive Desert Explorer Palette (warm sandstone, muted teal, dark olive, warm brown)
+    // Industrial Mech Palette (Hazard Yellow, Charcoal Gray, Metallic Silver, Restrained Lights)
     // -------------------------------------------------------------------------
-    private val colSandstone = Color.parseColor("#DEC59B")       // Layered shoulder mantle
-    private val colSandstoneTrim = Color.parseColor("#C7A775")   // Collar / seam binding
-    private val colSandstoneFlap = Color.parseColor("#D5BA8F")   // Cap rear sun-flap & cuffs
-    private val colSandstoneLight = Color.parseColor("#ECE0C6")  // Rolled sleeve cuff fold
+    private val colMechYellow = Color.parseColor("#DF9E22")       // Main industrial yellow cowling
+    private val colMechYellowHi = Color.parseColor("#F0B83D")     // Upper angled hood & shoulder bevel
+    private val colMechYellowWear = Color.parseColor("#B87E17")   // Scuffed lower edge & weathered plate
 
-    private val colTeal = Color.parseColor("#3B7B78")            // Explorer cowl, hatband, trim
-    private val colTealLight = Color.parseColor("#549893")       // Goggle glass, canteen highlight
-    private val colTealDeep = Color.parseColor("#285554")        // Sash knot & deep accent
+    private val colCharcoal = Color.parseColor("#2B3037")         // Heavy structural chassis & housings
+    private val colCharcoalDark = Color.parseColor("#1C1F24")     // Deep recessed joints, vents & soles
+    private val colCharcoalPanel = Color.parseColor("#3D444E")    // Layered charcoal armor & autocannon
 
-    private val colOlive = Color.parseColor("#4B573D")           // Field tunic & cap crown
-    private val colOliveMid = Color.parseColor("#5A6849")        // Trousers & rolled bedroll
-    private val colOliveDark = Color.parseColor("#36402B")       // Split skirt shadow / pockets
+    private val colSteel = Color.parseColor("#A8B2BC")            // Brushed metallic silver pistons/trim
+    private val colSteelBright = Color.parseColor("#C8D1DA")      // Machined collar & scratched edge wear
+    private val colSteelDark = Color.parseColor("#6B747E")        // Hinges, exhaust stacks & finger knuckles
 
-    private val colBrown = Color.parseColor("#6E4B33")           // Leather backpack & boots
-    private val colBrownLight = Color.parseColor("#886042")      // Straps, bracers, rifle stock
-    private val colBrownDark = Color.parseColor("#482F1E")       // Boot soles, pouch undersides, belt
-    private val colHair = Color.parseColor("#422D21")            // Cropped dark brown explorer hair
+    private val colOpticAmber = Color.parseColor("#FFA928")       // Restrained sensor visor optics & rear vent
+    private val colStatusCyan = Color.parseColor("#47C7BE")       // Subtle chest & rear power status slit
 
-    private val colSkin = Color.parseColor("#D9A882")            // Warm sunlit human skin
-    private val colBrass = Color.parseColor("#D4A44D")           // Restrained buckles & clasps
-    private val colSlateEye = Color.parseColor("#262B2B")        // Minimal eye/brow planes
+    private val colSilhouetteTint = Color.argb(136, 232, 168, 52)
+    private val colEdgeSubtle = Color.argb(88, 22, 24, 28)        // Crisp industrial panel seam lines
+    private val colEdgeCrisp = Color.argb(132, 16, 18, 22)        // Heavy tread sole & armored rim borders
 
-    private val colGunMetal = Color.parseColor("#3C4448")        // Matte receiver & barrel
-    private val colGunMetalLight = Color.parseColor("#59646A")   // Upper rail & barrel band
-    private val colGunMetalDark = Color.parseColor("#252B2E")    // Lower receiver & magazine
-
-    private val colSilhouetteTint = Color.argb(128, 72, 198, 190)
-    private val colEdgeSubtle = Color.argb(46, 38, 26, 18)       // Soft umber lip on layered edges
-    private val colEdgeCrisp = Color.argb(82, 34, 22, 15)        // Slightly stronger trim on rim/sole
-
-    // Dynamic light direction & tint (updated per draw from DayNightCycle; defaults match morning sunlight)
+    // Dynamic light direction & tint (updated per draw from DayNightCycle)
     private var sunX = -0.555f
     private var sunY = -0.230f
     private var sunZ = 0.799f
@@ -87,7 +76,7 @@ class CharacterArtwork {
         var edgeWidth = 0f
     }
 
-    private val maxFaces = 768
+    private val maxFaces = 1280
     private val faces = Array(maxFaces) { PolyFace() }
     private val faceOrder = IntArray(maxFaces)
     private var faceCount = 0
@@ -103,7 +92,6 @@ class CharacterArtwork {
     private var viewZ = 0.574f
     private var activeProj: Projection25D? = null
 
-    // Reusable 3D joint vectors (f = forward, r = right, z = up)
     private class Vec3(var f: Float = 0f, var r: Float = 0f, var z: Float = 0f) {
         fun set(nf: Float, nr: Float, nz: Float): Vec3 {
             f = nf; r = nr; z = nz; return this
@@ -132,7 +120,6 @@ class CharacterArtwork {
     private val jGunFront = Vec3()
     private val jGunMuzzle = Vec3()
 
-    // Scratch vectors for ring/prism generation & IK
     private val ringAx = FloatArray(10)
     private val ringAy = FloatArray(10)
     private val ringAz = FloatArray(10)
@@ -160,13 +147,12 @@ class CharacterArtwork {
     private val sSilL = ScreenPoint()
     private val sSilR = ScreenPoint()
 
-    // Cached edge flags
     private val edgeNone = 0
     private val edgeSubtle = 1
     private val edgeCrisp = 2
 
     // -------------------------------------------------------------------------
-    // Soft Grounded Contact Shadow + Directional Cast Shadow
+    // Heavy Grounded Contact Shadow + Directional Cast Shadow
     // -------------------------------------------------------------------------
     fun drawShadow(
         canvas: Canvas,
@@ -186,14 +172,14 @@ class CharacterArtwork {
         val rightY = fwdX
 
         proj.project(worldX, worldY, 0f, sShadowBase)
-        val rx = proj.widthToPixels(0.46f)
-        val ry = proj.depthToPixels(0.32f)
+        val rx = proj.widthToPixels(0.55f)
+        val ry = proj.depthToPixels(0.38f)
 
-        // 1. Directional cast shadow stretching opposite the active sun/moon azimuth
+        // 1. Directional cast shadow reflecting broader industrial mech mass
         if (drawCastShadow) {
-            val h = 1.94f + pose.bodyBobMeters
-            val tipX = worldX + h * proj.shadowOffsetXPerMeter * 0.84f
-            val tipY = worldY + h * proj.shadowOffsetYPerMeter * 0.84f
+            val h = 1.98f + pose.bodyBobMeters
+            val tipX = worldX + h * proj.shadowOffsetXPerMeter * 0.86f
+            val tipY = worldY + h * proj.shadowOffsetYPerMeter * 0.86f
             proj.project(tipX, tipY, 0f, sShadowTip)
 
             val dx = sShadowTip.x - sShadowBase.x
@@ -201,8 +187,8 @@ class CharacterArtwork {
             val len = hypot(dx, dy).coerceAtLeast(1f)
             val nx = -dy / len
             val ny = dx / len
-            val wBase = rx * 0.72f
-            val wTip = rx * 0.56f
+            val wBase = rx * 0.78f
+            val wTip = rx * 0.64f
 
             val path = cache.shadowPath
             path.reset()
@@ -212,11 +198,11 @@ class CharacterArtwork {
             path.lineTo(sShadowBase.x - nx * wBase, sShadowBase.y - ny * wBase)
             path.close()
 
-            val castAlpha = ((if (drawSoftLayer) 50f else 66f) * shadowAlphaScale).toInt().coerceIn(14, 78)
-            fill.color = Color.argb(castAlpha, 48, 28, 16)
+            val castAlpha = ((if (drawSoftLayer) 54f else 72f) * shadowAlphaScale).toInt().coerceIn(16, 84)
+            fill.color = Color.argb(castAlpha, 44, 26, 15)
             canvas.drawPath(path, fill)
 
-            val capR = rx * 0.60f
+            val capR = rx * 0.66f
             cache.rectA.set(
                 sShadowTip.x - capR,
                 sShadowTip.y - capR * proj.sinPitch,
@@ -226,9 +212,9 @@ class CharacterArtwork {
             canvas.drawOval(cache.rectA, fill)
         }
 
-        // 2. Soft grounded ambient occlusion pool under the whole character
+        // 2. Soft grounded ambient occlusion pool under the heavy chassis
         if (drawSoftLayer) {
-            fill.color = Color.argb(38, 42, 24, 14)
+            fill.color = Color.argb(42, 38, 22, 14)
             cache.rectA.set(
                 sShadowBase.x - rx * 1.24f,
                 sShadowBase.y - ry * 1.22f,
@@ -238,33 +224,33 @@ class CharacterArtwork {
             canvas.drawOval(cache.rectA, fill)
         }
 
-        fill.color = Color.argb(72, 38, 22, 12)
+        fill.color = Color.argb(80, 34, 20, 12)
         cache.rectA.set(
-            sShadowBase.x - rx * 0.86f,
-            sShadowBase.y - ry * 0.84f,
-            sShadowBase.x + rx * 0.86f,
-            sShadowBase.y + ry * 0.84f,
+            sShadowBase.x - rx * 0.88f,
+            sShadowBase.y - ry * 0.86f,
+            sShadowBase.x + rx * 0.88f,
+            sShadowBase.y + ry * 0.86f,
         )
         canvas.drawOval(cache.rectA, fill)
 
-        // 3. Per-boot tight grounded contact shadows matching exact heel-strike / stance / swing foot placement
+        // 3. Per-foot heavy grounded contact shadows matching exact stride placement
         val activeBlend = pose.activePoseBlend
-        val legSpacing = 0.138f + activeBlend * 0.012f
-        val lFootF = pose.leftFootF + 0.032f
-        val rFootF = pose.rightFootF + 0.032f
-        val lFootR = pose.pelvisShiftR * 0.35f - legSpacing
-        val rFootR = pose.pelvisShiftR * 0.35f + legSpacing
+        val legSpacing = 0.168f + activeBlend * 0.010f
+        val lFootF = pose.leftFootF + 0.036f
+        val rFootF = pose.rightFootF + 0.036f
+        val lFootR = pose.pelvisShiftR * 0.25f - legSpacing
+        val rFootR = pose.pelvisShiftR * 0.25f + legSpacing
         proj.project(worldX + fwdX * lFootF + rightX * lFootR, worldY + fwdY * lFootF + rightY * lFootR, 0f, sLeftFootShadow)
         proj.project(worldX + fwdX * rFootF + rightX * rFootR, worldY + fwdY * rFootF + rightY * rFootR, 0f, sRightFootShadow)
 
-        val lSpread = 1f + (1f - pose.leftFootContact) * 0.24f
-        val rSpread = 1f + (1f - pose.rightFootContact) * 0.24f
-        val bootRx = proj.widthToPixels(0.168f)
-        val bootRy = proj.depthToPixels(0.125f)
-        val lAlpha = ((36f + 60f * pose.leftFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(22, 102)
-        val rAlpha = ((36f + 60f * pose.rightFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(22, 102)
+        val lSpread = 1f + (1f - pose.leftFootContact) * 0.22f
+        val rSpread = 1f + (1f - pose.rightFootContact) * 0.22f
+        val bootRx = proj.widthToPixels(0.194f)
+        val bootRy = proj.depthToPixels(0.144f)
+        val lAlpha = ((40f + 68f * pose.leftFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(24, 112)
+        val rAlpha = ((40f + 68f * pose.rightFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(24, 112)
 
-        fill.color = Color.argb(lAlpha, 32, 18, 10)
+        fill.color = Color.argb(lAlpha, 28, 16, 10)
         canvas.drawOval(
             sLeftFootShadow.x - bootRx * lSpread,
             sLeftFootShadow.y - bootRy * lSpread,
@@ -272,7 +258,7 @@ class CharacterArtwork {
             sLeftFootShadow.y + bootRy * lSpread,
             fill,
         )
-        fill.color = Color.argb(rAlpha, 32, 18, 10)
+        fill.color = Color.argb(rAlpha, 28, 16, 10)
         canvas.drawOval(
             sRightFootShadow.x - bootRx * rSpread,
             sRightFootShadow.y - bootRy * rSpread,
@@ -283,7 +269,7 @@ class CharacterArtwork {
     }
 
     // -------------------------------------------------------------------------
-    // Main Character Entry Point
+    // Main Mech Entry Point
     // -------------------------------------------------------------------------
     fun drawCharacter(
         canvas: Canvas,
@@ -326,7 +312,6 @@ class CharacterArtwork {
         val reload = pose.reloadProgress
         val reloadBell = if (reload > 0f) sin(reload * PI.toFloat()) else 0f
 
-        // Compute coherent 3D skeletal pose with exact 2-bone IK limbs
         solveSkeleton(bob, lean, twist, activeBlend, recoil, reload, reloadBell, pose)
 
         val fill = cache.fillPaint
@@ -348,20 +333,20 @@ class CharacterArtwork {
             drawTransitionGroundRing(canvas, proj, cache, stroke, worldX, worldY, pulse, pose.isActivatingTransition)
         }
 
-        // 1. Emit complete low-poly explorer geometry into the depth-sorted face pool
-        buildLegsAndBoots(pose)
-        buildTorsoAndLayers(twist, lean, bob, activeBlend, pose)
-        buildBackpack(twist, lean, bob, pose)
-        buildArmsAndHands(reloadBell)
-        buildHeadAndExplorerCap(lean, bob, activeBlend, pose)
-        buildFieldCarbine(recoil, reload)
+        // 1. Emit complete layered industrial mech geometry into the depth-sorted face pool
+        buildMechLegsAndFeet(pose)
+        buildMechTorsoAndShoulders(twist, lean, bob, activeBlend, pose)
+        buildRearPowerHousing(twist, lean, bob, pose)
+        buildMechArmsAndSegmentedHands(reloadBell)
+        buildSensorHeadAndRollCage(lean, bob, activeBlend, pose)
+        buildMechAutocannon(recoil, reload)
 
         // 2. Sort visible faces strictly back-to-front by exact orthographic camera depth
         sortFaces()
 
-        // 3. Rasterize sorted faceted polygons with anti-crack seam strokes
+        // 3. Rasterize sorted armored facets with crisp panel seams & anti-crack fill strokes
         val path = cache.pathA
-        val seamStrokeW = (0.011f * scale).coerceIn(0.65f, 1.05f)
+        val seamStrokeW = (0.010f * scale).coerceIn(0.60f, 1.00f)
         for (idx in 0 until faceCount) {
             val f = faces[faceOrder[idx]]
             path.reset()
@@ -376,7 +361,6 @@ class CharacterArtwork {
             fill.color = f.fillColor
             canvas.drawPath(path, fill)
 
-            // Same-color thin stroke seals subpixel seams between adjacent low-poly facets
             stroke.color = f.fillColor
             stroke.strokeWidth = seamStrokeW
             canvas.drawPath(path, stroke)
@@ -388,7 +372,7 @@ class CharacterArtwork {
             }
         }
 
-        // 4. Dynamic star-burst muzzle flash & reload progress arc (preserved gameplay feedback)
+        // 4. Ballistic autocannon muzzle blast & overhead reload progress arc
         drawWeaponEffects(canvas, proj, cache, fill, stroke, scale, recoil, reload)
 
         if (pulse > 0.01f) {
@@ -400,7 +384,7 @@ class CharacterArtwork {
     }
 
     // -------------------------------------------------------------------------
-    // Skeletal Pose & Analytical 2-Bone IK Solver
+    // Heavy Mech Skeletal Pose & Analytical 2-Bone IK Solver
     // -------------------------------------------------------------------------
     private fun solveSkeleton(
         bob: Float,
@@ -412,79 +396,73 @@ class CharacterArtwork {
         reloadBell: Float,
         pose: CharacterPose,
     ) {
-        val leanFwd = lean * 0.24f
+        val leanFwd = lean * 0.25f
         val pDrop = pose.pelvisDropMeters
         val pShiftR = pose.pelvisShiftR
-        val bankR = pose.bodyRoll // centripetal lean into turns
+        val bankR = pose.bodyRoll // weight transfer + turn lean over supporting leg
         val pelvisYaw = pose.pelvisYaw
 
-        val hipZ = 0.88f + bob - pDrop
-        val waistZ = 1.07f + bob * 0.98f - pDrop * 0.94f
-        val chestZ = 1.38f + bob - pDrop * 0.86f + activeBlend * 0.014f
-        val neckZ = 1.49f + bob - pDrop * 0.84f + activeBlend * 0.012f
-        val headZ = 1.69f + bob - pDrop * 0.82f + activeBlend * 0.010f
+        // Substantial industrial proportions: broad shoulders, high chest, compact low-slung sensor pod
+        val hipZ = 0.92f + bob - pDrop
+        val waistZ = 1.11f + bob * 0.98f - pDrop * 0.94f
+        val chestZ = 1.44f + bob - pDrop * 0.88f + activeBlend * 0.012f
+        val neckZ = 1.56f + bob - pDrop * 0.86f + activeBlend * 0.010f
+        val headZ = 1.71f + bob - pDrop * 0.84f + activeBlend * 0.008f
 
         jPelvis.set(0f, pShiftR, hipZ)
-        jWaist.set(leanFwd * 0.35f, pShiftR * 0.85f + bankR * 0.18f, waistZ)
-        jChest.set(leanFwd * 0.92f, pShiftR * 0.45f + bankR * 0.46f, chestZ)
-        jNeckBase.set(leanFwd * 1.04f, pShiftR * 0.30f + bankR * 0.56f, neckZ)
-        // Slight head counter-stabilization keeps explorer gaze level while turning
-        jHead.set(leanFwd * 1.12f, pShiftR * 0.22f + bankR * 0.48f, headZ)
+        jWaist.set(leanFwd * 0.35f, pShiftR * 0.92f + bankR * 0.24f, waistZ)
+        jChest.set(leanFwd * 0.90f, pShiftR * 0.72f + bankR * 0.56f, chestZ)
+        jNeckBase.set(leanFwd * 1.02f, pShiftR * 0.62f + bankR * 0.64f, neckZ)
+        jHead.set(leanFwd * 1.10f, pShiftR * 0.58f + bankR * 0.60f, headZ)
 
-        // Pelvis yaw + gentle hip drop toward swinging leg
-        val legSpacing = 0.136f + activeBlend * 0.012f
+        // Wide grounded hip stance (0.168m half-width)
+        val legSpacing = 0.168f + activeBlend * 0.010f
         val sinPY = sin(pelvisYaw)
         val cosPY = cos(pelvisYaw)
         val hipDropR = pose.pelvisRoll * legSpacing
-        jLHip.set(sinPY * legSpacing, pShiftR - cosPY * legSpacing, hipZ - 0.032f - hipDropR)
-        jRHip.set(-sinPY * legSpacing, pShiftR + cosPY * legSpacing, hipZ - 0.032f + hipDropR)
+        jLHip.set(sinPY * legSpacing, pShiftR - cosPY * legSpacing, hipZ - 0.030f - hipDropR)
+        jRHip.set(-sinPY * legSpacing, pShiftR + cosPY * legSpacing, hipZ - 0.030f + hipDropR)
 
-        // Exact stance/swing ankle positions computed by CharacterAnimator (ground-locked during stance!)
-        val lAnkleF = pose.leftFootF
-        val rAnkleF = pose.rightFootF
-        val lAnkleZ = pose.leftFootZ
-        val rAnkleZ = pose.rightFootZ
-        jLAnkle.set(lAnkleF, -legSpacing, lAnkleZ)
-        jRAnkle.set(rAnkleF, legSpacing, rAnkleZ)
+        jLAnkle.set(pose.leftFootF, -legSpacing, pose.leftFootZ)
+        jRAnkle.set(pose.rightFootF, legSpacing, pose.rightFootZ)
 
         solveTwoBoneIK(
             jLHip.f, jLHip.r, jLHip.z,
             jLAnkle.f, jLAnkle.r, jLAnkle.z,
-            1.0f, -0.06f, 0.12f,
-            0.388f, 0.378f,
+            1.0f, -0.07f, 0.14f,
+            0.420f, 0.415f,
             jLKnee, jLAnkle,
         )
         solveTwoBoneIK(
             jRHip.f, jRHip.r, jRHip.z,
             jRAnkle.f, jRAnkle.r, jRAnkle.z,
-            1.0f, 0.06f, 0.12f,
-            0.388f, 0.378f,
+            1.0f, 0.07f, 0.14f,
+            0.420f, 0.415f,
             jRKnee, jRAnkle,
         )
 
-        // Shoulders counter-rotated cleanly with torso twist & slight turn bank
-        val shHalfW = 0.246f + activeBlend * 0.014f
+        // Broad angular industrial shoulders (0.302m half-width!)
+        val shHalfW = 0.302f + activeBlend * 0.014f
         val sinT = sin(twist)
         val cosT = cos(twist)
-        val shTiltZ = bankR * 0.14f
-        jLShoulder.set(jChest.f - sinT * shHalfW, jChest.r - cosT * shHalfW, chestZ - 0.012f + shTiltZ)
-        jRShoulder.set(jChest.f + sinT * shHalfW, jChest.r + cosT * shHalfW, chestZ - 0.012f - shTiltZ)
+        val shTiltZ = bankR * 0.16f
+        jLShoulder.set(jChest.f - sinT * shHalfW, jChest.r - cosT * shHalfW, chestZ - 0.010f + shTiltZ)
+        jRShoulder.set(jChest.f + sinT * shHalfW, jChest.r + cosT * shHalfW, chestZ - 0.010f - shTiltZ)
 
-        // Right hand anchored to match ProjectileSystem.fireFromMuzzle with restrained natural carry float
-        val rCarryF = pose.rightArmSwing * 0.022f
-        val rCarryZ = abs(pose.rightArmSwing) * 0.014f
-        val rHandF = 0.34f + activeBlend * 0.03f + rCarryF - recoil * 0.085f - reloadBell * 0.05f
-        val rHandR = 0.24f + jChest.r * 0.25f - reloadBell * 0.055f
-        val rHandZ = 1.13f + bob - pDrop * 0.78f + rCarryZ - activeBlend * 0.008f + recoil * 0.032f - reloadBell * 0.06f
+        // Right manipulator braced inward toward heavy autocannon muzzle line matching ProjectileSystem
+        val rCarryF = pose.rightArmSwing * 0.020f
+        val rCarryZ = abs(pose.rightArmSwing) * 0.012f
+        val rHandF = 0.35f + activeBlend * 0.025f + rCarryF - recoil * 0.088f - reloadBell * 0.045f
+        val rHandR = 0.255f + jChest.r * 0.20f - reloadBell * 0.055f
+        val rHandZ = 1.13f + bob - pDrop * 0.78f + rCarryZ - activeBlend * 0.008f + recoil * 0.030f - reloadBell * 0.055f
         jRHand.set(rHandF, rHandR, rHandZ)
 
-        // Natural opposite left arm swing with realistic elbow flexion peak on forward drive
         val lFwdDrive = max(0f, pose.leftArmSwing)
-        val lIdleF = jLShoulder.f + pose.leftArmSwing * 0.24f + 0.048f + activeBlend * 0.045f
-        val lIdleR = jLShoulder.r - (0.022f + activeBlend * 0.018f) + lFwdDrive * 0.018f
-        val lIdleZ = 0.875f + bob - pDrop * 0.72f + lFwdDrive * 0.145f + max(0f, -pose.leftArmSwing) * 0.065f + activeBlend * 0.035f
+        val lIdleF = jLShoulder.f + pose.leftArmSwing * 0.24f + 0.065f + activeBlend * 0.040f
+        val lIdleR = jLShoulder.r - (0.018f + activeBlend * 0.014f) + lFwdDrive * 0.015f
+        val lIdleZ = 0.915f + bob - pDrop * 0.72f + lFwdDrive * 0.135f + max(0f, -pose.leftArmSwing) * 0.055f + activeBlend * 0.030f
 
-        val magPull = sin((reload * 2f).coerceIn(0f, 1f) * PI.toFloat()) * 0.045f
+        val magPull = sin((reload * 2f).coerceIn(0f, 1f) * PI.toFloat()) * 0.048f
         val magWellF = rHandF + 0.16f
         val magWellR = rHandR - 0.05f
         val magWellZ = rHandZ - 0.085f - magPull
@@ -495,34 +473,28 @@ class CharacterArtwork {
             lIdleZ + (magWellZ - lIdleZ) * reloadBell,
         )
 
-        // Coherent elbow pole vectors (gentle rearward bend at idle, forward tuck on reload)
         solveTwoBoneIK(
             jLShoulder.f, jLShoulder.r, jLShoulder.z,
             jLHand.f, jLHand.r, jLHand.z,
-            -0.82f + reloadBell * 0.60f, -0.34f + reloadBell * 0.12f, -0.15f,
-            0.268f, 0.258f,
+            -0.80f + reloadBell * 0.58f, -0.44f + reloadBell * 0.14f, -0.18f,
+            0.295f, 0.275f,
             jLElbow, jLHand,
         )
         solveTwoBoneIK(
             jRShoulder.f, jRShoulder.r, jRShoulder.z,
             jRHand.f, jRHand.r, jRHand.z,
-            -0.78f, 0.48f, -0.22f,
-            0.278f, 0.264f,
+            -0.76f, 0.52f, -0.22f,
+            0.300f, 0.278f,
             jRElbow, jRHand,
         )
 
-        // Field carbine anchored cleanly to right hand & braced toward right shoulder
-        val gunPitch = recoil * 0.09f - reloadBell * 0.22f
-        jGunStock.set(rHandF - 0.28f, rHandR - 0.010f, rHandZ + 0.068f - gunPitch * 0.05f)
+        val gunPitch = recoil * 0.095f - reloadBell * 0.20f
+        jGunStock.set(rHandF - 0.27f, rHandR - 0.012f, rHandZ + 0.068f - gunPitch * 0.05f)
         jGunRear.set(rHandF - 0.03f, rHandR, rHandZ + 0.052f)
         jGunFront.set(rHandF + 0.36f, rHandR, rHandZ + 0.056f + gunPitch * 0.14f)
-        jGunMuzzle.set(rHandF + 0.62f, rHandR, rHandZ + 0.056f + gunPitch * 0.22f)
+        jGunMuzzle.set(rHandF + 0.61f, rHandR, rHandZ + 0.056f + gunPitch * 0.22f)
     }
 
-    /**
-     * Exact analytical 2-bone inverse kinematics solver keeping upper and lower segment
-     * lengths constant across every stride phase, turn angle, and reload transition.
-     */
     private fun solveTwoBoneIK(
         ax: Float, ay: Float, az: Float,
         tx: Float, ty: Float, tz: Float,
@@ -535,18 +507,16 @@ class CharacterArtwork {
         var dy = ty - ay
         var dz = tz - az
         val rawDist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
-        val minDist = abs(len1 - len2) + 0.012f
+        val minDist = abs(len1 - len2) + 0.014f
         val maxDist = (len1 + len2) * 0.992f
         val d = rawDist.coerceIn(minDist, maxDist)
 
         dx /= rawDist; dy /= rawDist; dz /= rawDist
         outEnd.set(ax + dx * d, ay + dy * d, az + dz * d)
 
-        // Law of cosines for mid-joint projection along bone axis and perpendicular bend plane
         val along = ((len1 * len1 - len2 * len2 + d * d) / (2f * d)).coerceIn(-len1, len1)
         val perp = sqrt(max(0f, len1 * len1 - along * along))
 
-        // Gram-Schmidt orthogonalize pole vector against bone direction
         val pDot = poleX * dx + poleY * dy + poleZ * dz
         var px = poleX - pDot * dx
         var py = poleY - pDot * dy
@@ -566,101 +536,213 @@ class CharacterArtwork {
     }
 
     // -------------------------------------------------------------------------
-    // Geometry Builders (Connected Stylized Low-Poly Human Volumes)
+    // Geometry Builders (Industrial Humanoid Mech)
     // -------------------------------------------------------------------------
-    private fun buildLegsAndBoots(pose: CharacterPose) {
-        buildLeg(jLHip, jLKnee, jLAnkle, sideSign = -1f, footPitch = pose.leftFootPitch)
-        buildLeg(jRHip, jRKnee, jRAnkle, sideSign = 1f, footPitch = pose.rightFootPitch)
+    private fun buildMechLegsAndFeet(pose: CharacterPose) {
+        buildMechLeg(jLHip, jLKnee, jLAnkle, sideSign = -1f, footPitch = pose.leftFootPitch)
+        buildMechLeg(jRHip, jRKnee, jRAnkle, sideSign = 1f, footPitch = pose.rightFootPitch)
     }
 
-    private fun buildLeg(
+    private fun buildMechLeg(
         hip: Vec3,
         knee: Vec3,
         ankle: Vec3,
         sideSign: Float,
         footPitch: Float,
     ) {
-        // Tapered hexagonal upper trouser thigh (hip -> knee)
+        // 1. Heavy charcoal rotary hip actuator drum
         emitTaperedPrism(
-            hip.f, hip.r, hip.z + 0.03f,
+            hip.f, hip.r - sideSign * 0.055f, hip.z,
+            hip.f, hip.r + sideSign * 0.068f, hip.z,
+            0.078f, 0.078f,
+            0.072f, 0.072f,
+            6, colCharcoal, 0.92f, edgeSubtle, 0.002f, capStart = true, capEnd = true,
+        )
+
+        // 2. Inner brushed-silver hydraulic femur strut + rear actuator rod
+        emitTaperedPrism(
+            hip.f, hip.r, hip.z - 0.01f,
+            knee.f, knee.r, knee.z + 0.01f,
+            0.064f, 0.062f,
+            0.056f, 0.054f,
+            6, colCharcoalDark, 0.90f, edgeNone, 0f, capStart = false, capEnd = false,
+        )
+        emitTaperedPrism(
+            hip.f - 0.048f, hip.r + sideSign * 0.036f, hip.z - 0.03f,
+            knee.f - 0.045f, knee.r + sideSign * 0.032f, knee.z + 0.03f,
+            0.020f, 0.020f,
+            0.016f, 0.016f,
+            4, colSteel, 1.02f, edgeNone, 0.002f, capStart = true, capEnd = true,
+        )
+
+        // 3. Layered angular industrial-yellow thigh armor shield + scuffed metallic lower lip
+        val thMidAF = hip.f + (knee.f - hip.f) * 0.14f
+        val thMidAR = hip.r + (knee.r - hip.r) * 0.14f
+        val thMidAZ = hip.z + (knee.z - hip.z) * 0.14f
+        val thMidBF = hip.f + (knee.f - hip.f) * 0.80f
+        val thMidBR = hip.r + (knee.r - hip.r) * 0.80f
+        val thMidBZ = hip.z + (knee.z - hip.z) * 0.80f
+        emitTaperedPrism(
+            thMidAF, thMidAR, thMidAZ,
+            thMidBF, thMidBR, thMidBZ,
+            0.116f, 0.106f,
+            0.094f, 0.088f,
+            4, colMechYellow, 0.99f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+        )
+        // Outer charcoal & silver thigh wear/seam brace
+        val thMidF = (thMidAF + thMidBF) * 0.5f
+        val thMidR = (thMidAR + thMidBR) * 0.5f
+        val thMidZ = (thMidAZ + thMidBZ) * 0.5f
+        emitOrientedBoxLocal(
+            thMidF, thMidR + sideSign * 0.096f, thMidZ,
+            0.056f, 0.018f, 0.072f,
+            0.050f, 0.016f,
+            colCharcoalPanel, 0.97f, edgeSubtle, 0.006f,
+        )
+        // Subtle metallic edge scratch strip along thigh shield
+        emitOrientedBoxLocal(
+            thMidF + 0.052f, thMidR + sideSign * 0.068f, thMidZ - 0.052f,
+            0.022f, 0.016f, 0.014f,
+            0.020f, 0.014f,
+            colSteelBright, 1.05f, edgeNone, 0.008f,
+        )
+
+        // 4. Clearly articulated mechanical knee: charcoal housing, silver axle pins & angled yellow knee guard
+        emitTaperedPrism(
+            knee.f, knee.r - sideSign * 0.082f, knee.z,
+            knee.f, knee.r + sideSign * 0.082f, knee.z,
+            0.070f, 0.070f,
+            0.070f, 0.070f,
+            6, colCharcoal, 0.94f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+        )
+        emitTaperedPrism(
+            knee.f, knee.r - sideSign * 0.090f, knee.z,
+            knee.f, knee.r + sideSign * 0.090f, knee.z,
+            0.036f, 0.036f,
+            0.036f, 0.036f,
+            6, colSteelBright, 1.04f, edgeSubtle, 0.006f, capStart = true, capEnd = true,
+        )
+        emitOrientedBoxLocal(
+            knee.f + 0.062f, knee.r, knee.z + 0.008f,
+            0.034f, 0.068f, 0.064f,
+            0.026f, 0.056f,
+            colMechYellowHi, 1.03f, edgeSubtle, 0.008f,
+        )
+        // Weathered dark bumper lip at knee top
+        emitOrientedBoxLocal(
+            knee.f + 0.072f, knee.r, knee.z + 0.064f,
+            0.020f, 0.052f, 0.012f,
+            0.016f, 0.046f,
+            colSteel, 1.04f, edgeNone, 0.010f,
+        )
+
+        // 5. Armored mechanical shin / greave + visible silver lower hydraulic damper
+        emitTaperedPrism(
             knee.f, knee.r, knee.z - 0.01f,
-            0.106f, 0.102f,
-            0.078f, 0.076f,
-            6, colOliveMid, 0.94f, edgeNone, 0f, capStart = true, capEnd = true,
+            ankle.f, ankle.r, ankle.z + 0.02f,
+            0.056f, 0.054f,
+            0.048f, 0.046f,
+            6, colCharcoalDark, 0.90f, edgeNone, 0f, capStart = false, capEnd = false,
         )
-
-        // Small lateral cargo pocket wedge on outer thigh (subtle layered detail)
-        val pkF = hip.f + (knee.f - hip.f) * 0.42f
-        val pkR = hip.r + (knee.r - hip.r) * 0.42f
-        val pkZ = hip.z + (knee.z - hip.z) * 0.42f
-        emitOrientedBoxLocal(
-            pkF, pkR + sideSign * 0.088f, pkZ,
-            0.052f, 0.018f, 0.068f,
-            0.044f, 0.016f,
-            colOliveDark, 0.95f, edgeSubtle, 0.004f,
-        )
-
-        // Lower trouser calf (knee -> boot collar)
+        // Rear silver calf hydraulic piston rod
         emitTaperedPrism(
-            knee.f, knee.r, knee.z + 0.015f,
-            ankle.f, ankle.r, ankle.z + 0.05f,
-            0.076f, 0.074f,
-            0.062f, 0.060f,
-            6, colOlive, 0.90f, edgeNone, 0f, capStart = true, capEnd = true,
+            knee.f - 0.058f, knee.r, knee.z - 0.03f,
+            ankle.f - 0.052f, ankle.r, ankle.z + 0.04f,
+            0.020f, 0.020f,
+            0.018f, 0.018f,
+            4, colSteel, 1.02f, edgeNone, 0.003f, capStart = true, capEnd = true,
         )
-
-        // Faceted warm-brown leather knee patch wrapping forward knee joint (zero gap when bent!)
+        // Heavy yellow & charcoal lower shin plate
+        val grAF = knee.f + (ankle.f - knee.f) * 0.18f
+        val grAZ = knee.z + (ankle.z - knee.z) * 0.18f
+        val grBF = knee.f + (ankle.f - knee.f) * 0.84f
+        val grBZ = knee.z + (ankle.z - knee.z) * 0.84f
+        emitTaperedPrism(
+            grAF, knee.r, grAZ,
+            grBF, ankle.r, grBZ,
+            0.088f, 0.084f,
+            0.072f, 0.068f,
+            4, colCharcoalPanel, 0.97f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+        )
         emitOrientedBoxLocal(
-            knee.f + 0.042f, knee.r, knee.z - 0.005f,
-            0.038f, 0.062f, 0.058f,
-            0.034f, 0.056f,
-            colBrown, 0.98f, edgeSubtle, 0.006f,
+            (grAF + grBF) * 0.5f + 0.050f, ankle.r, (grAZ + grBZ) * 0.5f + 0.01f,
+            0.024f, 0.056f, 0.092f,
+            0.022f, 0.048f,
+            colMechYellowWear, 0.99f, edgeSubtle, 0.006f,
         )
 
-        // Real ankle pitch (+ = toe-down plantarflexion push-off, - = toe-up dorsiflexion heel-strike)
-        val clampedPitch = footPitch.coerceIn(-0.28f, 0.36f)
+        // 6. Clearly articulated ankle cylinder + Heavy Grounded Industrial Feet with Visible Soles!
+        val clampedPitch = footPitch.coerceIn(-0.26f, 0.32f)
         val bootBaseZ = max(0f, ankle.z - 0.115f)
-        val heelF = ankle.f - 0.082f
-        val toeF = ankle.f + 0.155f
+        val heelF = ankle.f - 0.105f
+        val toeF = ankle.f + 0.180f
         val heelLift = max(0f, clampedPitch * 0.085f)
         val toeLift = max(0f, -clampedPitch * 0.155f)
         val heelSoleZ = bootBaseZ + heelLift
         val toeSlopeDelta = toeLift - heelLift
 
-        // Boot leather ankle cuff collar tilted subtly with calf -> ankle alignment
-        val calfF = ankle.f + (knee.f - ankle.f) * 0.14f
+        // Metallic silver rotary ankle joint drum
         emitTaperedPrism(
-            calfF, ankle.r, ankle.z + 0.105f,
-            ankle.f, ankle.r, ankle.z - 0.015f + heelLift * 0.4f,
-            0.068f, 0.068f,
-            0.074f, 0.071f,
-            6, colBrownLight, 0.96f, edgeSubtle, 0.004f, capStart = true, capEnd = true,
+            ankle.f, ankle.r - sideSign * 0.076f, ankle.z + 0.015f,
+            ankle.f, ankle.r + sideSign * 0.076f, ankle.z + 0.015f,
+            0.044f, 0.044f,
+            0.044f, 0.044f,
+            6, colSteel, 1.03f, edgeSubtle, 0.006f, capStart = true, capEnd = true,
         )
 
-        // Thick espresso lug sole slab pitching smoothly from heel-strike to toe-off
+        // Thick visible heavy rubber/steel treaded sole slab (tall enough to read cleanly at gameplay zoom!)
         emitFrustumBox(
             heelF, toeF,
-            ankle.r - 0.076f, ankle.r + 0.076f,
-            heelSoleZ, heelSoleZ + 0.042f,
+            ankle.r - 0.096f, ankle.r + 0.096f,
+            heelSoleZ, heelSoleZ + 0.054f,
             heelF + 0.006f, toeF - 0.004f,
-            ankle.r - 0.074f, ankle.r + 0.074f,
-            colBrownDark, 0.84f, edgeCrisp, 0.003f,
+            ankle.r - 0.092f, ankle.r + 0.092f,
+            colCharcoalDark, 0.88f, edgeCrisp, 0.004f,
             topExtraZ = toeSlopeDelta,
         )
-
-        // Sculpted brown leather boot upper + angled toe wedge
+        // Brushed steel mid-sole wear trim band right above the dark tread sole
         emitFrustumBox(
             heelF + 0.008f, toeF - 0.008f,
-            ankle.r - 0.070f, ankle.r + 0.070f,
-            heelSoleZ + 0.040f, ankle.z + 0.005f + heelLift * 0.35f,
-            heelF + 0.020f, ankle.f + 0.078f,
-            ankle.r - 0.056f, ankle.r + 0.056f,
-            colBrown, 0.96f, edgeSubtle, 0.005f,
-            topExtraZ = toeSlopeDelta * 0.65f,
+            ankle.r - 0.088f, ankle.r + 0.088f,
+            heelSoleZ + 0.052f, heelSoleZ + 0.070f,
+            heelF + 0.010f, toeF - 0.010f,
+            ankle.r - 0.084f, ankle.r + 0.084f,
+            colSteelDark, 0.96f, edgeSubtle, 0.005f,
+            topExtraZ = toeSlopeDelta * 0.90f,
+        )
+
+        // Heavy yellow & charcoal armored foot bridge + reinforced toe claw guard
+        emitFrustumBox(
+            heelF + 0.012f, toeF - 0.045f,
+            ankle.r - 0.078f, ankle.r + 0.078f,
+            heelSoleZ + 0.068f, ankle.z + 0.022f + heelLift * 0.35f,
+            heelF + 0.022f, ankle.f + 0.078f,
+            ankle.r - 0.066f, ankle.r + 0.066f,
+            colMechYellow, 0.99f, edgeSubtle, 0.006f,
+            topExtraZ = toeSlopeDelta * 0.60f,
+        )
+        // Heavy dual-plate charcoal toe claw block
+        emitFrustumBox(
+            toeF - 0.058f, toeF + 0.014f,
+            ankle.r - 0.082f, ankle.r + 0.082f,
+            heelSoleZ + 0.054f + toeSlopeDelta * 0.72f, heelSoleZ + 0.112f + toeSlopeDelta * 0.80f,
+            toeF - 0.050f, toeF - 0.008f,
+            ankle.r - 0.068f, ankle.r + 0.068f,
+            colCharcoal, 0.96f, edgeCrisp, 0.007f,
+            topExtraZ = toeSlopeDelta * 0.25f,
+        )
+        // Rear metallic heel stabilizer claw
+        emitFrustumBox(
+            heelF - 0.022f, heelF + 0.032f,
+            ankle.r - 0.068f, ankle.r + 0.068f,
+            heelSoleZ + 0.024f, heelSoleZ + 0.092f,
+            heelF - 0.012f, heelF + 0.032f,
+            ankle.r - 0.058f, ankle.r + 0.058f,
+            colCharcoalPanel, 0.94f, edgeSubtle, 0.005f,
         )
     }
 
-    private fun buildTorsoAndLayers(
+    private fun buildMechTorsoAndShoulders(
         twist: Float,
         lean: Float,
         bob: Float,
@@ -673,371 +755,271 @@ class CharacterArtwork {
         val waistZ = jWaist.z
         val chestZ = jChest.z
         val chestR = jChest.r
-        val clothLagF = pose.clothLagF
-        val clothLagR = pose.clothLagR
-
-        // 1. Pelvis / lower tunic base (connects shifted hips cleanly to waist)
-        emitTwistedFrustum(
-            0f, pelvisZ - 0.08f, 0.125f, 0.172f, pelvisYaw,
-            jWaist.f, waistZ + 0.01f, 0.122f, 0.180f, twist * 0.45f,
-            colOliveDark, 0.91f, edgeNone, 0f,
-            centerR0 = pelvisR, centerR1 = jWaist.r,
-        )
-
-        // 2. Layered split desert tunic skirt / coattails (stride flare + delayed cloth lag)
-        val flapFlareL = 0.012f + max(0f, -pose.leftLegSwing) * 0.040f
-        val flapFlareR = 0.012f + max(0f, -pose.rightLegSwing) * 0.040f
-        val flapFrontL = 0.015f + max(0f, pose.leftLegSwing) * 0.052f
-        val flapFrontR = 0.015f + max(0f, pose.rightLegSwing) * 0.052f
-        val hemZ = pelvisZ - 0.115f
-        val hemTopZ = pelvisZ + 0.045f
-        // Front left & right layered hem panels (dark olive with warm sandstone lower border)
-        emitFabricFlap(
-            0.126f, pelvisR - 0.02f, hemTopZ,
-            0.126f, pelvisR - 0.174f, hemTopZ,
-            0.130f + flapFrontL + clothLagF * 0.4f, pelvisR - 0.186f + clothLagR * 0.4f, hemZ,
-            0.130f + flapFrontL * 0.7f + clothLagF * 0.4f, pelvisR - 0.024f + clothLagR * 0.4f, hemZ,
-            colOlive, colSandstoneTrim, 0.95f,
-        )
-        emitFabricFlap(
-            0.126f, pelvisR + 0.174f, hemTopZ,
-            0.126f, pelvisR + 0.02f, hemTopZ,
-            0.130f + flapFrontR * 0.7f + clothLagF * 0.4f, pelvisR + 0.024f + clothLagR * 0.4f, hemZ,
-            0.130f + flapFrontR + clothLagF * 0.4f, pelvisR + 0.186f + clothLagR * 0.4f, hemZ,
-            colOlive, colSandstoneTrim, 0.95f,
-        )
-        // Rear tailored coattail panel
-        emitFabricFlap(
-            -0.124f, pelvisR - 0.174f, hemTopZ,
-            -0.124f, pelvisR + 0.174f, hemTopZ,
-            -0.134f - max(flapFlareL, flapFlareR) + clothLagF * 0.55f, pelvisR + 0.186f + clothLagR * 0.55f, hemZ - 0.010f,
-            -0.134f - max(flapFlareL, flapFlareR) + clothLagF * 0.55f, pelvisR - 0.186f + clothLagR * 0.55f, hemZ - 0.010f,
-            colOliveDark, colSandstoneTrim, 0.88f,
-        )
-
-        // 3. Main athletic tapered torso (dark olive field tunic)
-        val chestHalfR = 0.236f + activeBlend * 0.012f
-        val chestHalfF = 0.146f
-        emitTwistedFrustum(
-            jWaist.f, waistZ - 0.01f, 0.122f, 0.184f, twist * 0.45f,
-            jChest.f, chestZ + 0.09f, chestHalfF, chestHalfR, twist,
-            colOlive, 0.98f, edgeNone, 0f,
-            centerR0 = jWaist.r, centerR1 = chestR,
-        )
-
-        // 4. Warm brown utility belt + brass front buckle + hip satchel & muted teal cloth tab
-        emitTwistedFrustum(
-            jPelvis.f + 0.01f, pelvisZ + 0.035f, 0.138f, 0.196f, pelvisYaw * 0.65f,
-            jPelvis.f + 0.018f, pelvisZ + 0.115f, 0.136f, 0.194f, pelvisYaw * 0.35f + twist * 0.25f,
-            colBrownDark, 0.96f, edgeSubtle, 0.006f,
-            centerR0 = pelvisR, centerR1 = pelvisR * 0.94f + jWaist.r * 0.06f,
-        )
-        // Small front brass buckle
-        emitOrientedBoxLocal(
-            jPelvis.f + 0.148f, pelvisR, pelvisZ + 0.075f,
-            0.016f, 0.038f, 0.030f,
-            0.015f, 0.034f,
-            colBrass, 1.04f, edgeSubtle, 0.012f,
-        )
-        // Right-side leather hip satchel pouch
-        emitOrientedBoxLocal(
-            jPelvis.f - 0.01f, pelvisR + 0.212f, pelvisZ + 0.02f,
-            0.068f, 0.042f, 0.076f,
-            0.064f, 0.038f,
-            colBrown, 0.97f, edgeSubtle, 0.009f,
-        )
-        emitOrientedBoxLocal(
-            jPelvis.f - 0.01f, pelvisR + 0.255f, pelvisZ + 0.052f,
-            0.022f, 0.008f, 0.016f,
-            0.020f, 0.007f,
-            colBrass, 1.05f, edgeNone, 0.014f,
-        )
-        // Left-side muted teal explorer sash-tab with subtle delayed cloth swing
-        val tabSwing = pose.scarfFlutter * 0.24f + pose.leftLegSwing * 0.045f
-        emitDoubleQuad(
-            jPelvis.f + 0.05f, pelvisR - 0.205f, pelvisZ + 0.055f,
-            jPelvis.f - 0.04f, pelvisR - 0.205f, pelvisZ + 0.055f,
-            jPelvis.f - 0.055f - tabSwing + clothLagF * 0.65f, pelvisR - 0.228f + clothLagR * 0.65f, pelvisZ - 0.145f,
-            jPelvis.f + 0.038f - tabSwing * 0.7f + clothLagF * 0.55f, pelvisR - 0.224f + clothLagR * 0.55f, pelvisZ - 0.135f,
-            colTeal, 0.98f, edgeSubtle, 0.010f,
-        )
-
-        // 5. Layered warm sandstone desert shoulder mantle / short asymmetric poncho-shawl
-        val mTopZ = chestZ + 0.105f
-        val mMidZ = chestZ - 0.032f
-        val mFrontTipZ = chestZ - 0.165f
         val sinT = sin(twist)
         val cosT = cos(twist)
 
-        // Helper shifts point from un-twisted torso frame by twist & lateral chest shift
         fun rotF(f: Float, r: Float): Float = jChest.f + f * cosT + r * sinT
         fun rotR(f: Float, r: Float): Float = chestR - f * sinT + r * cosT
 
-        // Mantle collar base wrap
+        // 1. Armored Charcoal Pelvis Block & Hydraulic Waist Turret Ring
         emitTwistedFrustum(
-            jChest.f, chestZ + 0.03f, chestHalfF + 0.016f, chestHalfR + 0.018f, twist,
-            jNeckBase.f, mTopZ + 0.01f, 0.120f, 0.148f, twist * 0.9f,
-            colSandstone, 1.00f, edgeSubtle, 0.007f,
-            centerR0 = chestR, centerR1 = jNeckBase.r,
+            0f, pelvisZ - 0.075f, 0.145f, 0.205f, pelvisYaw,
+            jWaist.f, waistZ + 0.02f, 0.125f, 0.180f, twist * 0.45f,
+            colCharcoal, 0.92f, edgeCrisp, 0f,
+            centerR0 = pelvisR, centerR1 = jWaist.r,
         )
-
-        // Sculpted symmetric V-pointed front mantle drape with muted-teal border trim
-        emitFabricFlap(
-            rotF(0.144f, -0.228f), rotR(0.144f, -0.228f), chestZ + 0.055f,
-            rotF(0.156f, 0.0f), rotR(0.156f, 0.0f), chestZ + 0.055f,
-            rotF(0.176f, 0.0f), rotR(0.176f, 0.0f), mFrontTipZ - 0.015f,
-            rotF(0.168f, -0.236f), rotR(0.168f, -0.236f), mMidZ - 0.045f,
-            colSandstone, colTeal, 0.99f,
+        // Armored yellow codpiece / front pelvic stabilizer plate
+        emitOrientedBoxLocal(
+            0.142f, pelvisR, pelvisZ - 0.015f,
+            0.032f, 0.088f, 0.086f,
+            0.028f, 0.096f,
+            colMechYellowWear, 0.97f, edgeSubtle, 0.006f,
         )
-        emitFabricFlap(
-            rotF(0.156f, 0.0f), rotR(0.156f, 0.0f), chestZ + 0.055f,
-            rotF(0.144f, 0.228f), rotR(0.144f, 0.228f), chestZ + 0.055f,
-            rotF(0.168f, 0.236f), rotR(0.168f, 0.236f), mMidZ - 0.045f,
-            rotF(0.176f, 0.0f), rotR(0.176f, 0.0f), mFrontTipZ - 0.015f,
-            colSandstone, colTeal, 0.99f,
+        // Metallic silver rotary waist bearing collar
+        emitTwistedFrustum(
+            jWaist.f * 0.72f, waistZ - 0.022f, 0.132f, 0.188f, twist * 0.4f,
+            jWaist.f * 0.90f, waistZ + 0.028f, 0.136f, 0.194f, twist * 0.55f,
+            colSteelDark, 0.98f, edgeSubtle, 0.004f,
+            centerR0 = jWaist.r, centerR1 = jWaist.r,
         )
-
-        // Rear shorter shoulder mantle (tucks cleanly above the leather backpack!)
-        emitFabricFlap(
-            rotF(-0.146f, -0.226f), rotR(-0.146f, -0.226f), chestZ + 0.058f,
-            rotF(-0.146f, 0.226f), rotR(-0.146f, 0.226f), chestZ + 0.058f,
-            rotF(-0.166f, 0.205f), rotR(-0.166f, 0.205f), chestZ - 0.042f,
-            rotF(-0.166f, -0.205f), rotR(-0.166f, -0.205f), chestZ - 0.042f,
-            colSandstone, colSandstoneTrim, 0.94f,
+        // Front silver waist latch + subtle industrial waist pouches/ammo canisters
+        emitOrientedBoxLocal(
+            jWaist.f + 0.146f, jWaist.r, waistZ + 0.005f,
+            0.020f, 0.058f, 0.034f,
+            0.018f, 0.050f,
+            colSteelBright, 1.03f, edgeSubtle, 0.009f,
         )
-
-        // Left & right draped shoulder mantle caps wrapping smoothly with subtle delayed cloth lag
-        val lFlapSwing = pose.leftArmSwing * 0.028f + clothLagF * 0.45f
-        val rFlapSwing = pose.rightArmSwing * 0.016f + clothLagF * 0.35f
-        emitDoubleQuad(
-            rotF(0.132f, -0.170f), rotR(0.132f, -0.170f), chestZ + 0.095f,
-            rotF(-0.126f, -0.170f), rotR(-0.126f, -0.170f), chestZ + 0.095f,
-            rotF(-0.122f + lFlapSwing, -0.296f), rotR(-0.122f + lFlapSwing, -0.296f) + clothLagR * 0.35f, chestZ - 0.036f,
-            rotF(0.130f + lFlapSwing, -0.296f), rotR(0.130f + lFlapSwing, -0.296f) + clothLagR * 0.35f, chestZ - 0.036f,
-            colSandstone, 1.00f, edgeSubtle, 0.008f,
-        )
-        emitDoubleQuad(
-            rotF(-0.126f, 0.170f), rotR(-0.126f, 0.170f), chestZ + 0.095f,
-            rotF(0.132f, 0.170f), rotR(0.132f, 0.170f), chestZ + 0.095f,
-            rotF(0.130f + rFlapSwing, 0.296f), rotR(0.130f + rFlapSwing, 0.296f) + clothLagR * 0.35f, chestZ - 0.036f,
-            rotF(-0.122f + rFlapSwing, 0.296f), rotR(-0.122f + rFlapSwing, 0.296f) + clothLagR * 0.35f, chestZ - 0.036f,
-            colSandstone, 1.00f, edgeSubtle, 0.008f,
-        )
-
-        // 6. Warm brown leather backpack harness straps across chest + brass slider buckles
         for (side in -1..1 step 2) {
-            val sr = side * 0.126f
-            // Upper strap hugging over shoulder top toward pack (t along -fwd -> u=up, v=right)
-            emitTaperedPrism(
-                rotF(0.145f, sr), rotR(0.145f, sr), chestZ + 0.088f,
-                rotF(-0.155f, sr * 0.96f), rotR(-0.155f, sr * 0.96f), chestZ + 0.082f,
-                0.028f, 0.011f,
-                0.028f, 0.011f,
-                4, colBrownLight, 0.99f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
-            )
-            // Front descending strap over sandstone mantle down toward belt
-            emitTaperedPrism(
-                rotF(0.168f, sr), rotR(0.168f, sr), chestZ + 0.072f,
-                rotF(0.148f, sr * 0.92f), rotR(0.148f, sr * 0.92f), pelvisZ + 0.10f,
-                0.015f, 0.026f,
-                0.015f, 0.026f,
-                4, colBrown, 0.98f, edgeSubtle, 0.011f, capStart = false, capEnd = false,
-            )
-            // Small brass slider buckle on front strap
             emitOrientedBoxLocal(
-                rotF(0.186f, sr), rotR(0.186f, sr), chestZ - 0.04f,
-                0.010f, 0.028f, 0.022f,
-                0.009f, 0.026f,
-                colBrass, 1.05f, edgeNone, 0.015f,
+                jPelvis.f - 0.01f, pelvisR + side * 0.218f, pelvisZ + 0.042f,
+                0.072f, 0.038f, 0.068f,
+                0.068f, 0.034f,
+                colCharcoalPanel, 0.96f, edgeSubtle, 0.007f,
             )
-        }
-        // Cross sternum cinch strap (thin warm brown leather)
-        emitTaperedPrism(
-            rotF(0.182f, -0.125f), rotR(0.182f, -0.125f), chestZ - 0.038f,
-            rotF(0.182f, 0.125f), rotR(0.182f, 0.125f), chestZ - 0.038f,
-            0.012f, 0.014f,
-            0.012f, 0.014f,
-            4, colBrownDark, 0.98f, edgeNone, 0.014f, capStart = false, capEnd = false,
-        )
-
-        // 7. Muted teal draped neck cowl / scarf + fluttering 2-segment cloth tail
-        emitTwistedFrustum(
-            jNeckBase.f, chestZ + 0.078f, 0.118f, 0.144f, twist * 0.8f,
-            jNeckBase.f + 0.008f, jNeckBase.z + 0.056f, 0.104f, 0.126f, twist * 0.6f,
-            colTeal, 1.02f, edgeSubtle, 0.010f,
-            centerR0 = chestR, centerR1 = jNeckBase.r,
-        )
-        // Secondary sunlit front fold on scarf
-        emitTwistedFrustum(
-            jNeckBase.f + 0.016f, chestZ + 0.092f, 0.108f, 0.130f, twist * 0.7f,
-            jNeckBase.f + 0.018f, jNeckBase.z + 0.030f, 0.104f, 0.122f, twist * 0.6f,
-            colTealLight, 1.02f, edgeNone, 0.012f,
-            centerR0 = chestR, centerR1 = jNeckBase.r,
-        )
-
-        // Dynamic scarf tail trailing behind collar using spring-damped scarfLag & traveling flutter
-        val lagLocalF = pose.scarfLagX * fwdX + pose.scarfLagY * fwdY
-        val lagLocalR = pose.scarfLagX * rightX + pose.scarfLagY * rightY
-        val sF0 = rotF(-0.115f, -0.055f)
-        val sR0 = rotR(-0.115f, -0.055f)
-        val sZ0 = jNeckBase.z + 0.015f
-        val sF1 = sF0 - 0.14f + lagLocalF * 0.36f
-        val sR1 = sR0 - 0.03f + lagLocalR * 0.36f + pose.scarfFlutter * 0.28f
-        val sZ1 = sZ0 - 0.12f + abs(pose.scarfFlutter) * 0.08f
-        val sF2 = sF1 - 0.14f + lagLocalF * 0.38f
-        val sR2 = sR1 - 0.02f + lagLocalR * 0.38f + pose.scarfFlutter * 0.56f
-        val sZ2 = sZ1 - 0.14f + pose.scarfFlutter * 0.14f
-
-        emitDoubleQuad(
-            sF0, sR0 - 0.038f, sZ0,
-            sF0, sR0 + 0.038f, sZ0,
-            sF1, sR1 + 0.048f, sZ1,
-            sF1, sR1 - 0.048f, sZ1,
-            colTeal, 1.00f, edgeSubtle, 0.008f,
-        )
-        emitDoubleQuad(
-            sF1, sR1 - 0.048f, sZ1,
-            sF1, sR1 + 0.048f, sZ1,
-            sF2, sR2 + 0.034f, sZ2,
-            sF2, sR2 - 0.034f, sZ2,
-            colTealDeep, 0.96f, edgeSubtle, 0.008f,
-        )
-
-        // Subtle neck skin column rising into sculpted head
-        emitTaperedPrism(
-            jNeckBase.f, jNeckBase.r, jNeckBase.z + 0.01f,
-            jHead.f - 0.01f, jHead.r, jHead.z - 0.08f,
-            0.068f, 0.066f,
-            0.062f, 0.060f,
-            6, colSkin, 0.88f, edgeNone, 0f, capStart = false, capEnd = true,
-        )
-    }
-
-    private fun buildBackpack(twist: Float, lean: Float, bob: Float, pose: CharacterPose) {
-        val bounce = pose.backpackBounce
-        val pDrop = pose.pelvisDropMeters
-        val leanFwd = lean * 0.24f
-        val swayR = jChest.r + pose.backpackSwayR
-        val swayTopR = swayR + pose.backpackRoll * 0.18f
-        val baseF = -0.140f + leanFwd * 0.55f + pose.backpackLagF
-        val packBackF = baseF - 0.195f
-        val packBotZ = 0.990f + bob - pDrop * 0.88f + bounce * 0.85f
-        val packTopZ = 1.400f + bob - pDrop * 0.84f + bounce
-
-        // Main chamfered warm-brown leather expedition pack (connected tightly against upper back)
-        emitFrustumBox(
-            packBackF, baseF,
-            swayR - 0.195f, swayR + 0.195f,
-            packBotZ, packTopZ,
-            packBackF + 0.022f, baseF,
-            swayTopR - 0.178f, swayTopR + 0.178f,
-            colBrown, 0.96f, edgeSubtle, 0.002f,
-        )
-
-        // Slightly overhanging angled leather top storm flap
-        emitFrustumBox(
-            packBackF - 0.016f, baseF + 0.010f,
-            swayTopR - 0.204f, swayTopR + 0.204f,
-            packTopZ - 0.115f, packTopZ + 0.018f,
-            packBackF + 0.010f, baseF + 0.010f,
-            swayTopR - 0.184f, swayTopR + 0.184f,
-            colBrownLight, 1.00f, edgeSubtle, 0.005f,
-        )
-
-        // Lower rear leather utility pocket
-        emitFrustumBox(
-            packBackF - 0.056f, packBackF + 0.004f,
-            swayR - 0.132f, swayR + 0.132f,
-            packBotZ + 0.035f, packBotZ + 0.195f,
-            packBackF - 0.046f, packBackF + 0.004f,
-            swayR - 0.122f, swayR + 0.122f,
-            colBrownLight, 0.97f, edgeSubtle, 0.006f,
-        )
-
-        // Twin vertical espresso leather cinch straps + brass buckles
-        for (side in -1..1 step 2) {
-            val sr = side * 0.105f
-            emitFrustumBox(
-                packBackF - 0.064f, packBackF - 0.010f,
-                swayR + sr - 0.022f, swayR + sr + 0.022f,
-                packBotZ + 0.025f, packTopZ + 0.012f,
-                packBackF - 0.026f, packBackF + 0.008f,
-                swayTopR + sr - 0.022f, swayTopR + sr + 0.022f,
-                colBrownDark, 0.96f, edgeNone, 0.008f,
-            )
-            // Small brass cinch buckle
             emitOrientedBoxLocal(
-                packBackF - 0.036f, swayTopR + sr, packTopZ - 0.112f,
-                0.012f, 0.028f, 0.024f,
-                0.010f, 0.025f,
-                colBrass, 1.05f, edgeNone, 0.011f,
+                jPelvis.f - 0.01f, pelvisR + side * 0.258f, pelvisZ + 0.062f,
+                0.044f, 0.008f, 0.018f,
+                0.040f, 0.006f,
+                colMechYellow, 1.01f, edgeNone, 0.009f,
             )
         }
 
-        // Compact dark-olive rolled bedroll strapped horizontally across top of pack
-        val rollZ = packTopZ + 0.068f
-        val rollF = packBackF + 0.095f
-        emitTaperedPrism(
-            rollF, swayTopR - 0.215f, rollZ,
-            rollF, swayTopR + 0.215f, rollZ,
-            0.072f, 0.068f,
-            0.072f, 0.068f,
-            8, colOliveMid, 0.98f, edgeSubtle, 0.005f, capStart = true, capEnd = true,
+        // 2. Substantial Armored Torso Core (thick charcoal frame + layered yellow hull cowl)
+        val chestHalfR = 0.268f + activeBlend * 0.010f
+        val chestHalfF = 0.192f
+        emitTwistedFrustum(
+            jWaist.f, waistZ + 0.015f, 0.142f, 0.192f, twist * 0.45f,
+            jChest.f, chestZ + 0.110f, chestHalfF, chestHalfR, twist,
+            colCharcoal, 0.96f, edgeCrisp, 0.002f,
+            centerR0 = jWaist.r, centerR1 = chestR,
         )
-        // Twin warm-brown tie bands securing the bedroll
-        for (side in -1..1 step 2) {
-            val rr = side * 0.125f
-            emitTaperedPrism(
-                rollF, swayTopR + rr - 0.016f, rollZ,
-                rollF, swayTopR + rr + 0.016f, rollZ,
-                0.077f, 0.073f,
-                0.077f, 0.073f,
-                8, colBrownDark, 0.96f, edgeNone, 0.008f, capStart = false, capEnd = false,
+
+        // Heavy layered industrial-yellow front chestplate cowl (angled armor hull with seam bevels)
+        emitTwistedFrustum(
+            jChest.f + 0.025f, waistZ + 0.065f, 0.144f, 0.212f, twist * 0.65f,
+            jChest.f + 0.022f, chestZ + 0.098f, chestHalfF + 0.012f, chestHalfR + 0.008f, twist,
+            colMechYellow, 1.01f, edgeCrisp, 0.005f,
+            centerR0 = chestR, centerR1 = chestR,
+        )
+
+        // Sloped top armored collar deck (yellow highlight hood + charcoal cooling louver vents)
+        emitTwistedFrustum(
+            jChest.f + 0.012f, chestZ + 0.072f, chestHalfF, chestHalfR, twist,
+            jNeckBase.f, chestZ + 0.148f, 0.146f, 0.205f, twist * 0.95f,
+            colMechYellowHi, 1.03f, edgeSubtle, 0.007f,
+            centerR0 = chestR, centerR1 = jNeckBase.r,
+        )
+
+        // Front Sternum Industrial Vent Grille, Scuff Wear Bar & Restrained Diagnostic LED
+        val frontF = rotF(0.202f, 0f)
+        val frontR = rotR(0.202f, 0f)
+        // Charcoal armored sternum hatch
+        emitOrientedBoxLocal(
+            frontF, frontR, chestZ + 0.005f,
+            0.022f, 0.118f, 0.104f,
+            0.018f, 0.106f,
+            colCharcoalDark, 0.94f, edgeCrisp, 0.010f,
+        )
+        // Horizontal brushed-silver louver slats & seam plate
+        for (slat in -1..1) {
+            emitOrientedBoxLocal(
+                frontF + 0.018f, frontR, chestZ + 0.005f + slat * 0.032f,
+                0.008f, 0.092f, 0.010f,
+                0.006f, 0.088f,
+                colSteel, 1.02f, edgeNone, 0.013f,
             )
         }
-
-        // Muted-teal enamel field canteen strapped to the pack's right flank (asymmetric color accent!)
-        val canR = swayR + 0.236f
-        val canF = packBackF + 0.115f
-        emitTaperedPrism(
-            canF, canR, packBotZ + 0.07f,
-            canF, canR, packBotZ + 0.245f,
-            0.048f, 0.044f,
-            0.048f, 0.044f,
-            6, colTealLight, 1.00f, edgeSubtle, 0.006f, capStart = true, capEnd = true,
-        )
-        emitTaperedPrism(
-            canF, canR, packBotZ + 0.245f,
-            canF, canR, packBotZ + 0.278f,
-            0.022f, 0.022f,
-            0.020f, 0.020f,
-            6, colBrass, 1.04f, edgeNone, 0.009f, capStart = false, capEnd = true,
-        )
-
-        // Short brass-tipped explorer surveyor rod tucked on left flank (clean vertical silhouette accent)
-        emitTaperedPrism(
-            packBackF + 0.06f, swayR - 0.206f, packBotZ + 0.18f,
-            packBackF + 0.01f, swayTopR - 0.214f, packTopZ + 0.34f,
-            0.013f, 0.013f,
-            0.009f, 0.009f,
-            4, colBrownDark, 0.95f, edgeNone, 0.005f, capStart = true, capEnd = true,
+        // Subtle wear/scuff bar on lower chest cowl edge + tiny restrained cyan telemetry LED
+        emitOrientedBoxLocal(
+            rotF(0.186f, -0.105f), rotR(0.186f, -0.105f), chestZ - 0.110f,
+            0.014f, 0.056f, 0.014f,
+            0.012f, 0.052f,
+            colSteelBright, 1.04f, edgeNone, 0.012f,
         )
         emitOrientedBoxLocal(
-            packBackF + 0.008f, swayTopR - 0.214f, packTopZ + 0.352f,
-            0.016f, 0.016f, 0.022f,
-            0.012f, 0.012f,
-            colBrass, 1.06f, edgeNone, 0.008f,
+            rotF(0.214f, 0.072f), rotR(0.214f, 0.072f), chestZ + 0.068f,
+            0.008f, 0.020f, 0.010f,
+            0.006f, 0.018f,
+            colStatusCyan, 1.08f, edgeNone, 0.015f, emissive = true,
+        )
+
+        // 3. Broad Angular Shoulders (heavy industrial yellow sloped cowls + charcoal rotary drums + wear scuffs)
+        val lFlapSwing = pose.leftArmSwing * 0.018f + pose.clothLagF * 0.25f
+        val rFlapSwing = pose.rightArmSwing * 0.014f + pose.clothLagF * 0.20f
+        for (side in -1..1 step 2) {
+            val swingAdj = if (side < 0) lFlapSwing else rFlapSwing
+            val shBaseF = rotF(0f, side * 0.235f)
+            val shBaseR = rotR(0f, side * 0.235f)
+            val shOuterF = rotF(swingAdj * 0.45f, side * 0.392f)
+            val shOuterR = rotR(swingAdj * 0.45f, side * 0.392f) + pose.clothLagR * 0.14f
+
+            // Inner heavy charcoal shoulder bulkhead
+            emitTaperedPrism(
+                shBaseF, shBaseR, chestZ + 0.075f,
+                shOuterF, shOuterR - side * 0.032f, chestZ - 0.005f,
+                0.132f, 0.104f,
+                0.106f, 0.086f,
+                4, colCharcoal, 0.96f, edgeCrisp, 0.005f, capStart = true, capEnd = true,
+            )
+
+            // Broad angular industrial yellow outer shoulder cowl (sloped trapezoidal silhouette!)
+            emitTaperedPrism(
+                rotF(0.006f, side * 0.215f), rotR(0.006f, side * 0.215f), chestZ + 0.148f,
+                rotF(swingAdj * 0.45f, side * 0.415f), rotR(swingAdj * 0.45f, side * 0.415f) + pose.clothLagR * 0.14f, chestZ + 0.005f,
+                0.144f, 0.072f,
+                0.122f, 0.062f,
+                4, colMechYellow, 1.02f, edgeCrisp, 0.008f, capStart = true, capEnd = true,
+            )
+
+            // Layered top metallic grab-rail / lift handle & worn silver corner scuff block
+            emitTaperedPrism(
+                rotF(0.055f, side * 0.235f), rotR(0.055f, side * 0.235f), chestZ + 0.184f,
+                rotF(-0.055f, side * 0.235f), rotR(-0.055f, side * 0.235f), chestZ + 0.184f,
+                0.014f, 0.014f,
+                0.014f, 0.014f,
+                4, colSteel, 1.05f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            )
+            emitOrientedBoxLocal(
+                rotF(0.092f, side * 0.345f), rotR(0.092f, side * 0.345f), chestZ + 0.025f,
+                0.024f, 0.014f, 0.038f,
+                0.020f, 0.012f,
+                colCharcoalDark, 0.94f, edgeNone, 0.011f,
+            )
+            // Tiny restrained amber hazard strobe notch on outer shoulder rim
+            emitOrientedBoxLocal(
+                shOuterF, shOuterR + side * 0.008f, chestZ + 0.032f,
+                0.022f, 0.008f, 0.014f,
+                0.018f, 0.007f,
+                colOpticAmber, 1.08f, edgeNone, 0.012f, emissive = true,
+            )
+        }
+        @Suppress("UNUSED_EXPRESSION")
+        lean; @Suppress("UNUSED_EXPRESSION")
+        bob
+    }
+
+    private fun buildRearPowerHousing(twist: Float, lean: Float, bob: Float, pose: CharacterPose) {
+        val bounce = pose.backpackBounce
+        val pDrop = pose.pelvisDropMeters
+        val leanFwd = lean * 0.25f
+        val swayR = jChest.r + pose.backpackSwayR
+        val swayTopR = swayR + pose.backpackRoll * 0.12f
+        val baseF = -0.175f + leanFwd * 0.55f + pose.backpackLagF
+        val packBackF = baseF - 0.215f
+        val packBotZ = 1.060f + bob - pDrop * 0.88f + bounce * 0.85f
+        val packTopZ = 1.545f + bob - pDrop * 0.86f + bounce
+
+        // 1. Main Charcoal Heavy Industrial Power Housing
+        emitFrustumBox(
+            packBackF, baseF,
+            swayR - 0.205f, swayR + 0.205f,
+            packBotZ, packTopZ,
+            packBackF + 0.032f, baseF,
+            swayTopR - 0.188f, swayTopR + 0.188f,
+            colCharcoal, 0.96f, edgeCrisp, 0.002f,
+        )
+
+        // Sloped industrial yellow top turbine hatch cover
+        emitFrustumBox(
+            packBackF + 0.006f, baseF + 0.010f,
+            swayTopR - 0.194f, swayTopR + 0.194f,
+            packTopZ - 0.105f, packTopZ + 0.038f,
+            packBackF + 0.044f, baseF + 0.010f,
+            swayTopR - 0.158f, swayTopR + 0.158f,
+            colMechYellow, 1.02f, edgeSubtle, 0.006f,
+        )
+
+        // Lower central radiator exhaust grille box + metallic wear trim
+        emitFrustumBox(
+            packBackF - 0.032f, packBackF + 0.010f,
+            swayR - 0.128f, swayR + 0.128f,
+            packBotZ + 0.035f, packBotZ + 0.195f,
+            packBackF - 0.022f, packBackF + 0.010f,
+            swayR - 0.114f, swayR + 0.114f,
+            colCharcoalDark, 0.92f, edgeCrisp, 0.006f,
+        )
+        for (row in 0..2) {
+            emitOrientedBoxLocal(
+                packBackF - 0.032f, swayR, packBotZ + 0.068f + row * 0.042f,
+                0.008f, 0.098f, 0.010f,
+                0.006f, 0.094f,
+                colSteelDark, 0.98f, edgeNone, 0.009f,
+            )
+        }
+
+        // 2. Twin Brushed Metallic Silver Vertical Exhaust / Coolant Stacks!
+        for (side in -1..1 step 2) {
+            val sr = swayR + side * 0.148f
+            val sTopR = swayTopR + side * 0.140f
+            val sf = packBackF + 0.055f
+            emitTaperedPrism(
+                sf, sr, packBotZ + 0.12f,
+                sf + 0.016f, sTopR, packTopZ + 0.115f,
+                0.036f, 0.036f,
+                0.032f, 0.032f,
+                6, colSteel, 1.01f, edgeSubtle, 0.007f, capStart = true, capEnd = true,
+            )
+            // Exhaust muzzle cap ring
+            emitTaperedPrism(
+                sf + 0.016f, sTopR, packTopZ + 0.105f,
+                sf + 0.018f, sTopR, packTopZ + 0.145f,
+                0.038f, 0.038f,
+                0.036f, 0.036f,
+                6, colCharcoalDark, 0.92f, edgeCrisp, 0.009f, capStart = false, capEnd = true,
+            )
+        }
+
+        // 3. Restrained Rear Power Status Light Bar + Diagonal Silver Reinforcement Struts
+        for (side in -1..1 step 2) {
+            emitOrientedBoxLocal(
+                packBackF - 0.004f, swayR + side * 0.175f, (packBotZ + packTopZ) * 0.48f,
+                0.012f, 0.018f, 0.125f,
+                0.010f, 0.016f,
+                colSteelDark, 0.99f, edgeSubtle, 0.008f,
+            )
+        }
+        emitOrientedBoxLocal(
+            packBackF - 0.014f, swayTopR, packTopZ - 0.165f,
+            0.012f, 0.082f, 0.020f,
+            0.010f, 0.074f,
+            colOpticAmber, 1.09f, edgeSubtle, 0.010f, emissive = true,
+        )
+        emitOrientedBoxLocal(
+            packBackF - 0.012f, swayR, packTopZ - 0.215f,
+            0.010f, 0.036f, 0.012f,
+            0.008f, 0.032f,
+            colStatusCyan, 1.06f, edgeNone, 0.010f, emissive = true,
         )
         @Suppress("UNUSED_EXPRESSION")
         twist
     }
 
-    private fun buildArmsAndHands(reloadBell: Float) {
-        buildArm(jLShoulder, jLElbow, jLHand, sideSign = -1f, isLeft = true, reloadBell = reloadBell)
-        buildArm(jRShoulder, jRElbow, jRHand, sideSign = 1f, isLeft = false, reloadBell = reloadBell)
+    private fun buildMechArmsAndSegmentedHands(reloadBell: Float) {
+        buildMechArm(jLShoulder, jLElbow, jLHand, sideSign = -1f, isLeft = true, reloadBell = reloadBell)
+        buildMechArm(jRShoulder, jRElbow, jRHand, sideSign = 1f, isLeft = false, reloadBell = reloadBell)
     }
 
-    private fun buildArm(
+    private fun buildMechArm(
         shoulder: Vec3,
         elbow: Vec3,
         hand: Vec3,
@@ -1045,88 +1027,151 @@ class CharacterArtwork {
         isLeft: Boolean,
         reloadBell: Float,
     ) {
-        // 1. Coherent faceted deltoid/shoulder socket cap bridging torso side directly to upper arm
         val dirF = elbow.f - shoulder.f
         val dirR = elbow.r - shoulder.r
         val dirZ = elbow.z - shoulder.z
         val dLen = sqrt(dirF * dirF + dirR * dirR + dirZ * dirZ).coerceAtLeast(1e-4f)
         val uf = dirF / dLen; val ur = dirR / dLen; val uz = dirZ / dLen
 
-        emitTaperedPrism(
-            shoulder.f - uf * 0.02f, shoulder.r - sideSign * 0.048f, shoulder.z + 0.032f,
-            shoulder.f + uf * 0.075f, shoulder.r + ur * 0.075f, shoulder.z + uz * 0.075f,
-            0.072f, 0.068f,
-            0.076f, 0.072f,
-            6, colOlive, 0.96f, edgeNone, 0f, capStart = true, capEnd = true,
+        // 1. Heavy Charcoal & Steel Shoulder Ball Joint
+        emitOctaRingFrustum(
+            shoulder.f, shoulder.z - 0.066f, 0.072f, 0.072f,
+            shoulder.f, shoulder.z + 0.056f, 0.072f, 0.072f,
+            colCharcoal, 0.92f, capBottom = true, capTop = true,
+            centerR = shoulder.r,
         )
 
-        // 2. Tapered dark-olive upper sleeve (shoulder -> elbow)
+        // 2. Mechanical Upper Arm: charcoal housing + exposed silver hydraulic piston + bicep armor sleeve
         emitTaperedPrism(
             shoulder.f, shoulder.r, shoulder.z,
             elbow.f, elbow.r, elbow.z,
-            0.073f, 0.070f,
-            0.060f, 0.058f,
-            6, colOlive, 0.95f, edgeNone, 0f, capStart = true, capEnd = true,
+            0.056f, 0.054f,
+            0.048f, 0.046f,
+            6, colCharcoalDark, 0.92f, edgeNone, 0f, capStart = false, capEnd = false,
+        )
+        emitTaperedPrism(
+            shoulder.f - 0.036f, shoulder.r + sideSign * 0.046f, shoulder.z,
+            elbow.f - 0.036f, elbow.r + sideSign * 0.042f, elbow.z + 0.02f,
+            0.018f, 0.018f,
+            0.016f, 0.016f,
+            4, colSteel, 1.03f, edgeNone, 0.002f, capStart = true, capEnd = true,
+        )
+        emitTaperedPrism(
+            shoulder.f + uf * 0.065f, shoulder.r + ur * 0.065f, shoulder.z + uz * 0.065f,
+            elbow.f - uf * 0.042f, elbow.r - ur * 0.042f, elbow.z - uz * 0.042f,
+            0.076f, 0.072f,
+            0.066f, 0.062f,
+            4, colCharcoalPanel, 0.98f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
         )
 
-        // 3. Rolled sandstone sleeve cuff collar seamlessly covering the elbow hinge
+        // 3. Articulated Mechanical Elbow Hinge Drum (charcoal core + protruding metallic silver axle)
         val fDirF = hand.f - elbow.f
         val fDirR = hand.r - elbow.r
         val fDirZ = hand.z - elbow.z
         val fLen = sqrt(fDirF * fDirF + fDirR * fDirR + fDirZ * fDirZ).coerceAtLeast(1e-4f)
         val ff = fDirF / fLen; val fr = fDirR / fLen; val fz = fDirZ / fLen
 
-        val cuF = uf + ff; val cuR = ur + fr; val cuZ = uz + fz
-        val cuLen = sqrt(cuF * cuF + cuR * cuR + cuZ * cuZ).coerceAtLeast(1e-4f)
-        val cf = cuF / cuLen; val cr = cuR / cuLen; val cz = cuZ / cuLen
         emitTaperedPrism(
-            elbow.f - cf * 0.030f, elbow.r - cr * 0.030f, elbow.z - cz * 0.030f,
-            elbow.f + cf * 0.032f, elbow.r + cr * 0.032f, elbow.z + cz * 0.032f,
-            0.064f, 0.062f,
-            0.066f, 0.064f,
-            6, colSandstoneLight, 0.99f, edgeSubtle, 0.004f, capStart = true, capEnd = true,
+            elbow.f, elbow.r - sideSign * 0.068f, elbow.z,
+            elbow.f, elbow.r + sideSign * 0.068f, elbow.z,
+            0.062f, 0.062f,
+            0.062f, 0.062f,
+            6, colCharcoal, 0.94f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+        )
+        emitTaperedPrism(
+            elbow.f, elbow.r - sideSign * 0.076f, elbow.z,
+            elbow.f, elbow.r + sideSign * 0.076f, elbow.z,
+            0.032f, 0.032f,
+            0.032f, 0.032f,
+            6, colSteelBright, 1.04f, edgeNone, 0.006f, capStart = true, capEnd = true,
         )
 
-        // 4. Tapered warm-skin forearm (rolled cuff -> leather wrist bracer)
-        val bracerStartF = elbow.f + ff * (fLen * 0.60f)
-        val bracerStartR = elbow.r + fr * (fLen * 0.60f)
-        val bracerStartZ = elbow.z + fz * (fLen * 0.60f)
+        // 4. Bulky Layered Yellow & Charcoal Industrial Forearm Guard
+        val bracerStartF = elbow.f + ff * (fLen * 0.20f)
+        val bracerStartR = elbow.r + fr * (fLen * 0.20f)
+        val bracerStartZ = elbow.z + fz * (fLen * 0.20f)
         emitTaperedPrism(
             elbow.f, elbow.r, elbow.z,
             bracerStartF, bracerStartR, bracerStartZ,
-            0.054f, 0.052f,
-            0.047f, 0.046f,
-            6, colSkin, 0.98f, edgeNone, 0f, capStart = true, capEnd = true,
+            0.050f, 0.048f,
+            0.050f, 0.048f,
+            6, colSteelDark, 0.95f, edgeNone, 0f, capStart = true, capEnd = true,
         )
-
-        // 5. Warm brown leather wrist bracer / cuff guard + subtle muted-teal compass dial on left wrist
         emitTaperedPrism(
             bracerStartF, bracerStartR, bracerStartZ,
-            hand.f - ff * 0.015f, hand.r - fr * 0.015f, hand.z - fz * 0.015f,
-            0.051f, 0.049f,
-            0.049f, 0.047f,
-            6, colBrownLight, 0.98f, edgeSubtle, 0.004f, capStart = true, capEnd = true,
+            hand.f - ff * 0.025f, hand.r - fr * 0.025f, hand.z - fz * 0.025f,
+            0.074f, 0.072f,
+            0.062f, 0.058f,
+            4, colMechYellow, 1.00f, edgeCrisp, 0.005f, capStart = true, capEnd = true,
         )
+        // Metallic silver wrist rotary ring & scuff strip
+        emitTaperedPrism(
+            hand.f - ff * 0.042f, hand.r - fr * 0.042f, hand.z - fz * 0.042f,
+            hand.f - ff * 0.012f, hand.r - fr * 0.012f, hand.z - fz * 0.012f,
+            0.056f, 0.054f,
+            0.056f, 0.054f,
+            6, colSteel, 1.03f, edgeSubtle, 0.007f, capStart = false, capEnd = true,
+        )
+        // Subtle status slit on left forearm armor panel
         if (isLeft && reloadBell < 0.25f) {
             emitOrientedBoxLocal(
-                bracerStartF + ff * 0.04f, bracerStartR + fr * 0.04f - 0.042f, bracerStartZ + fz * 0.04f + 0.024f,
-                0.018f, 0.018f, 0.016f,
-                0.016f, 0.016f,
-                colTealLight, 1.04f, edgeNone, 0.010f,
+                bracerStartF + ff * 0.09f, bracerStartR + fr * 0.09f - 0.058f, bracerStartZ + fz * 0.09f + 0.022f,
+                0.024f, 0.010f, 0.016f,
+                0.020f, 0.008f,
+                colStatusCyan, 1.08f, edgeNone, 0.011f, emissive = true,
             )
         }
 
-        // 6. Sculpted faceted leather glove hand (palm + finger wedge, never a cartoon circle!)
+        // 5. Mechanical Hand with Segmented Fingers & Opposing Thumb!
+        // Heavy steel-knuckled palm chassis
         emitTaperedPrism(
-            hand.f - ff * 0.015f, hand.r - fr * 0.015f, hand.z - fz * 0.015f,
-            hand.f + ff * 0.072f, hand.r + fr * 0.072f, hand.z + fz * 0.072f,
-            0.048f, 0.042f,
-            0.042f, 0.032f,
-            6, colBrownDark, 0.96f, edgeSubtle, 0.005f, capStart = true, capEnd = true,
+            hand.f - ff * 0.014f, hand.r - fr * 0.014f, hand.z - fz * 0.014f,
+            hand.f + ff * 0.044f, hand.r + fr * 0.044f, hand.z + fz * 0.044f,
+            0.052f, 0.046f,
+            0.054f, 0.044f,
+            4, colCharcoalPanel, 0.97f, edgeCrisp, 0.007f, capStart = true, capEnd = true,
+        )
+        // Metallic silver knuckle hinge bar across palm front
+        emitOrientedBoxLocal(
+            hand.f + ff * 0.044f, hand.r + fr * 0.044f, hand.z + fz * 0.044f,
+            0.014f, 0.046f, 0.020f,
+            0.012f, 0.044f,
+            colSteelBright, 1.04f, edgeSubtle, 0.010f,
+        )
+        // Three distinct articulated segmented mechanical fingers (spread slightly for readable silhouette!)
+        for (fIdx in -1..1) {
+            val fingerLat = fIdx * 0.028f
+            val baseF = hand.f + ff * 0.050f + (-fr * fingerLat * 0.45f)
+            val baseR = hand.r + fr * 0.050f + (ff * fingerLat * 0.45f + (1f - abs(ff)) * fingerLat * 0.55f)
+            val baseZ = hand.z + fz * 0.050f - 0.016f
+            // Proximal finger phalanx
+            emitTaperedPrism(
+                baseF, baseR, baseZ,
+                baseF + ff * 0.036f, baseR + fr * 0.036f, baseZ + fz * 0.028f - 0.018f,
+                0.011f, 0.011f,
+                0.010f, 0.010f,
+                4, colCharcoalDark, 0.94f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            )
+            // Distal curled steel finger tip
+            emitTaperedPrism(
+                baseF + ff * 0.036f, baseR + fr * 0.036f, baseZ + fz * 0.028f - 0.018f,
+                baseF + ff * 0.046f, baseR + fr * 0.046f - sideSign * 0.014f, baseZ + fz * 0.024f - 0.044f,
+                0.009f, 0.009f,
+                0.008f, 0.008f,
+                4, colSteel, 1.00f, edgeNone, 0.012f, capStart = true, capEnd = true,
+            )
+        }
+        // Articulated opposing mechanical thumb clamp
+        emitTaperedPrism(
+            hand.f + ff * 0.018f, hand.r + fr * 0.018f - sideSign * 0.044f, hand.z + fz * 0.018f + 0.016f,
+            hand.f + ff * 0.052f, hand.r + fr * 0.052f - sideSign * 0.058f, hand.z + fz * 0.052f - 0.006f,
+            0.012f, 0.012f,
+            0.009f, 0.009f,
+            4, colSteelDark, 0.98f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
         )
     }
 
-    private fun buildHeadAndExplorerCap(
+    private fun buildSensorHeadAndRollCage(
         lean: Float,
         bob: Float,
         activeBlend: Float,
@@ -1137,246 +1182,219 @@ class CharacterArtwork {
         val hz = jHead.z
         val leanTilt = lean * 0.04f
 
-        // 1. Sculpted 8-sided low-poly human head (slightly enlarged ~8% for clear heroic readability)
-        // Chin / jaw tier
-        emitOctaRingFrustum(
-            hf + 0.015f, hz - 0.150f, 0.096f, 0.088f,
-            hf + 0.008f, hz - 0.042f, 0.135f, 0.128f,
-            colSkin, 0.95f, capBottom = true, capTop = false,
-            centerR = hr,
-        )
-        // Cheek / brow tier
-        emitOctaRingFrustum(
-            hf + 0.008f, hz - 0.042f, 0.135f, 0.128f,
-            hf + leanTilt, hz + 0.094f, 0.138f, 0.134f,
-            colSkin, 1.00f, capBottom = false, capTop = true,
-            centerR = hr,
+        // 1. Thick Charcoal Neck Gimbal Mount seated low between broad sloped shoulders
+        emitTaperedPrism(
+            jNeckBase.f, jNeckBase.r, jNeckBase.z - 0.01f,
+            hf - 0.01f, hr, hz - 0.07f,
+            0.078f, 0.076f,
+            0.072f, 0.070f,
+            6, colCharcoalDark, 0.91f, edgeSubtle, 0.002f, capStart = false, capEnd = true,
         )
 
-        // Small low-poly nose wedge projecting forward along facing direction (reads superbly in 3/4 view!)
+        // 2. Compact Faceted Industrial Sensor Head Module (charcoal core + yellow armored hood)
         emitFrustumBox(
-            hf + 0.120f, hf + 0.166f,
-            hr - 0.022f, hr + 0.022f,
-            hz - 0.056f, hz + 0.012f,
-            hf + 0.124f, hf + 0.148f,
-            hr - 0.014f, hr + 0.014f,
-            colSkin, 1.02f, edgeSubtle, 0.010f,
+            hf - 0.118f, hf + 0.128f,
+            hr - 0.118f, hr + 0.118f,
+            hz - 0.088f, hz + 0.042f,
+            hf - 0.110f, hf + 0.116f,
+            hr - 0.108f, hr + 0.108f,
+            colCharcoal, 0.96f, edgeCrisp, 0.005f,
         )
-
-        // Restrained brow shadow strip & tiny focused dark-slate eyes
-        emitOrientedBoxLocal(
-            hf + 0.132f, hr - 0.050f, hz + 0.016f,
-            0.010f, 0.022f, 0.012f,
-            0.010f, 0.020f,
-            colSlateEye, 0.95f, edgeNone, 0.012f,
-        )
-        emitOrientedBoxLocal(
-            hf + 0.132f, hr + 0.050f, hz + 0.016f,
-            0.010f, 0.022f, 0.012f,
-            0.010f, 0.020f,
-            colSlateEye, 0.95f, edgeNone, 0.012f,
-        )
-
-        // Neat cropped dark-brown explorer hair wrapping back & temples (leaves warm jawline clear!)
+        // Compact sloped industrial yellow upper sensor hood
         emitFrustumBox(
-            hf - 0.146f, hf + 0.014f,
-            hr - 0.140f, hr + 0.140f,
-            hz - 0.048f, hz + 0.078f,
-            hf - 0.142f, hf + 0.020f,
-            hr - 0.142f, hr + 0.142f,
-            colHair, 0.93f, edgeNone, 0.003f,
+            hf - 0.114f + leanTilt, hf + 0.118f + leanTilt,
+            hr - 0.114f, hr + 0.114f,
+            hz + 0.036f, hz + 0.098f,
+            hf - 0.096f + leanTilt, hf + 0.090f + leanTilt,
+            hr - 0.088f, hr + 0.088f,
+            colMechYellow, 1.02f, edgeCrisp, 0.008f,
         )
 
-        // 2. Original Stylized Desert Explorer Field Cap (olive crown + teal band + flush goggles + crisp short visor + sun-flap)
-        val brimZ = hz + 0.080f
-        // Muted teal cloth hatband wrapping cleanly around crown base
-        emitOctaRingFrustum(
-            hf + leanTilt - 0.006f, brimZ - 0.004f, 0.156f, 0.150f,
-            hf + leanTilt - 0.004f, brimZ + 0.058f, 0.154f, 0.148f,
-            colTeal, 1.01f, capBottom = true, capTop = false,
-            centerR = hr,
+        // 3. Recessed Dark Visor Slit + Subtle Illuminated Amber Optical Sensors
+        emitFrustumBox(
+            hf + 0.096f, hf + 0.136f,
+            hr - 0.096f, hr + 0.096f,
+            hz - 0.024f, hz + 0.030f,
+            hf + 0.096f, hf + 0.132f,
+            hr - 0.090f, hr + 0.090f,
+            colCharcoalDark, 0.90f, edgeCrisp, 0.009f,
         )
-        // Lower dark-olive faceted crown tier
-        emitOctaRingFrustum(
-            hf + leanTilt - 0.004f, brimZ + 0.056f, 0.154f, 0.148f,
-            hf + leanTilt - 0.008f, brimZ + 0.138f, 0.130f, 0.122f,
-            colOlive, 1.00f, capBottom = false, capTop = false,
-            centerR = hr,
+        // Primary wide amber camera lens bar + subtle secondary offset cyan pinhole sensor
+        emitOrientedBoxLocal(
+            hf + 0.134f, hr - 0.022f, hz + 0.002f,
+            0.008f, 0.048f, 0.014f,
+            0.006f, 0.042f,
+            colOpticAmber, 1.08f, edgeNone, 0.014f, emissive = true,
         )
-        // Upper gently creased cap crown peak
-        emitOctaRingFrustum(
-            hf + leanTilt - 0.008f, brimZ + 0.136f, 0.130f, 0.122f,
-            hf + leanTilt - 0.012f, brimZ + 0.178f, 0.074f, 0.064f,
-            colOliveMid, 1.03f, capBottom = false, capTop = true,
-            centerR = hr,
-        )
-
-        // Short crisp front sun-visor brim (angled gently so eyes, nose & face stay clearly readable at 35° pitch)
-        emitDoubleQuad(
-            hf + leanTilt + 0.118f, hr - 0.142f, brimZ + 0.006f,
-            hf + leanTilt + 0.118f, hr + 0.142f, brimZ + 0.006f,
-            hf + leanTilt + 0.214f, hr + 0.102f, brimZ - 0.014f,
-            hf + leanTilt + 0.214f, hr - 0.102f, brimZ - 0.014f,
-            colOliveDark, 0.99f, edgeCrisp, 0.008f,
-        )
-        // Subtle warm-brown leather rim trim along front lip of brim
-        emitDoubleQuad(
-            hf + leanTilt + 0.202f, hr - 0.108f, brimZ - 0.011f,
-            hf + leanTilt + 0.202f, hr + 0.108f, brimZ - 0.011f,
-            hf + leanTilt + 0.222f, hr + 0.098f, brimZ - 0.017f,
-            hf + leanTilt + 0.222f, hr - 0.098f, brimZ - 0.017f,
-            colBrown, 0.99f, edgeNone, 0.010f,
+        emitOrientedBoxLocal(
+            hf + 0.134f, hr + 0.056f, hz + 0.002f,
+            0.007f, 0.014f, 0.012f,
+            0.005f, 0.012f,
+            colStatusCyan, 1.06f, edgeNone, 0.014f, emissive = true,
         )
 
-        // Short layered warm-sandstone rear desert sun-flap (drapes lightly with scarf flutter & cloth lag)
-        val flapSway = pose.scarfFlutter * 0.12f + pose.clothLagR * 0.50f
-        val flapBack = pose.clothLagF * 0.35f
-        emitDoubleQuad(
-            hf + leanTilt - 0.140f, hr - 0.132f, brimZ + 0.002f,
-            hf + leanTilt - 0.140f, hr + 0.132f, brimZ + 0.002f,
-            hf + leanTilt - 0.194f + flapBack, hr + 0.152f + flapSway, brimZ - 0.168f,
-            hf + leanTilt - 0.194f + flapBack, hr - 0.152f + flapSway, brimZ - 0.168f,
-            colSandstoneFlap, 0.96f, edgeSubtle, 0.004f,
-        )
-
-        // Flush warm-brown leather-rimmed explorer goggles seated snugly on the front hatband
-        val gF = hf + leanTilt + 0.144f
-        val gZ = brimZ + 0.034f
+        // 4. Metallic Silver Protective Roll-Cage Arch & Asymmetrical Comms Mast!
+        // Arching silver cage bars framing left & right of sensor pod
         for (side in -1..1 step 2) {
-            val gr = hr + side * 0.056f
-            emitOrientedBoxLocal(
-                gF, gr, gZ,
-                0.014f, 0.042f, 0.026f,
-                0.012f, 0.038f,
-                colBrown, 1.00f, edgeSubtle, 0.011f,
+            val sr = hr + side * 0.146f
+            // Vertical lower stanchion anchored into upper torso deck
+            emitTaperedPrism(
+                hf - 0.02f, sr, jNeckBase.z - 0.01f,
+                hf + 0.01f, sr, hz + 0.105f,
+                0.016f, 0.016f,
+                0.015f, 0.015f,
+                4, colSteel, 1.02f, edgeSubtle, 0.008f, capStart = false, capEnd = true,
             )
-            emitOrientedBoxLocal(
-                gF + 0.012f, gr, gZ,
-                0.006f, 0.032f, 0.018f,
-                0.005f, 0.029f,
-                colTealLight, 1.08f, edgeNone, 0.014f,
+            // Angled overhead canopy guard beam
+            emitTaperedPrism(
+                hf + 0.01f, sr, hz + 0.105f,
+                hf - 0.03f, hr + side * 0.068f, hz + 0.146f,
+                0.015f, 0.015f,
+                0.015f, 0.015f,
+                4, colSteelBright, 1.04f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
             )
         }
-        // Brass nose bridge linking the goggle cups
-        emitOrientedBoxLocal(
-            gF + 0.008f, hr, gZ + 0.004f,
-            0.008f, 0.018f, 0.008f,
-            0.007f, 0.016f,
-            colBrass, 1.05f, edgeNone, 0.013f,
+        // Top crossbar connecting both roll-cage beams above sensor pod
+        emitTaperedPrism(
+            hf - 0.03f, hr - 0.072f, hz + 0.146f,
+            hf - 0.03f, hr + 0.072f, hz + 0.146f,
+            0.015f, 0.015f,
+            0.015f, 0.015f,
+            4, colSteel, 1.04f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
         )
-        // Unused param check
+
+        // Compact asymmetrical metallic antenna whip on left rear shoulder/cage
+        val antBaseF = jChest.f - 0.11f
+        val antBaseR = jChest.r - 0.20f
+        val antTopZ = hz + 0.235f
+        emitTaperedPrism(
+            antBaseF, antBaseR, jChest.z + 0.10f,
+            antBaseF - 0.025f + pose.scarfFlutter * 0.25f, antBaseR - 0.012f, antTopZ,
+            0.012f, 0.012f,
+            0.006f, 0.006f,
+            4, colSteelDark, 1.00f, edgeNone, 0.009f, capStart = true, capEnd = true,
+        )
+        emitOrientedBoxLocal(
+            antBaseF - 0.025f + pose.scarfFlutter * 0.25f, antBaseR - 0.012f, antTopZ + 0.010f,
+            0.008f, 0.008f, 0.010f,
+            0.007f, 0.007f,
+            colOpticAmber, 1.06f, edgeNone, 0.012f, emissive = true,
+        )
+
         @Suppress("UNUSED_EXPRESSION")
         bob; @Suppress("UNUSED_EXPRESSION")
         activeBlend
     }
 
-    private fun buildFieldCarbine(recoil: Float, reloadProgress: Float) {
-        // Cohesive desert-explorer field carbine: carved warm-brown wood stock/fore-end,
-        // matte gunmetal-slate receiver & barrel, brass barrel bands, and muted-teal lens optic
-        val magDrop = if (reloadProgress > 0f) sin(reloadProgress * PI.toFloat()) * 0.14f else 0f
+    private fun buildMechAutocannon(recoil: Float, reloadProgress: Float) {
+        // Heavy Industrial Mech Autocannon: charcoal structural receiver, yellow cowling plates,
+        // brushed silver perforated barrel shroud, detachable drum ammo canister, and box optic
+        val magDrop = if (reloadProgress > 0f) sin(reloadProgress * PI.toFloat()) * 0.15f else 0f
 
-        // 1. Carved warm-brown wood buttstock (t along +fwd -> u=up, v=right, so raR=vertical height, raF=width)
+        // 1. Rear counterweight buffer block
         emitTaperedPrism(
-            jGunStock.f, jGunStock.r, jGunStock.z - 0.02f,
+            jGunStock.f, jGunStock.r, jGunStock.z - 0.012f,
             jGunRear.f, jGunRear.r, jGunRear.z,
-            0.024f, 0.050f,
-            0.024f, 0.032f,
-            4, colBrownLight, 0.99f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
-        )
-        // Buttpad cap
-        emitOrientedBoxLocal(
-            jGunStock.f - 0.01f, jGunStock.r, jGunStock.z - 0.02f,
-            0.012f, 0.024f, 0.048f,
-            0.010f, 0.022f,
-            colBrownDark, 0.92f, edgeNone, 0.010f,
+            0.028f, 0.054f,
+            0.032f, 0.044f,
+            4, colCharcoal, 0.96f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
         )
 
-        // 2. Pistol grip seated snugly inside right glove
+        // 2. Heavy pistol grip seated inside mechanical hand
         emitTaperedPrism(
             jGunRear.f + 0.02f, jGunRear.r, jGunRear.z - 0.02f,
-            jRHand.f, jRHand.r, jRHand.z - 0.035f,
+            jRHand.f, jRHand.r, jRHand.z - 0.038f,
             0.026f, 0.020f,
             0.022f, 0.018f,
-            4, colBrownDark, 0.96f, edgeNone, 0.008f, capStart = false, capEnd = true,
+            4, colCharcoalDark, 0.93f, edgeNone, 0.008f, capStart = false, capEnd = true,
         )
 
-        // 3. Matte slate main receiver
-        val recMidF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.48f
-        val recMidR = jGunRear.r + (jGunFront.r - jGunRear.r) * 0.48f
-        val recMidZ = jGunRear.z + (jGunFront.z - jGunRear.z) * 0.48f
+        // 3. Substantial Charcoal & Industrial-Yellow Receiver Hull
+        val recMidF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.54f
+        val recMidR = jGunRear.r + (jGunFront.r - jGunRear.r) * 0.54f
+        val recMidZ = jGunRear.z + (jGunFront.z - jGunRear.z) * 0.54f
         emitTaperedPrism(
             jGunRear.f, jGunRear.r, jGunRear.z,
             recMidF, recMidR, recMidZ,
-            0.026f, 0.040f,
-            0.026f, 0.038f,
-            4, colGunMetal, 1.00f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            0.036f, 0.054f,
+            0.036f, 0.050f,
+            4, colCharcoalPanel, 0.99f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+        )
+        // Yellow armored side cowling shroud
+        emitTaperedPrism(
+            jGunRear.f + 0.03f, jGunRear.r, jGunRear.z + 0.010f,
+            jGunFront.f - 0.02f, jGunFront.r, jGunFront.z + 0.008f,
+            0.039f, 0.032f,
+            0.034f, 0.028f,
+            4, colMechYellow, 1.01f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
         )
 
-        // 4. Warm-brown wood fore-end handguard + brass barrel band
+        // 4. Brushed metallic silver barrel collar & heavy handguard frame
         emitTaperedPrism(
             recMidF, recMidR, recMidZ,
             jGunFront.f, jGunFront.r, jGunFront.z,
-            0.024f, 0.033f,
-            0.021f, 0.027f,
-            4, colBrown, 0.99f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
-        )
-        emitTaperedPrism(
-            jGunFront.f - 0.035f, jGunFront.r, jGunFront.z,
-            jGunFront.f + 0.005f, jGunFront.r, jGunFront.z,
-            0.025f, 0.033f,
-            0.025f, 0.033f,
-            4, colBrass, 1.04f, edgeNone, 0.013f, capStart = false, capEnd = true,
+            0.030f, 0.040f,
+            0.028f, 0.036f,
+            4, colSteelDark, 0.99f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
         )
 
-        // 5. Detachable faceted magazine (drops cleanly during reload)
-        val magBaseF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.42f
+        // 5. Detachable Cylindrical Ammo Drum Canister (drops cleanly during reload!)
+        val magBaseF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.44f
         val magBaseR = jGunRear.r
-        val magBaseZ = jGunRear.z - 0.03f - magDrop
+        val magBaseZ = jGunRear.z - 0.040f - magDrop
         emitTaperedPrism(
-            magBaseF, magBaseR, magBaseZ,
-            magBaseF + 0.025f, magBaseR, magBaseZ - 0.125f,
-            0.028f, 0.018f,
-            0.026f, 0.016f,
-            4, colGunMetalDark, 0.96f, edgeSubtle, 0.009f, capStart = true, capEnd = true,
+            magBaseF - 0.045f, magBaseR, magBaseZ - 0.045f,
+            magBaseF + 0.045f, magBaseR, magBaseZ - 0.045f,
+            0.046f, 0.046f,
+            0.046f, 0.046f,
+            6, colCharcoalDark, 0.95f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+        )
+        // Yellow hazard band on ammo drum
+        emitTaperedPrism(
+            magBaseF - 0.012f, magBaseR, magBaseZ - 0.045f,
+            magBaseF + 0.014f, magBaseR, magBaseZ - 0.045f,
+            0.048f, 0.048f,
+            0.048f, 0.048f,
+            6, colMechYellowWear, 1.00f, edgeNone, 0.012f, capStart = false, capEnd = false,
         )
 
-        // 6. Compact brass/slate optic with muted teal lens glint
+        // 6. Compact Industrial Box Sight with Amber Lens Glint
         val optF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.28f
-        val optZ = jGunRear.z + 0.056f
+        val optZ = jGunRear.z + 0.068f
         emitOrientedBoxLocal(
             optF, jGunRear.r, optZ,
-            0.048f, 0.024f, 0.026f,
-            0.042f, 0.022f,
-            colGunMetalLight, 1.00f, edgeSubtle, 0.014f,
+            0.052f, 0.026f, 0.024f,
+            0.048f, 0.024f,
+            colCharcoal, 0.98f, edgeSubtle, 0.014f,
         )
         emitOrientedBoxLocal(
-            optF + 0.044f, jGunRear.r, optZ,
-            0.008f, 0.016f, 0.016f,
+            optF + 0.048f, jGunRear.r, optZ,
+            0.008f, 0.016f, 0.014f,
             0.007f, 0.014f,
-            colTealLight, 1.10f, edgeNone, 0.016f,
+            colOpticAmber, 1.08f, edgeNone, 0.016f, emissive = true,
         )
 
-        // 7. Slender faceted barrel & muzzle brake
+        // 7. Heavy Brushed Silver Barrel & Slotted Muzzle Brake
         emitTaperedPrism(
             jGunFront.f, jGunFront.r, jGunFront.z,
             jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
-            0.018f, 0.018f,
-            0.016f, 0.016f,
-            6, colGunMetalLight, 1.01f, edgeNone, 0.011f, capStart = true, capEnd = true,
+            0.022f, 0.022f,
+            0.020f, 0.020f,
+            6, colSteel, 1.02f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
         )
         emitTaperedPrism(
-            jGunMuzzle.f - 0.04f, jGunMuzzle.r, jGunMuzzle.z,
-            jGunMuzzle.f + 0.01f, jGunMuzzle.r, jGunMuzzle.z,
-            0.025f, 0.025f,
-            0.025f, 0.025f,
-            6, colGunMetalDark, 0.98f, edgeNone, 0.012f, capStart = true, capEnd = true,
+            jGunMuzzle.f - 0.055f, jGunMuzzle.r, jGunMuzzle.z,
+            jGunMuzzle.f + 0.012f, jGunMuzzle.r, jGunMuzzle.z,
+            0.032f, 0.032f,
+            0.030f, 0.030f,
+            6, colCharcoalDark, 0.95f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
         )
         @Suppress("UNUSED_EXPRESSION")
         recoil
     }
 
     // -------------------------------------------------------------------------
-    // Occluded Silhouette, Muzzle Flash, Reload Arc & Transition Effects
+    // Occluded Silhouette, Ballistic Muzzle Flash, Reload Arc & Transition Effects
     // -------------------------------------------------------------------------
     private fun drawOccludedSilhouette(
         canvas: Canvas,
@@ -1390,7 +1408,7 @@ class CharacterArtwork {
         stroke.color = colSilhouetteTint
         projJointScreen(jLHip, sSilL)
         projJointScreen(jLAnkle, sSilR)
-        stroke.strokeWidth = 0.16f * scale
+        stroke.strokeWidth = 0.21f * scale
         canvas.drawLine(sSilL.x, sSilL.y, sSilR.x, sSilR.y, stroke)
         projJointScreen(jRHip, sSilL)
         projJointScreen(jRAnkle, sSilR)
@@ -1398,26 +1416,19 @@ class CharacterArtwork {
 
         projJointScreen(jPelvis, sHipCenter)
         projJointScreen(jChest, sShoulderCenter)
-        stroke.strokeWidth = 0.44f * scale
+        stroke.strokeWidth = 0.56f * scale
         canvas.drawLine(sHipCenter.x, sHipCenter.y, sShoulderCenter.x, sShoulderCenter.y, stroke)
 
         projJointScreen(jHead, sHeadTop)
         cache.rectA.set(
-            sHeadTop.x - 0.18f * scale,
-            sHeadTop.y - 0.24f * scale,
-            sHeadTop.x + 0.18f * scale,
-            sHeadTop.y + 0.14f * scale,
+            sHeadTop.x - 0.16f * scale,
+            sHeadTop.y - 0.16f * scale,
+            sHeadTop.x + 0.16f * scale,
+            sHeadTop.y + 0.12f * scale,
         )
-        canvas.drawRoundRect(cache.rectA, 0.09f * scale, 0.09f * scale, fill)
-        // Small hint of explorer cap brim in silhouette
-        proj.project(
-            originX + fwdX * (jHead.f + 0.18f),
-            originY + fwdY * (jHead.f + 0.18f),
-            jHead.z + 0.06f,
-            sSilR,
-        )
-        stroke.strokeWidth = 0.08f * scale
-        canvas.drawLine(sHeadTop.x, sHeadTop.y - 0.08f * scale, sSilR.x, sSilR.y, stroke)
+        canvas.drawRoundRect(cache.rectA, 0.06f * scale, 0.06f * scale, fill)
+        @Suppress("UNUSED_EXPRESSION")
+        proj
     }
 
     private fun drawWeaponEffects(
@@ -1430,21 +1441,21 @@ class CharacterArtwork {
         recoil: Float,
         reloadProgress: Float,
     ) {
-        // Clean overhead reload progress ring
+        // Overhead mechanical reload progress gauge arc
         if (reloadProgress > 0.01f) {
             projJointScreen(jHead, sHeadTop)
             val arcR = 0.16f * scale
-            val arcY = sHeadTop.y - 0.42f * scale
+            val arcY = sHeadTop.y - 0.44f * scale
             cache.rectA.set(sHeadTop.x - arcR, arcY - arcR, sHeadTop.x + arcR, arcY + arcR)
-            stroke.color = Color.argb(138, 30, 26, 22)
+            stroke.color = Color.argb(156, 20, 22, 26)
             stroke.strokeWidth = (0.044f * scale).coerceAtLeast(2.0f)
             canvas.drawArc(cache.rectA, 0f, 360f, false, stroke)
-            stroke.color = colTealLight
+            stroke.color = colOpticAmber
             stroke.strokeWidth = (0.032f * scale).coerceAtLeast(1.5f)
             canvas.drawArc(cache.rectA, -90f, reloadProgress * 360f, false, stroke)
         }
 
-        // Stylized low-poly faceted muzzle flash on manual fire
+        // Sharp industrial ballistic autocannon muzzle flash on manual fire
         if (recoil > 0.25f) {
             val f = ((recoil - 0.25f) / 0.75f).coerceIn(0f, 1f)
             projJointScreen(jGunFront, sGunFrontScr)
@@ -1457,28 +1468,28 @@ class CharacterArtwork {
             val perpX = -dirY
             val perpY = dirX
 
-            val mx = sGunMuzzleScr.x + dirX * (0.035f * scale)
-            val my = sGunMuzzleScr.y + dirY * (0.035f * scale)
-            val spikeFwd = (0.30f * f + 0.09f) * scale
-            val spikeSide = (0.16f * f + 0.05f) * scale
+            val mx = sGunMuzzleScr.x + dirX * (0.040f * scale)
+            val my = sGunMuzzleScr.y + dirY * (0.040f * scale)
+            val spikeFwd = (0.35f * f + 0.11f) * scale
+            val spikeSide = (0.19f * f + 0.055f) * scale
 
             val path = cache.pathA
             path.reset()
             path.moveTo(mx + dirX * spikeFwd, my + dirY * spikeFwd)
-            path.lineTo(mx + perpX * spikeSide * 0.42f, my + perpY * spikeSide * 0.42f)
+            path.lineTo(mx + perpX * spikeSide * 0.40f + dirX * spikeFwd * 0.20f, my + perpY * spikeSide * 0.40f + dirY * spikeFwd * 0.20f)
             path.lineTo(mx + perpX * spikeSide, my + perpY * spikeSide)
-            path.lineTo(mx - dirX * spikeSide * 0.32f, my - dirY * spikeSide * 0.32f)
+            path.lineTo(mx - dirX * spikeSide * 0.30f, my - dirY * spikeSide * 0.30f)
             path.lineTo(mx - perpX * spikeSide, my - perpY * spikeSide)
-            path.lineTo(mx - perpX * spikeSide * 0.42f, my - perpY * spikeSide * 0.42f)
+            path.lineTo(mx - perpX * spikeSide * 0.40f + dirX * spikeFwd * 0.20f, my - perpY * spikeSide * 0.40f + dirY * spikeFwd * 0.20f)
             path.close()
-            fill.color = Color.argb((f * 212f).toInt(), 246, 148, 62)
+            fill.color = Color.argb((f * 220f).toInt(), 255, 164, 52)
             canvas.drawPath(path, fill)
 
-            fill.color = Color.argb((f * 246f).toInt(), 255, 246, 204)
+            fill.color = Color.argb((f * 246f).toInt(), 255, 248, 212)
             canvas.drawCircle(
-                mx + dirX * spikeFwd * 0.22f,
-                my + dirY * spikeFwd * 0.22f,
-                (0.095f * f + 0.032f) * scale,
+                mx + dirX * spikeFwd * 0.24f,
+                my + dirY * spikeFwd * 0.24f,
+                (0.095f * f + 0.030f) * scale,
                 fill,
             )
             @Suppress("UNUSED_EXPRESSION")
@@ -1498,14 +1509,14 @@ class CharacterArtwork {
         isActivating: Boolean,
     ) {
         proj.project(worldX, worldY, 0f, sShadowBase)
-        val expand = 1f + (1f - pulse) * 0.40f
-        val rx = proj.widthToPixels(0.54f * expand)
-        val ry = proj.depthToPixels(0.36f * expand)
-        val alpha = (pulse * if (isActivating) 158f else 112f).toInt().coerceIn(0, 210)
+        val expand = 1f + (1f - pulse) * 0.38f
+        val rx = proj.widthToPixels(0.58f * expand)
+        val ry = proj.depthToPixels(0.39f * expand)
+        val alpha = (pulse * if (isActivating) 152f else 108f).toInt().coerceIn(0, 200)
         stroke.color = if (isActivating) {
-            Color.argb(alpha, 96, 204, 196)
+            Color.argb(alpha, 240, 178, 56)
         } else {
-            Color.argb(alpha, 232, 198, 134)
+            Color.argb(alpha, 168, 178, 188)
         }
         stroke.strokeWidth = (2.6f + pulse * 2.0f) * proj.zoom
         cache.rectA.set(sShadowBase.x - rx, sShadowBase.y - ry, sShadowBase.x + rx, sShadowBase.y + ry)
@@ -1522,39 +1533,28 @@ class CharacterArtwork {
         isActivating: Boolean,
         activeBlend: Float,
     ) {
-        val alpha = (pulse * if (isActivating) 128f else 88f).toInt().coerceIn(0, 175)
+        val alpha = (pulse * if (isActivating) 124f else 84f).toInt().coerceIn(0, 170)
         stroke.color = if (isActivating) {
-            Color.argb(alpha, 240, 216, 162)
+            Color.argb(alpha, 245, 192, 74)
         } else {
-            Color.argb(alpha, 118, 206, 198)
+            Color.argb(alpha, 186, 196, 206)
         }
         stroke.strokeWidth = (0.036f * scale).coerceAtLeast(1.6f)
         projJointScreen(jChest, sShoulderCenter)
-        val shSpan = (0.28f + activeBlend * 0.018f) * scale
+        val shSpan = (0.37f + activeBlend * 0.018f) * scale
         cache.rectA.set(
             sShoulderCenter.x - shSpan,
-            sShoulderCenter.y - 0.14f * scale,
+            sShoulderCenter.y - 0.15f * scale,
             sShoulderCenter.x + shSpan,
-            sShoulderCenter.y + 0.12f * scale,
+            sShoulderCenter.y + 0.13f * scale,
         )
         canvas.drawArc(cache.rectA, 195f, 150f, false, stroke)
-
-        projJointScreen(jHead, sHeadTop)
-        val hatRx = 0.21f * scale
-        val hatRy = 0.16f * scale
-        cache.rectB.set(
-            sHeadTop.x - hatRx,
-            sHeadTop.y - 0.26f * scale,
-            sHeadTop.x + hatRx,
-            sHeadTop.y - 0.26f * scale + hatRy * 2f,
-        )
-        canvas.drawArc(cache.rectB, 200f, 140f, false, stroke)
         @Suppress("UNUSED_EXPRESSION")
         proj
     }
 
     // -------------------------------------------------------------------------
-    // Low-Poly 3D Primitive Emitters & Consistent Faceted Shading
+    // Low-Poly 3D Primitive Emitters & Directional Industrial Shading
     // -------------------------------------------------------------------------
     private fun projJointScreen(j: Vec3, out: ScreenPoint) {
         val proj = activeProj ?: return
@@ -1576,6 +1576,7 @@ class CharacterArtwork {
         depthBias: Float,
         capStart: Boolean,
         capEnd: Boolean,
+        emissive: Boolean = false,
     ) {
         val ax = toWX(af, ar); val ay = toWY(af, ar)
         val bx = toWX(bf, br); val by = toWY(bf, br)
@@ -1584,19 +1585,16 @@ class CharacterArtwork {
         if (len < 1e-4f) return
         val tx = dx / len; val ty = dy / len; val tz = dz / len
 
-        // Stable orthonormal basis around bone axis (uses character forward unless parallel)
         var refX = fwdX; var refY = fwdY; var refZ = 0f
         val dRef = abs(tx * refX + ty * refY + tz * refZ)
         if (dRef > 0.90f) {
             refX = rightX; refY = rightY; refZ = 0f
         }
-        // u = cross(t, ref)
         var ux = ty * refZ - tz * refY
         var uy = tz * refX - tx * refZ
         var uz = tx * refY - ty * refX
         val uLen = sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(1e-4f)
         ux /= uLen; uy /= uLen; uz /= uLen
-        // v = cross(t, u)
         val vx = ty * uz - tz * uy
         val vy = tz * ux - tx * uz
         val vz = tx * uy - ty * ux
@@ -1627,14 +1625,14 @@ class CharacterArtwork {
                 ringBx[n], ringBy[n], ringBz[n],
                 ringBx[i], ringBy[i], ringBz[i],
                 cx, cy, cz,
-                baseColor, ao, edgeStyle, depthBias, doubleSided = false,
+                baseColor, ao, edgeStyle, depthBias, doubleSided = false, emissive = emissive,
             )
         }
         if (capStart) {
-            emitFanCap(ax, ay, az, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.96f, edgeStyle, depthBias)
+            emitFanCap(ax, ay, az, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.96f, edgeStyle, depthBias, emissive = emissive)
         }
         if (capEnd) {
-            emitFanCap(bx, by, bz, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 0.96f, edgeStyle, depthBias)
+            emitFanCap(bx, by, bz, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 0.96f, edgeStyle, depthBias, emissive = emissive)
         }
     }
 
@@ -1648,16 +1646,14 @@ class CharacterArtwork {
         centerR0: Float = 0f,
         centerR1: Float = 0f,
     ) {
-        // 8-sided chamfered box profile produces softer, cleaner stylized low-poly torso planes than a flat brick
         val sides = 8
         val bCos = cos(botTwist); val bSin = sin(botTwist)
         val tCos = cos(topTwist); val tSin = sin(topTwist)
 
         for (i in 0 until sides) {
             val ang = (i * (2.0 * PI / sides) + PI / 8.0).toFloat()
-            // Superellipse-like rounded chamfer (1.12 clamp keeps crisp flat front/back/side faces!)
-            val cf = cos(ang).let { it * 1.12f }.coerceIn(-1f, 1f)
-            val cr = sin(ang).let { it * 1.12f }.coerceIn(-1f, 1f)
+            val cf = cos(ang).let { it * 1.14f }.coerceIn(-1f, 1f)
+            val cr = sin(ang).let { it * 1.14f }.coerceIn(-1f, 1f)
 
             val bf = botF + cf * botHalfF * bCos + cr * botHalfR * bSin
             val br = centerR0 - cf * botHalfF * bSin + cr * botHalfR * bCos
@@ -1681,10 +1677,10 @@ class CharacterArtwork {
                 ringBx[n], ringBy[n], ringBz[n],
                 ringBx[i], ringBy[i], ringBz[i],
                 cx, cy, cz,
-                baseColor, ao, edgeStyle, depthBias, doubleSided = false,
+                baseColor, ao, edgeStyle, depthBias, doubleSided = false, emissive = false,
             )
         }
-        emitFanCap(toWX(topF, centerR1), toWY(topF, centerR1), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.02f, edgeStyle, depthBias)
+        emitFanCap(toWX(topF, centerR1), toWY(topF, centerR1), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.02f, edgeStyle, depthBias, emissive = false)
     }
 
     private fun emitOctaRingFrustum(
@@ -1717,14 +1713,14 @@ class CharacterArtwork {
                 ringBx[n], ringBy[n], ringBz[n],
                 ringBx[i], ringBy[i], ringBz[i],
                 cx, cy, cz,
-                baseColor, ao, edgeNone, 0f, doubleSided = false,
+                baseColor, ao, edgeNone, 0f, doubleSided = false, emissive = false,
             )
         }
         if (capBottom) {
-            emitFanCap(toWX(botF, centerR), toWY(botF, centerR), botZ, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.88f, edgeNone, 0f)
+            emitFanCap(toWX(botF, centerR), toWY(botF, centerR), botZ, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.88f, edgeNone, 0f, emissive = false)
         }
         if (capTop) {
-            emitFanCap(toWX(topF, centerR), toWY(topF, centerR), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.03f, edgeNone, 0f)
+            emitFanCap(toWX(topF, centerR), toWY(topF, centerR), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.03f, edgeNone, 0f, emissive = false)
         }
     }
 
@@ -1736,6 +1732,7 @@ class CharacterArtwork {
         edgeStyle: Int,
         depthBias: Float,
         topExtraZ: Float = 0f,
+        emissive: Boolean = false,
     ) {
         tmpBoxX[0] = toWX(bMinF, bMinR); tmpBoxY[0] = toWY(bMinF, bMinR); tmpBoxZ[0] = botZ
         tmpBoxX[1] = toWX(bMaxF, bMinR); tmpBoxY[1] = toWY(bMaxF, bMinR); tmpBoxZ[1] = botZ + topExtraZ * 0.65f
@@ -1751,12 +1748,12 @@ class CharacterArtwork {
         for (i in 0 until 8) { cx += tmpBoxX[i]; cy += tmpBoxY[i]; cz += tmpBoxZ[i] }
         cx *= 0.125f; cy *= 0.125f; cz *= 0.125f
 
-        emitBoxQuadIdx(0, 1, 5, 4, cx, cy, cz, baseColor, ao, edgeStyle, depthBias)
-        emitBoxQuadIdx(1, 2, 6, 5, cx, cy, cz, baseColor, ao, edgeStyle, depthBias)
-        emitBoxQuadIdx(2, 3, 7, 6, cx, cy, cz, baseColor, ao, edgeStyle, depthBias)
-        emitBoxQuadIdx(3, 0, 4, 7, cx, cy, cz, baseColor, ao, edgeStyle, depthBias)
-        emitBoxQuadIdx(4, 5, 6, 7, cx, cy, cz, baseColor, ao * 1.03f, edgeStyle, depthBias)
-        emitBoxQuadIdx(0, 3, 2, 1, cx, cy, cz, baseColor, ao * 0.85f, edgeStyle, depthBias)
+        emitBoxQuadIdx(0, 1, 5, 4, cx, cy, cz, baseColor, ao, edgeStyle, depthBias, emissive)
+        emitBoxQuadIdx(1, 2, 6, 5, cx, cy, cz, baseColor, ao, edgeStyle, depthBias, emissive)
+        emitBoxQuadIdx(2, 3, 7, 6, cx, cy, cz, baseColor, ao, edgeStyle, depthBias, emissive)
+        emitBoxQuadIdx(3, 0, 4, 7, cx, cy, cz, baseColor, ao, edgeStyle, depthBias, emissive)
+        emitBoxQuadIdx(4, 5, 6, 7, cx, cy, cz, baseColor, ao * 1.03f, edgeStyle, depthBias, emissive)
+        emitBoxQuadIdx(0, 3, 2, 1, cx, cy, cz, baseColor, ao * 0.85f, edgeStyle, depthBias, emissive)
     }
 
     private fun emitOrientedBoxLocal(
@@ -1767,11 +1764,12 @@ class CharacterArtwork {
         ao: Float,
         edgeStyle: Int,
         depthBias: Float,
+        emissive: Boolean = false,
     ) {
         emitFrustumBox(
             cf - bHalfF, cf + bHalfF, cr - bHalfR, cr + bHalfR, cz - halfZ, cz + halfZ,
             cf - tHalfF, cf + tHalfF, cr - tHalfR, cr + tHalfR,
-            baseColor, ao, edgeStyle, depthBias,
+            baseColor, ao, edgeStyle, depthBias, topExtraZ = 0f, emissive = emissive,
         )
     }
 
@@ -1782,6 +1780,7 @@ class CharacterArtwork {
         ao: Float,
         edgeStyle: Int,
         depthBias: Float,
+        emissive: Boolean = false,
     ) {
         emitQuadWorld(
             tmpBoxX[i0], tmpBoxY[i0], tmpBoxZ[i0],
@@ -1789,46 +1788,7 @@ class CharacterArtwork {
             tmpBoxX[i2], tmpBoxY[i2], tmpBoxZ[i2],
             tmpBoxX[i3], tmpBoxY[i3], tmpBoxZ[i3],
             cx, cy, cz,
-            baseColor, ao, edgeStyle, depthBias, doubleSided = false,
-        )
-    }
-
-    private fun emitFabricFlap(
-        f0: Float, r0: Float, z0: Float,
-        f1: Float, r1: Float, z1: Float,
-        f2: Float, r2: Float, z2: Float,
-        f3: Float, r3: Float, z3: Float,
-        bodyColor: Int,
-        trimColor: Int,
-        ao: Float,
-    ) {
-        // Upper main fabric section (~78% height) + clean contrasting hem border strip (~22%)
-        val t = 0.78f
-        val mf2 = f1 + (f2 - f1) * t; val mr2 = r1 + (r2 - r1) * t; val mz2 = z1 + (z2 - z1) * t
-        val mf3 = f0 + (f3 - f0) * t; val mr3 = r0 + (r3 - r0) * t; val mz3 = z0 + (z3 - z0) * t
-
-        emitDoubleQuad(f0, r0, z0, f1, r1, z1, mf2, mr2, mz2, mf3, mr3, mz3, bodyColor, ao, edgeNone, 0.004f)
-        emitDoubleQuad(mf3, mr3, mz3, mf2, mr2, mz2, f2, r2, z2, f3, r3, z3, trimColor, ao * 0.98f, edgeSubtle, 0.006f)
-    }
-
-    private fun emitDoubleQuad(
-        f0: Float, r0: Float, z0: Float,
-        f1: Float, r1: Float, z1: Float,
-        f2: Float, r2: Float, z2: Float,
-        f3: Float, r3: Float, z3: Float,
-        baseColor: Int,
-        ao: Float,
-        edgeStyle: Int,
-        depthBias: Float,
-    ) {
-        val x0 = toWX(f0, r0); val y0 = toWY(f0, r0)
-        val x1 = toWX(f1, r1); val y1 = toWY(f1, r1)
-        val x2 = toWX(f2, r2); val y2 = toWY(f2, r2)
-        val x3 = toWX(f3, r3); val y3 = toWY(f3, r3)
-        emitQuadWorld(
-            x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3,
-            (x0 + x1 + x2 + x3) * 0.25f, (y0 + y1 + y2 + y3) * 0.25f, (z0 + z1 + z2 + z3) * 0.25f,
-            baseColor, ao, edgeStyle, depthBias, doubleSided = true,
+            baseColor, ao, edgeStyle, depthBias, doubleSided = false, emissive = emissive,
         )
     }
 
@@ -1841,6 +1801,7 @@ class CharacterArtwork {
         ao: Float,
         edgeStyle: Int,
         depthBias: Float,
+        emissive: Boolean = false,
     ) {
         for (i in 0 until sides) {
             val n = (i + 1) % sides
@@ -1849,7 +1810,7 @@ class CharacterArtwork {
                 rx[i], ry[i], rz[i],
                 rx[n], ry[n], rz[n],
                 volCx, volCy, volCz,
-                baseColor, ao, edgeStyle, depthBias,
+                baseColor, ao, edgeStyle, depthBias, emissive = emissive,
             )
         }
     }
@@ -1865,6 +1826,7 @@ class CharacterArtwork {
         edgeStyle: Int,
         depthBias: Float,
         doubleSided: Boolean,
+        emissive: Boolean = false,
     ) {
         if (faceCount >= maxFaces) return
         val proj = activeProj ?: return
@@ -1905,7 +1867,7 @@ class CharacterArtwork {
         face.x3 = sProj3.x; face.y3 = sProj3.y
         face.isQuad = true
         face.depth = cy * viewY + cz * viewZ + depthBias
-        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao)
+        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao, emissive)
         when (edgeStyle) {
             edgeCrisp -> {
                 face.edgeColor = colEdgeCrisp
@@ -1930,6 +1892,7 @@ class CharacterArtwork {
         ao: Float,
         edgeStyle: Int,
         depthBias: Float,
+        emissive: Boolean = false,
     ) {
         if (faceCount >= maxFaces) return
         val proj = activeProj ?: return
@@ -1962,7 +1925,7 @@ class CharacterArtwork {
         face.x2 = sProj2.x; face.y2 = sProj2.y
         face.isQuad = false
         face.depth = cy * viewY + cz * viewZ + depthBias
-        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao)
+        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao, emissive)
         when (edgeStyle) {
             edgeCrisp -> {
                 face.edgeColor = colEdgeCrisp
@@ -1979,34 +1942,51 @@ class CharacterArtwork {
     }
 
     /**
-     * Soft stylized ambient + directional lighting shader inspired by readable low-poly desert art:
-     * warm WNW afternoon sunlight on upper-left planes, cool-slate ambient shading on shadow faces,
-     * and gentle warm sandstone bounce light under overhangs and downward facets.
+     * Directional industrial shading with warm sunlight highlights on upper/top armor decks,
+     * crisp shadowed side planes, subtle desert ground bounce under the chassis, and restrained
+     * self-lit sensor/indicator accents.
      */
-    private fun shadeFacet(baseColor: Int, nx: Float, ny: Float, nz: Float, ao: Float): Int {
-        val ndotl = nx * sunX + ny * sunY + nz * sunZ
-        val wrap = ((ndotl + 0.60f) / 1.60f).coerceIn(0f, 1f)
-        val smoothDiff = wrap * wrap * (3f - 2f * wrap)
-        val hemi = ((nz + 1f) * 0.5f).coerceIn(0f, 1f)
-
-        val nightDim = 1f - activeNightFactor * 0.24f
-        val litAmt = (0.48f + 0.60f * smoothDiff) * ao * nightDim
-        val warmBoost = ((ndotl - 0.16f) / 0.84f).coerceIn(0f, 1f) * (0.15f - activeNightFactor * 0.04f)
-        val coolShade = ((-ndotl + 0.12f) / 1.12f).coerceIn(0f, 1f) * (0.24f + activeNightFactor * 0.14f)
-        val sandBounce = ((0.35f - nz) / 1.35f).coerceIn(0f, 1f) * 0.12f * (1f - hemi) * (1f - activeNightFactor * 0.72f)
-
+    private fun shadeFacet(
+        baseColor: Int,
+        nx: Float,
+        ny: Float,
+        nz: Float,
+        ao: Float,
+        emissive: Boolean = false,
+    ): Int {
         val br = Color.red(baseColor)
         val bg = Color.green(baseColor)
         val bb = Color.blue(baseColor)
 
-        var r = br * litAmt + sunTintR * warmBoost + 224f * sandBounce
-        var g = bg * litAmt + sunTintG * warmBoost + 184f * sandBounce
-        var b = bb * litAmt + sunTintB * warmBoost + 132f * sandBounce
+        if (emissive) {
+            val glowDiff = ((nx * sunX + ny * sunY + nz * sunZ + 1f) * 0.5f).coerceIn(0f, 1f)
+            val pulseScale = (0.86f + 0.16f * glowDiff) * ao.coerceIn(0.95f, 1.12f)
+            return Color.rgb(
+                (br * pulseScale).toInt().coerceIn(0, 255),
+                (bg * pulseScale).toInt().coerceIn(0, 255),
+                (bb * pulseScale).toInt().coerceIn(0, 255),
+            )
+        }
+
+        val ndotl = nx * sunX + ny * sunY + nz * sunZ
+        val wrap = ((ndotl + 0.56f) / 1.56f).coerceIn(0f, 1f)
+        val smoothDiff = wrap * wrap * (3f - 2f * wrap)
+        val hemi = ((nz + 1f) * 0.5f).coerceIn(0f, 1f)
+
+        val nightDim = 1f - activeNightFactor * 0.24f
+        val litAmt = (0.45f + 0.64f * smoothDiff) * ao * nightDim
+        val warmBoost = ((ndotl - 0.18f) / 0.82f).coerceIn(0f, 1f) * (0.16f - activeNightFactor * 0.04f)
+        val coolShade = ((-ndotl + 0.12f) / 1.12f).coerceIn(0f, 1f) * (0.26f + activeNightFactor * 0.14f)
+        val sandBounce = ((0.35f - nz) / 1.35f).coerceIn(0f, 1f) * 0.11f * (1f - hemi) * (1f - activeNightFactor * 0.72f)
+
+        var r = br * litAmt + sunTintR * warmBoost + 220f * sandBounce
+        var g = bg * litAmt + sunTintG * warmBoost + 180f * sandBounce
+        var b = bb * litAmt + sunTintB * warmBoost + 128f * sandBounce
 
         if (coolShade > 0f) {
-            val sr = 52f - activeNightFactor * 20f
-            val sg = 64f - activeNightFactor * 20f
-            val sb = 72f + activeNightFactor * 16f
+            val sr = 46f - activeNightFactor * 18f
+            val sg = 54f - activeNightFactor * 18f
+            val sb = 64f + activeNightFactor * 16f
             r = r * (1f - coolShade * 0.30f) + sr * (coolShade * 0.30f)
             g = g * (1f - coolShade * 0.22f) + sg * (coolShade * 0.22f)
             b = b * (1f - coolShade * 0.16f) + sb * (coolShade * 0.16f)
@@ -2019,9 +1999,6 @@ class CharacterArtwork {
         )
     }
 
-    /**
-     * Allocation-free Shell sort over active face indices (back-to-front by camera depth).
-     */
     private fun sortFaces() {
         var gap = faceCount shr 1
         while (gap > 0) {
