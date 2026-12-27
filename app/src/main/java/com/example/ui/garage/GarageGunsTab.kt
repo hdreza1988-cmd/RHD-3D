@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.game.weapon.GunChartMode
 import com.example.game.weapon.MechWeaponCatalog
 import com.example.game.weapon.MechWeaponModel
 import com.example.game.weapon.WeaponArchetype
@@ -76,6 +78,8 @@ fun GarageGunsTab(
     modifier: Modifier = Modifier,
 ) {
     var archetypeFilter by remember { mutableStateOf<WeaponArchetype?>(null) }
+    var chartMode by remember { mutableStateOf(GunChartMode.RADAR) }
+    var manualCompareArchetype by remember { mutableStateOf<WeaponArchetype?>(null) }
     val weapons = remember(archetypeFilter) {
         if (archetypeFilter == null) {
             MechWeaponCatalog.all
@@ -88,14 +92,20 @@ fun GarageGunsTab(
     val activePreviewId = previewWeaponId ?: confirmedWeaponId
     val activeWeapon = remember(activePreviewId) { MechWeaponCatalog.findOrDefault(activePreviewId) }
     val hasPendingPreview = previewWeaponId != null && previewWeaponId != confirmedWeaponId
+    val comparedArchetype = manualCompareArchetype ?: activeWeapon.archetype
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag("garage_guns_root"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val compactPanel = maxHeight < 420.dp
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
         // 1. Horizontal Scrollable Archetype Filter Strip + Count Badge
         Row(
             modifier = Modifier
@@ -217,14 +227,22 @@ fun GarageGunsTab(
             }
         }
 
-        // 3. Pinned Detail & Confirm / Equip Bar
+        // 3. Pinned Detail, Interactive Archetype Comparison Chart & Confirm / Equip Bar
         GunConfirmFooter(
             weapon = activeWeapon,
             equippedWeapon = confirmedWeapon,
             hasPendingPreview = hasPendingPreview,
+            comparedArchetype = comparedArchetype,
+            chartMode = chartMode,
+            compactMode = compactPanel,
+            onSelectComparedArchetype = { manualCompareArchetype = it },
+            onToggleChartMode = {
+                chartMode = if (chartMode == GunChartMode.RADAR) GunChartMode.BAR else GunChartMode.RADAR
+            },
             onClearPreview = onClearPreview,
             onConfirmSelection = onConfirmSelection,
         )
+        }
     }
 }
 
@@ -351,6 +369,11 @@ private fun GunConfirmFooter(
     weapon: MechWeaponModel,
     equippedWeapon: MechWeaponModel,
     hasPendingPreview: Boolean,
+    comparedArchetype: WeaponArchetype,
+    chartMode: GunChartMode,
+    compactMode: Boolean,
+    onSelectComparedArchetype: (WeaponArchetype) -> Unit,
+    onToggleChartMode: () -> Unit,
     onClearPreview: () -> Unit,
     onConfirmSelection: () -> Unit,
 ) {
@@ -498,51 +521,63 @@ private fun GunConfirmFooter(
                 }
             }
 
-            // Bottom compact scrollable stat comparison row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GunStatChip(
-                    label = "MAG",
-                    value = "${weapon.magazineCapacity}",
-                    delta = (weapon.magazineCapacity - equippedWeapon.magazineCapacity).toFloat(),
-                    higherIsBetter = true,
-                )
-                GunStatChip(
-                    label = "SPD",
-                    value = "${weapon.projectileSpeedMps.toInt()}",
-                    delta = weapon.projectileSpeedMps - equippedWeapon.projectileSpeedMps,
-                    higherIsBetter = true,
-                )
-                GunStatChip(
-                    label = "SHOT",
-                    value = "x${weapon.pelletsPerShot}",
-                    delta = (weapon.pelletsPerShot - equippedWeapon.pelletsPerShot).toFloat(),
-                    higherIsBetter = true,
-                )
-                GunStatChip(
-                    label = "RLD",
-                    value = String.format("%.1fs", weapon.reloadDurationSec),
-                    delta = weapon.reloadDurationSec - equippedWeapon.reloadDurationSec,
-                    higherIsBetter = false,
-                )
-                GunStatChip(
-                    label = "CD",
-                    value = String.format("%.2fs", weapon.fireCooldownSec),
-                    delta = weapon.fireCooldownSec - equippedWeapon.fireCooldownSec,
-                    higherIsBetter = false,
-                )
-                if (weapon.spreadDeg > 0f) {
+            // Interactive Damage / Fire Rate / Range Chart across Weapon Archetypes
+            WeaponArchetypeChartSection(
+                activeWeapon = weapon,
+                comparedArchetype = comparedArchetype,
+                onSelectComparedArchetype = onSelectComparedArchetype,
+                chartMode = chartMode,
+                onToggleChartMode = onToggleChartMode,
+                compactMode = compactMode,
+            )
+
+            // Bottom compact scrollable stat comparison row (shown when height allows >= 310dp)
+            if (!compactMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     GunStatChip(
-                        label = "FAN",
-                        value = "${weapon.spreadDeg.toInt()}°",
-                        delta = 0f,
+                        label = "MAG",
+                        value = "${weapon.magazineCapacity}",
+                        delta = (weapon.magazineCapacity - equippedWeapon.magazineCapacity).toFloat(),
+                        higherIsBetter = true,
+                    )
+                    GunStatChip(
+                        label = "SPD",
+                        value = "${weapon.projectileSpeedMps.toInt()}",
+                        delta = weapon.projectileSpeedMps - equippedWeapon.projectileSpeedMps,
+                        higherIsBetter = true,
+                    )
+                    GunStatChip(
+                        label = "SHOT",
+                        value = "x${weapon.pelletsPerShot}",
+                        delta = (weapon.pelletsPerShot - equippedWeapon.pelletsPerShot).toFloat(),
+                        higherIsBetter = true,
+                    )
+                    GunStatChip(
+                        label = "RLD",
+                        value = String.format("%.1fs", weapon.reloadDurationSec),
+                        delta = weapon.reloadDurationSec - equippedWeapon.reloadDurationSec,
                         higherIsBetter = false,
                     )
+                    GunStatChip(
+                        label = "CD",
+                        value = String.format("%.2fs", weapon.fireCooldownSec),
+                        delta = weapon.fireCooldownSec - equippedWeapon.fireCooldownSec,
+                        higherIsBetter = false,
+                    )
+                    if (weapon.spreadDeg > 0f) {
+                        GunStatChip(
+                            label = "FAN",
+                            value = "${weapon.spreadDeg.toInt()}°",
+                            delta = 0f,
+                            higherIsBetter = false,
+                        )
+                    }
                 }
             }
         }
@@ -591,10 +626,3 @@ private fun GunStatChip(
     }
 }
 
-private fun archetypeAccentColor(archetype: WeaponArchetype): Color = when (archetype) {
-    WeaponArchetype.AUTOMATIC -> IndustrialYellowBright
-    WeaponArchetype.LASER -> IndustrialCyan
-    WeaponArchetype.SNIPER -> Color(0xFF7DD3FC)
-    WeaponArchetype.MAGAZINE -> Color(0xFFA78BFA)
-    WeaponArchetype.SCATTER -> TerracottaAccent
-}

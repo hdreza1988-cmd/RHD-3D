@@ -2,6 +2,15 @@
 
 All notable changes to **RHD-3D** are documented here and synchronized with `version.properties`.
 
+## [1.6.0] (Code 14) - 2026-12-27
+- Integrate interactive Radar and Grouped Bar chart in the Guns garage detail panel comparing Damage, Fire Rate, and Range across all 5 weapon archetypes
+
+## [1.5.3] (Code 13) - 2026-12-27
+- Remove duplicate Garage button next to Play in the lobby while keeping the dock menu Garage button
+
+## [1.5.2] (Code 12) - 2026-12-27
+- Remove the 3-gun quick arm switcher displayed above the Play button in the lobby
+
 ## [1.5.1] (Code 11) - 2026-12-27
 - Fix string lint errors, refine 30-weapon muzzle flashes, and implement live laser beams and unique firing behaviors for all 30 guns
 

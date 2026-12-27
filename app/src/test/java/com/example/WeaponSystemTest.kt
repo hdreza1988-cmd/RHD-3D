@@ -368,4 +368,38 @@ class WeaponSystemTest {
         }
         bitmap.recycle()
     }
+
+    @Test
+    fun comparisonMetrics_coverAll30WeaponsAndDifferentiate5Archetypes() {
+        val metrics = com.example.game.weapon.WeaponComparisonMetrics
+        for (weapon in MechWeaponCatalog.all) {
+            val profile = metrics.profileFor(weapon)
+            assertTrue("${weapon.id} dmg out of bounds", profile.damageNormalized in 0.08f..1.0f)
+            assertTrue("${weapon.id} rof out of bounds", profile.fireRateNormalized in 0.08f..1.0f)
+            assertTrue("${weapon.id} rng out of bounds", profile.rangeNormalized in 0.08f..1.0f)
+            assertTrue(profile.damageScore in 8..100)
+            assertTrue(profile.fireRateShotsPerSec > 0f)
+            assertTrue(profile.rangeMeters > 10f)
+        }
+
+        val summaries = metrics.archetypeSummaries.associateBy { it.archetype }
+        assertEquals(5, summaries.size)
+
+        val auto = summaries.getValue(WeaponArchetype.AUTOMATIC).profile
+        val laser = summaries.getValue(WeaponArchetype.LASER).profile
+        val sniper = summaries.getValue(WeaponArchetype.SNIPER).profile
+        val magazine = summaries.getValue(WeaponArchetype.MAGAZINE).profile
+        val scatter = summaries.getValue(WeaponArchetype.SCATTER).profile
+
+        // Automatic leads in Fire Rate
+        assertTrue(auto.fireRateNormalized > laser.fireRateNormalized)
+        assertTrue(auto.fireRateNormalized > magazine.fireRateNormalized)
+        assertTrue(auto.fireRateNormalized > sniper.fireRateNormalized)
+
+        // Sniper leads in Range and single-shot Damage; Scatter has shortest Range
+        assertTrue(sniper.rangeNormalized > magazine.rangeNormalized)
+        assertTrue(sniper.rangeNormalized > laser.rangeNormalized)
+        assertTrue(scatter.rangeNormalized < auto.rangeNormalized)
+        assertTrue(scatter.damageNormalized > auto.damageNormalized)
+    }
 }

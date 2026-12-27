@@ -95,9 +95,10 @@ class SmallLandscapeUiTest {
         composeTestRule.onNodeWithTag("lobby_map_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lobby_settings_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lobby_deploy_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("lobby_garage_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lobby_garage_button").assertDoesNotExist()
 
-        assertNoOverlap("lobby_dock_command", "lobby_garage_button")
+        assertNoOverlap("lobby_dock_command", "lobby_dock_garage")
+        assertNoOverlap("hangar_rotate_right_button", "lobby_deploy_button")
         assertNoOverlap("lobby_map_button", "lobby_deploy_button")
         assertNoOverlap("lobby_equipped_summary", "lobby_deploy_button")
     }

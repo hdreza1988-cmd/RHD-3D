@@ -60,27 +60,16 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("lobby_equipped_summary").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lobby_dock_command").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lobby_dock_garage").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("lobby_garage_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lobby_garage_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("lobby_deploy_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lobby_map_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lobby_settings_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("hangar_rotate_right_button").assertIsDisplayed()
 
-        // 3-segment quick arm selector in COMBAT OPERATIONS updates loadout immediately, then reset to default
-        composeTestRule.onNodeWithTag("lobby_quick_arm_twin_plasma_lance").assertIsDisplayed().performClick()
-        composeTestRule.mainClock.advanceTimeBy(120L)
-        composeTestRule.mainClock.advanceTimeByFrame()
-        assertEquals(ArmAttachment.TWIN_PLASMA_LANCE, vm.uiState.value.mechLoadout.armAttachment)
-
-        composeTestRule.onNodeWithTag("lobby_quick_arm_heavy_siege_gauntlet").assertIsDisplayed().performClick()
-        composeTestRule.mainClock.advanceTimeBy(120L)
-        composeTestRule.mainClock.advanceTimeByFrame()
-        assertEquals(ArmAttachment.HEAVY_SIEGE_GAUNTLET, vm.uiState.value.mechLoadout.armAttachment)
-
-        composeTestRule.onNodeWithTag("lobby_quick_arm_rotary_autocannon").assertIsDisplayed().performClick()
-        composeTestRule.mainClock.advanceTimeBy(120L)
-        composeTestRule.mainClock.advanceTimeByFrame()
-        assertEquals(ArmAttachment.ROTARY_AUTOCANNON, vm.uiState.value.mechLoadout.armAttachment)
+        // The 3 quick-arm gun models above Play have been removed from the lobby
+        composeTestRule.onNodeWithTag("lobby_quick_arm_rotary_autocannon").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("lobby_quick_arm_twin_plasma_lance").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("lobby_quick_arm_heavy_siege_gauntlet").assertDoesNotExist()
 
         // Dock rotate button works smoothly without leaving Lobby
         composeTestRule.onNodeWithTag("hangar_rotate_right_button").performClick()
@@ -222,8 +211,8 @@ class ExampleRobolectricTest {
         }
         composeTestRule.mainClock.advanceTimeBy(64L)
 
-        // Open Modular Garage directly from the Lobby
-        composeTestRule.onNodeWithTag("lobby_garage_button").performClick()
+        // Open Modular Garage from the Lobby dock menu
+        composeTestRule.onNodeWithTag("lobby_dock_garage").performClick()
         composeTestRule.mainClock.advanceTimeBy(500L)
         composeTestRule.mainClock.advanceTimeByFrame()
         assertEquals(GameSessionStage.GARAGE, vm.uiState.value.sessionStage)

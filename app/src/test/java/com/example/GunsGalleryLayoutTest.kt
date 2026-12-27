@@ -1,6 +1,7 @@
 package com.example
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -9,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import com.example.game.GameViewModel
 import com.example.game.GarageTab
@@ -59,6 +62,36 @@ private fun scrollGunsToFind(
     }
 }
 
+private fun scrollRowToFind(
+    rule: ComposeContentTestRule,
+    rowTag: String,
+    itemTag: String,
+    maxSwipes: Int = 8,
+) {
+    fun displayed(): Boolean {
+        if (rule.onAllNodes(hasTestTag(itemTag)).fetchSemanticsNodes().isEmpty()) return false
+        return try {
+            rule.onNodeWithTag(itemTag).assertIsDisplayed()
+            true
+        } catch (_: AssertionError) {
+            false
+        }
+    }
+    if (displayed()) return
+    repeat(maxSwipes) {
+        rule.onNodeWithTag(rowTag).performTouchInput { swipeLeft() }
+        rule.mainClock.advanceTimeBy(400L)
+        rule.mainClock.advanceTimeByFrame()
+        if (displayed()) return
+    }
+    repeat(maxSwipes) {
+        rule.onNodeWithTag(rowTag).performTouchInput { swipeRight() }
+        rule.mainClock.advanceTimeBy(400L)
+        rule.mainClock.advanceTimeByFrame()
+        if (displayed()) return
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w640dp-h360dp-land")
 class GunsGallerySmallLandscapeTest {
@@ -98,6 +131,24 @@ class GunsGallerySmallLandscapeTest {
         assertGunsNoOverlap(composeTestRule, "mech_hangar_canvas", "garage_guns_root")
         assertGunsNoOverlap(composeTestRule, "weapon_preview_badge", "hangar_rotate_left_button")
         assertGunsNoOverlap(composeTestRule, "guns_grid", "gun_confirm_bar")
+
+        // Interactive Radar / Bar archetype comparison chart works cleanly in compact layout
+        composeTestRule.onNodeWithTag("gun_archetype_chart").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gun_chart_canvas").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gun_archetype_chart").assertContentDescriptionContains("RADAR comparison", substring = true)
+        composeTestRule.onNodeWithTag("gun_chart_mode_toggle").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(80L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("gun_archetype_chart").assertContentDescriptionContains("BAR comparison", substring = true)
+        scrollRowToFind(composeTestRule, "gun_chart_controls_row", "gun_chart_arch_sniper")
+        composeTestRule.onNodeWithTag("gun_chart_arch_sniper").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(80L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("gun_archetype_chart").assertContentDescriptionContains("vs Sniper average", substring = true)
+        scrollRowToFind(composeTestRule, "gun_chart_controls_row", "gun_chart_mode_toggle")
+        composeTestRule.onNodeWithTag("gun_chart_mode_toggle").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(80L)
+        composeTestRule.mainClock.advanceTimeByFrame()
 
         // Preview W-02 without altering confirmed gun
         composeTestRule.onNodeWithTag("gun_card_gun_02_dust_viper").assertIsDisplayed().performClick()
@@ -165,6 +216,17 @@ class GunsGalleryStandardLandscapeTest {
         assertGunsNoOverlap(composeTestRule, "weapon_preview_badge", "hangar_rotate_left_button")
         assertGunsNoOverlap(composeTestRule, "garage_tab_guns", "lobby_map_button")
 
+        composeTestRule.onNodeWithTag("gun_archetype_chart").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gun_chart_mode_toggle").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(80L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        scrollRowToFind(composeTestRule, "gun_chart_controls_row", "gun_chart_arch_scatter")
+        composeTestRule.onNodeWithTag("gun_chart_arch_scatter").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(80L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("gun_archetype_chart").assertContentDescriptionContains("BAR comparison", substring = true)
+        composeTestRule.onNodeWithTag("gun_archetype_chart").assertContentDescriptionContains("Shotgun average", substring = true)
+
         scrollGunsToFind(composeTestRule, "gun_card_gun_30_apex_shredder")
         composeTestRule.onNodeWithTag("gun_card_gun_30_apex_shredder").assertIsDisplayed()
     }
@@ -226,6 +288,8 @@ class GunsGalleryTabletLandscapeTest {
         assertGunsNoOverlap(composeTestRule, "garage_tab_guns", "lobby_map_button")
         assertGunsNoOverlap(composeTestRule, "mech_hangar_canvas", "garage_guns_root")
         assertGunsNoOverlap(composeTestRule, "guns_grid", "gun_confirm_bar")
+        composeTestRule.onNodeWithTag("gun_archetype_chart").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gun_chart_mode_toggle").assertIsDisplayed()
         composeTestRule.onNodeWithTag("gun_card_gun_01_loader_rotary").assertIsDisplayed()
         composeTestRule.onNodeWithTag("gun_card_gun_15_anvil_howitzer").assertIsDisplayed()
     }

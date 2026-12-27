@@ -8,11 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -20,13 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.PlayArrow
@@ -44,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -79,7 +73,6 @@ import com.example.ui.theme.IndustrialYellowBright
 import com.example.ui.theme.SlateObsidian
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.TerracottaAccent
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import kotlin.math.PI
 
@@ -155,7 +148,6 @@ fun HangarLobbyAndGarageScreen(
                 onOpenGarage = onOpenGarage,
                 onOpenMap = onOpenMap,
                 onOpenSettings = onOpenSettings,
-                onSelectArmAttachment = onSelectArmAttachment,
             )
         } else {
             ModularGarageView(
@@ -216,7 +208,6 @@ private fun DesertOutpostLobbyView(
     onOpenGarage: () -> Unit,
     onOpenMap: () -> Unit,
     onOpenSettings: () -> Unit,
-    onSelectArmAttachment: (ArmAttachment) -> Unit,
 ) {
     BoxWithConstraints(
         modifier = Modifier
@@ -411,137 +402,55 @@ private fun DesertOutpostLobbyView(
                 }
             }
 
-            // --- BOTTOM-RIGHT: Compact Arm Icon Switcher + Play / Garage Icon Controls ---
-            Column(
+            // --- BOTTOM-RIGHT: Play Action Controls ---
+            Row(
                 modifier = Modifier.align(Alignment.BottomEnd),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 3-Icon Quick Arm Attachment Switcher
-                Surface(
-                    shape = RoundedCornerShape(11.dp),
-                    color = CharcoalPanel.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, CharcoalBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ArmAttachment.entries.forEach { arm ->
-                            val selected = uiState.mechLoadout.armAttachment == arm
-                            val accent = armAccentColor(arm)
-                            val label = stringResource(arm.titleRes)
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) accent.copy(alpha = 0.18f) else CharcoalElevated.copy(alpha = 0.55f))
-                                    .clickable(onClick = { onSelectArmAttachment(arm) })
-                                    .testTag("lobby_quick_arm_${arm.name.lowercase()}")
-                                    .semantics { contentDescription = label },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Surface(
-                                    modifier = Modifier.fillMaxSize(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color.Transparent,
-                                    border = BorderStroke(
-                                        width = if (selected) 1.6.dp else 1.dp,
-                                        color = if (selected) accent else CharcoalBorder,
-                                    ),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        ArmModuleSchematicIcon(
-                                            attachment = arm,
-                                            accentColor = if (selected) accent else TextMuted,
-                                            modifier = Modifier.size(28.dp),
-                                        )
-                                        if (selected) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(12.dp)
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(1.dp)
-                                                    .background(accent, CircleShape),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Check,
-                                                    contentDescription = null,
-                                                    tint = SlateObsidian,
-                                                    modifier = Modifier.size(8.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if (uiState.hasActiveSandboxSession) {
+                    IndustrialIconButton(
+                        onClick = onDeployRestart,
+                        label = stringResource(R.string.lobby_deploy_fresh),
+                        icon = Icons.Filled.Refresh,
+                        containerColor = CharcoalPanel.copy(alpha = 0.90f),
+                        tag = "lobby_restart_patrol_button",
+                    )
                 }
 
-                // Action Row: [Restart?] [Garage] [PLAY]
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                val playLabel = stringResource(
+                    if (uiState.hasActiveSandboxSession) R.string.lobby_deploy_resume else R.string.lobby_deploy_new,
+                )
+                Surface(
+                    onClick = onDeployResume,
+                    shape = RoundedCornerShape(12.dp),
+                    color = IndustrialYellow,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .height(52.dp)
+                        .testTag("lobby_deploy_button")
+                        .semantics { contentDescription = playLabel },
                 ) {
-                    if (uiState.hasActiveSandboxSession) {
-                        IndustrialIconButton(
-                            onClick = onDeployRestart,
-                            label = stringResource(R.string.lobby_deploy_fresh),
-                            icon = Icons.Filled.Refresh,
-                            containerColor = CharcoalPanel.copy(alpha = 0.90f),
-                            tag = "lobby_restart_patrol_button",
-                        )
-                    }
-
-                    IndustrialIconButton(
-                        onClick = onOpenGarage,
-                        label = stringResource(R.string.lobby_dock_garage),
-                        icon = Icons.Filled.Build,
-                        containerColor = CharcoalPanel.copy(alpha = 0.90f),
-                        contentColor = IndustrialYellowBright,
-                        borderColor = IndustrialYellow.copy(alpha = 0.7f),
-                        touchSize = 52.dp,
-                        iconSize = 22.dp,
-                        tag = "lobby_garage_button",
-                    )
-
-                    val playLabel = stringResource(
-                        if (uiState.hasActiveSandboxSession) R.string.lobby_deploy_resume else R.string.lobby_deploy_new,
-                    )
-                    Surface(
-                        onClick = onDeployResume,
-                        shape = RoundedCornerShape(12.dp),
-                        color = IndustrialYellow,
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .height(52.dp)
-                            .testTag("lobby_deploy_button")
-                            .semantics { contentDescription = playLabel },
+                    Row(
+                        modifier = Modifier.padding(horizontal = if (compact) 16.dp else 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = if (compact) 16.dp else 20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                tint = SlateObsidian,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Text(
-                                text = if (uiState.hasActiveSandboxSession) "RESUME" else "PLAY",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp,
-                                ),
-                                color = SlateObsidian,
-                                maxLines = 1,
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = SlateObsidian,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Text(
+                            text = if (uiState.hasActiveSandboxSession) "RESUME" else "PLAY",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                            ),
+                            color = SlateObsidian,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
