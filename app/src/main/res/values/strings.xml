@@ -161,4 +161,54 @@
     <string name="hud_module_armor_standard">CLASS I</string>
     <string name="hud_module_armor_bulwark">BULWARK II</string>
     <string name="hud_module_armor_juggernaut">JUGGERNAUT III</string>
+
+    <!-- 5-Slot Mech Equipment System & Free Development Mode -->
+    <string name="eq_mode_free_dev">FREE DEVELOPMENT MODE</string>
+    <string name="eq_tab_loadout">LOADOUT</string>
+    <string name="eq_tab_inventory">INVENTORY</string>
+    <string name="eq_tab_forge">FORGE</string>
+
+    <string name="eq_slot_helmet">HELMET</string>
+    <string name="eq_slot_core">CORE</string>
+    <string name="eq_slot_arms">ARMS</string>
+    <string name="eq_slot_legs">LEGS</string>
+    <string name="eq_slot_feet">FEET</string>
+
+    <string name="eq_rarity_common">Common</string>
+    <string name="eq_rarity_uncommon">Uncommon</string>
+    <string name="eq_rarity_rare">Rare</string>
+    <string name="eq_rarity_epic">Epic</string>
+    <string name="eq_rarity_legendary">Legendary</string>
+    <string name="eq_rarity_mythic">Mythic</string>
+
+    <string name="eq_set_vanguard">Vanguard</string>
+    <string name="eq_set_aegis">Aegis</string>
+    <string name="eq_set_phantom">Phantom</string>
+    <string name="eq_set_sentinel">Sentinel</string>
+
+    <string name="eq_action_equip">Equip</string>
+    <string name="eq_action_unequip">Unequip</string>
+    <string name="eq_action_compare">Compare</string>
+    <string name="eq_action_upgrade">Upgrade (+1 Lv)</string>
+    <string name="eq_action_lock">Lock</string>
+    <string name="eq_action_unlock">Unlock</string>
+    <string name="eq_action_salvage">Salvage</string>
+    <string name="eq_action_combine">Combine (3→1)</string>
+    <string name="eq_action_confirm">Confirm Equip</string>
+
+    <string name="eq_forge_upgrade_title">Free Rarity Upgrade Station</string>
+    <string name="eq_forge_combine_title">Optional 3→1 Combine Forge</string>
+    <string name="eq_salvage_dialog_title">Salvage Equipment</string>
+    <string name="eq_salvage_dialog_message">Salvaging will convert this item into upgrade materials and scrap. Continue?</string>
+
+    <string name="eq_stats_durability">Durability</string>
+    <string name="eq_stats_armor">Armor</string>
+    <string name="eq_stats_mitigation">Mitigation %</string>
+    <string name="eq_stats_speed">Speed (m/s)</string>
+    <string name="eq_stats_stability">Stability</string>
+    <string name="eq_stats_recovery">Recovery (/s)</string>
+
+    <string name="eq_set_bonus_header">Active Equipment Set Bonuses</string>
+    <string name="eq_set_bonus_empty">No Active Set Bonus (Equip 2+ matching pieces)</string>
+    <string name="eq_set_bonus_count_fmt">%1$s Set: %2$d/5 equipped</string>
 </resources>

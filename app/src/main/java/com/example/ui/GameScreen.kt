@@ -121,6 +121,23 @@ fun GameScreen(
                 onOpenSettings = viewModel::openSettings,
                 onSelectArmAttachment = viewModel::equipArmAttachment,
                 onSelectArmorPlating = viewModel::equipArmorPlating,
+                onSelectGarageTab = viewModel::selectGarageTab,
+                onSelectEquipmentSlot = viewModel::selectEquipmentSlot,
+                onPreviewEquipmentCandidate = viewModel::previewEquipmentCandidate,
+                onConfirmPreviewEquip = viewModel::confirmPreviewEquip,
+                onUnequipEquipmentSlot = viewModel::unequipEquipmentSlot,
+                onCraftFreeVariant = viewModel::createAndEquipFreeVariant,
+                onApplySetPreset = viewModel::applyFreeSetPreset,
+                onUpgradeEquipmentFree = viewModel::upgradeEquipmentFree,
+                onToggleEquipmentLock = viewModel::toggleEquipmentLock,
+                onSalvageEquipmentItem = viewModel::salvageEquipmentItem,
+                onSelectForgeUpgradeTarget = viewModel::selectForgeUpgradeTarget,
+                onToggleForgeCombineSelection = viewModel::toggleForgeCombineSelection,
+                onClearForgeCombineSelection = viewModel::clearForgeCombineSelection,
+                onExecuteForgeCombine = viewModel::executeForgeCombine,
+                onSelectInventoryCategory = viewModel::selectInventoryCategory,
+                onUpdateInventoryFilter = viewModel::updateInventoryFilter,
+                onUpdateInventorySort = viewModel::updateInventorySort,
             )
         }
 

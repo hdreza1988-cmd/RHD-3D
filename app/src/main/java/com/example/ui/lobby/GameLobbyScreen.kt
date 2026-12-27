@@ -44,6 +44,23 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Speed
+import com.example.game.GarageTab
+import com.example.game.equipment.EquipmentSlot
+import com.example.game.equipment.EquipmentSet
+import com.example.game.equipment.EquipmentRarity
+import com.example.game.equipment.InventoryCategory
+import com.example.game.equipment.InventoryFilter
+import com.example.game.equipment.InventorySortOption
+import com.example.ui.components.EquipmentSlotIcon
+import com.example.ui.components.PulsingStatusBeacon
+import com.example.ui.components.pulsingBorderGlow
+import com.example.ui.garage.GarageEquipmentTab
+import com.example.ui.garage.GarageInventoryTab
+import com.example.ui.garage.GarageForgeTab
+import com.example.ui.garage.rarityColor
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -117,6 +134,23 @@ fun HangarLobbyAndGarageScreen(
     onOpenSettings: () -> Unit,
     onSelectArmAttachment: (ArmAttachment) -> Unit,
     onSelectArmorPlating: (ArmorPlating) -> Unit,
+    onSelectGarageTab: (GarageTab) -> Unit,
+    onSelectEquipmentSlot: (EquipmentSlot) -> Unit,
+    onPreviewEquipmentCandidate: (com.example.game.equipment.EquipmentInstance) -> Unit,
+    onConfirmPreviewEquip: () -> Unit,
+    onUnequipEquipmentSlot: (EquipmentSlot) -> Unit,
+    onCraftFreeVariant: (EquipmentSlot, EquipmentSet, EquipmentRarity, String) -> Unit,
+    onApplySetPreset: (EquipmentSet, EquipmentRarity) -> Unit,
+    onUpgradeEquipmentFree: (String) -> Unit,
+    onToggleEquipmentLock: (String) -> Unit,
+    onSalvageEquipmentItem: (String) -> Unit,
+    onSelectForgeUpgradeTarget: (String?) -> Unit,
+    onToggleForgeCombineSelection: (String) -> Unit,
+    onClearForgeCombineSelection: () -> Unit,
+    onExecuteForgeCombine: () -> Unit,
+    onSelectInventoryCategory: (InventoryCategory) -> Unit,
+    onUpdateInventoryFilter: (InventoryFilter) -> Unit,
+    onUpdateInventorySort: (InventorySortOption) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isGarage = uiState.sessionStage == GameSessionStage.GARAGE
@@ -162,6 +196,23 @@ fun HangarLobbyAndGarageScreen(
                 onSelectArmAttachment = onSelectArmAttachment,
                 onSelectArmorPlating = onSelectArmorPlating,
                 onDeploySandbox = { onDeploySandbox(false) },
+                onSelectGarageTab = onSelectGarageTab,
+                onSelectEquipmentSlot = onSelectEquipmentSlot,
+                onPreviewEquipmentCandidate = onPreviewEquipmentCandidate,
+                onConfirmPreviewEquip = onConfirmPreviewEquip,
+                onUnequipEquipmentSlot = onUnequipEquipmentSlot,
+                onCraftFreeVariant = onCraftFreeVariant,
+                onApplySetPreset = onApplySetPreset,
+                onUpgradeEquipmentFree = onUpgradeEquipmentFree,
+                onToggleEquipmentLock = onToggleEquipmentLock,
+                onSalvageEquipmentItem = onSalvageEquipmentItem,
+                onSelectForgeUpgradeTarget = onSelectForgeUpgradeTarget,
+                onToggleForgeCombineSelection = onToggleForgeCombineSelection,
+                onClearForgeCombineSelection = onClearForgeCombineSelection,
+                onExecuteForgeCombine = onExecuteForgeCombine,
+                onSelectInventoryCategory = onSelectInventoryCategory,
+                onUpdateInventoryFilter = onUpdateInventoryFilter,
+                onUpdateInventorySort = onUpdateInventorySort,
             )
         }
     }
@@ -298,7 +349,7 @@ private fun DesertOutpostLobbyView(
                 }
 
                 Text(
-                    text = "${stringResource(R.string.lobby_version_label)}  •  ${formatDayPhase(uiState.dayPhase)}",
+                    text = "v${uiState.gameVersionName}  •  ${formatDayPhase(uiState.dayPhase)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextPrimary.copy(alpha = 0.85f),
                 )
@@ -703,9 +754,26 @@ private fun ModularGarageView(
     onSelectArmAttachment: (ArmAttachment) -> Unit,
     onSelectArmorPlating: (ArmorPlating) -> Unit,
     onDeploySandbox: () -> Unit,
+    onSelectGarageTab: (GarageTab) -> Unit,
+    onSelectEquipmentSlot: (EquipmentSlot) -> Unit,
+    onPreviewEquipmentCandidate: (com.example.game.equipment.EquipmentInstance) -> Unit,
+    onConfirmPreviewEquip: () -> Unit,
+    onUnequipEquipmentSlot: (EquipmentSlot) -> Unit,
+    onCraftFreeVariant: (EquipmentSlot, EquipmentSet, EquipmentRarity, String) -> Unit,
+    onApplySetPreset: (EquipmentSet, EquipmentRarity) -> Unit,
+    onUpgradeEquipmentFree: (String) -> Unit,
+    onToggleEquipmentLock: (String) -> Unit,
+    onSalvageEquipmentItem: (String) -> Unit,
+    onSelectForgeUpgradeTarget: (String?) -> Unit,
+    onToggleForgeCombineSelection: (String) -> Unit,
+    onClearForgeCombineSelection: () -> Unit,
+    onExecuteForgeCombine: () -> Unit,
+    onSelectInventoryCategory: (InventoryCategory) -> Unit,
+    onUpdateInventoryFilter: (InventoryFilter) -> Unit,
+    onUpdateInventorySort: (InventorySortOption) -> Unit,
 ) {
     val scrollState = rememberScrollState()
-    val loadout = uiState.mechLoadout
+    val loadout = uiState.previewLoadout
 
     Box(
         modifier = Modifier
@@ -921,7 +989,7 @@ private fun ModularGarageView(
                     }
                 }
 
-                // Right Pane: Dual-Column Arm & Armor Selector Rack + Deploy Actions
+                // Right Pane: Garage Tab Switcher + Active Tab View (Loadout / Inventory / Forge) + Deploy Actions
                 Column(
                     modifier = Modifier
                         .weight(0.60f)
@@ -929,70 +997,93 @@ private fun ModularGarageView(
                         .testTag("modular_garage_panel"),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    // Garage Tab Selector Row
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .verticalScroll(scrollState)
-                            .testTag("modular_garage_scroll"),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            GarageSectionHeader(
-                                icon = Icons.Filled.GpsFixed,
-                                title = stringResource(R.string.upgrade_section_arms),
-                                tint = TacticalAmberBright,
-                            )
-                            ArmAttachment.entries.forEach { arm ->
-                                val accent = armAccentColor(arm)
-                                GarageModuleCard(
-                                    title = stringResource(arm.titleRes),
-                                    description = stringResource(arm.subtitleRes),
-                                    statsBadge = stringResource(arm.statsBadgeRes),
-                                    selected = loadout.armAttachment == arm,
-                                    accentColor = accent,
-                                    tag = "garage_arm_${arm.name.lowercase()}",
-                                    onClick = { onSelectArmAttachment(arm) },
-                                    schematic = {
-                                        ArmModuleSchematicIcon(
-                                            attachment = arm,
-                                            accentColor = accent,
-                                            modifier = Modifier.size(24.dp),
-                                        )
-                                    },
-                                )
+                        GarageTab.entries.forEach { tab ->
+                            val isSelected = uiState.garageTab == tab
+                            Surface(
+                                color = if (isSelected) TacticalAmber else OutpostCardBg,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (isSelected) TacticalAmberBright else OutpostBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clickable { onSelectGarageTab(tab) }
+                                    .testTag("garage_tab_${tab.name.lowercase()}"),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = tab.label,
+                                        color = if (isSelected) SlateObsidian else TextPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             }
                         }
+                    }
 
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            GarageSectionHeader(
-                                icon = Icons.Filled.Shield,
-                                title = stringResource(R.string.upgrade_section_armor),
-                                tint = TacticalCyan,
-                            )
-                            ArmorPlating.entries.forEach { armor ->
-                                val accent = armorAccentColor(armor)
-                                GarageModuleCard(
-                                    title = stringResource(armor.titleRes),
-                                    description = stringResource(armor.subtitleRes),
-                                    statsBadge = stringResource(armor.statsBadgeRes),
-                                    selected = loadout.armorPlating == armor,
-                                    accentColor = accent,
-                                    tag = "garage_armor_${armor.name.lowercase()}",
-                                    onClick = { onSelectArmorPlating(armor) },
-                                    schematic = {
-                                        ArmorModuleSchematicIcon(
-                                            plating = armor,
-                                            accentColor = accent,
-                                            modifier = Modifier.size(24.dp),
-                                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    ) {
+                        when (uiState.garageTab) {
+                            GarageTab.LOADOUT -> {
+                                GarageEquipmentTab(
+                                    selectedSlot = uiState.selectedEquipmentSlot,
+                                    onSelectSlot = onSelectEquipmentSlot,
+                                    equippedBySlot = uiState.equippedBySlot,
+                                    allEquipment = uiState.allEquipment,
+                                    previewCandidate = uiState.previewCandidate,
+                                    previewComparison = uiState.previewComparison,
+                                    onPreviewCandidate = onPreviewEquipmentCandidate,
+                                    onConfirmEquip = onConfirmPreviewEquip,
+                                    onUnequipSlot = onUnequipEquipmentSlot,
+                                    onCraftFreeVariant = onCraftFreeVariant,
+                                    onApplySetPreset = onApplySetPreset,
+                                    activeSetStatuses = uiState.activeSetStatuses,
+                                    currentArmAttachment = loadout.armAttachment,
+                                    currentArmorPlating = loadout.armorPlating,
+                                    onEquipArm = onSelectArmAttachment,
+                                    onEquipArmor = onSelectArmorPlating,
+                                )
+                            }
+                            GarageTab.INVENTORY -> {
+                                GarageInventoryTab(
+                                    selectedCategory = uiState.selectedInventoryCategory,
+                                    onSelectCategory = onSelectInventoryCategory,
+                                    filteredEquipment = uiState.filteredEquipment,
+                                    auxiliaryItems = uiState.auxiliaryInventory,
+                                    equippedIdsBySlot = uiState.equippedIdsBySlot,
+                                    filter = uiState.inventoryFilter,
+                                    sort = uiState.inventorySort,
+                                    onUpdateFilter = onUpdateInventoryFilter,
+                                    onUpdateSort = onUpdateInventorySort,
+                                    onEquipItem = { itemId ->
+                                        val item = uiState.allEquipment.firstOrNull { it.id == itemId }
+                                        if (item != null) onPreviewEquipmentCandidate(item)
                                     },
+                                    onToggleLock = onToggleEquipmentLock,
+                                    onSalvageItem = onSalvageEquipmentItem,
+                                )
+                            }
+                            GarageTab.FORGE -> {
+                                GarageForgeTab(
+                                    allEquipment = uiState.allEquipment,
+                                    equippedIdsBySlot = uiState.equippedIdsBySlot,
+                                    forgeUpgradeTargetId = uiState.forgeUpgradeTargetId,
+                                    forgeUpgradePreview = uiState.forgeUpgradePreview,
+                                    onSelectForgeUpgradeTarget = onSelectForgeUpgradeTarget,
+                                    onUpgradeItemFree = onUpgradeEquipmentFree,
+                                    forgeCombineSelectedIds = uiState.forgeCombineSelectedIds,
+                                    forgeCombineValidation = uiState.forgeCombineValidation,
+                                    onToggleCombineSelection = onToggleForgeCombineSelection,
+                                    onClearCombineSelection = onClearForgeCombineSelection,
+                                    onExecuteCombine = onExecuteForgeCombine,
                                 )
                             }
                         }

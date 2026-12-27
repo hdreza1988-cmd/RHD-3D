@@ -6,6 +6,8 @@ import com.example.game.character.ArmorPlating
 import com.example.game.character.CharacterAnimator
 import com.example.game.character.CharacterPose
 import com.example.game.character.MechLoadout
+import com.example.game.equipment.EquipmentStatsCalculator
+import com.example.game.equipment.EquippedEquipmentSnapshot
 import com.example.game.projection.Projection25D
 import com.example.game.projection.WorldPoint
 import com.example.game.render.DayNightCycle
@@ -62,7 +64,7 @@ class GameEngine(
         private set
 
     val effectiveMaxSpeedMetersPerSec: Float
-        get() = baseMaxSpeedMetersPerSec * mechLoadout.armorPlating.speedMultiplier
+        get() = mechLoadout.attributes.movementSpeedMps * mechLoadout.armorPlating.speedMultiplier
 
     private var joystickX: Float = 0f
     private var joystickY: Float = 0f
@@ -138,6 +140,18 @@ class GameEngine(
     fun equipArmorPlating(plating: ArmorPlating) {
         if (plating == mechLoadout.armorPlating) return
         equipLoadout(mechLoadout.copy(armorPlating = plating))
+    }
+
+    fun equipEquipmentSnapshot(snapshot: EquippedEquipmentSnapshot) {
+        val attrs = EquipmentStatsCalculator.evaluate(snapshot).attributes
+        equipLoadout(mechLoadout.copy(equipment = snapshot, attributes = attrs))
+    }
+
+    fun restorePersistedState(loadout: MechLoadout, discoveredCairn: Boolean) {
+        equipLoadout(loadout)
+        if (discoveredCairn) {
+            isDiscoveryComplete = true
+        }
     }
 
     fun triggerDiscovery(): Boolean {

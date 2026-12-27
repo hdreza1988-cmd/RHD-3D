@@ -2,6 +2,9 @@ package com.example.game.character
 
 import androidx.annotation.StringRes
 import com.example.R
+import com.example.game.equipment.EquipmentStatsCalculator
+import com.example.game.equipment.EquippedEquipmentSnapshot
+import com.example.game.equipment.MechAttributes
 
 /**
  * Specialized modular arm attachments equippable on the industrial humanoid mech.
@@ -105,9 +108,12 @@ enum class ArmorPlating(
 }
 
 /**
- * Combined active mech configuration pairing an arm attachment and an armor plating tier.
+ * Combined active mech configuration pairing an arm weapon attachment, structural armor plating,
+ * five-slot modular equipment snapshot, and computed mech attributes.
  */
 data class MechLoadout(
     val armAttachment: ArmAttachment = ArmAttachment.ROTARY_AUTOCANNON,
     val armorPlating: ArmorPlating = ArmorPlating.STANDARD_CHASSIS,
+    val equipment: EquippedEquipmentSnapshot = EquippedEquipmentSnapshot.defaultVanguard(),
+    val attributes: MechAttributes = EquipmentStatsCalculator.evaluate(equipment).attributes,
 )

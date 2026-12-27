@@ -1,11 +1,29 @@
 package com.example.game
 
 import androidx.lifecycle.ViewModel
+import com.example.BuildConfig
 import com.example.game.character.ArmAttachment
 import com.example.game.character.ArmorPlating
 import com.example.game.character.FacingDirection8
 import com.example.game.character.LocomotionState
 import com.example.game.character.MechLoadout
+import com.example.game.equipment.AuxiliaryInventoryItem
+import com.example.game.equipment.CombineValidation
+import com.example.game.equipment.EquipmentComparison
+import com.example.game.equipment.EquipmentForgeRules
+import com.example.game.equipment.EquipmentInstance
+import com.example.game.equipment.EquipmentPersistence
+import com.example.game.equipment.EquipmentRarity
+import com.example.game.equipment.EquipmentRepository
+import com.example.game.equipment.EquipmentSet
+import com.example.game.equipment.EquipmentSlot
+import com.example.game.equipment.EquipmentStatsCalculator
+import com.example.game.equipment.InventoryCategory
+import com.example.game.equipment.InventoryFilter
+import com.example.game.equipment.InventorySortOption
+import com.example.game.equipment.OperationResult
+import com.example.game.equipment.SetBonusStatus
+import com.example.game.equipment.UpgradePreview
 import com.example.game.render.DayPhase
 import com.example.game.render.RenderStats
 import com.example.game.render.WorldRenderer
@@ -15,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
 import kotlin.math.roundToInt
 
 /**
@@ -27,12 +46,19 @@ enum class GameSessionStage {
     SANDBOX,
 }
 
+enum class GarageTab(val label: String) {
+    LOADOUT("LOADOUT"),
+    INVENTORY("INVENTORY"),
+    FORGE("FORGE"),
+}
+
 /**
- * Throttled HUD snapshot emitted to Jetpack Compose overlays so the game Canvas
+ * Throttled HUD + Garage snapshot emitted to Jetpack Compose overlays so the game Canvas
  * runs smoothly at display refresh rate without triggering heavy full-screen recompositions.
  */
 data class GameUiState(
     val sessionStage: GameSessionStage = GameSessionStage.LOBBY,
+    val garageTab: GarageTab = GarageTab.LOADOUT,
     val hasActiveSandboxSession: Boolean = false,
     val isPaused: Boolean = false,
     val isSettingsOpen: Boolean = false,
@@ -47,6 +73,27 @@ data class GameUiState(
     val facing8: FacingDirection8 = FacingDirection8.N,
     val locomotion: LocomotionState = LocomotionState.IDLE,
     val mechLoadout: MechLoadout = MechLoadout(),
+    val previewLoadout: MechLoadout = MechLoadout(),
+    val previewCandidate: EquipmentInstance? = null,
+    val previewComparison: EquipmentComparison? = null,
+    val selectedEquipmentSlot: EquipmentSlot = EquipmentSlot.HELMET,
+    val allEquipment: List<EquipmentInstance> = emptyList(),
+    val filteredEquipment: List<EquipmentInstance> = emptyList(),
+    val equippedIdsBySlot: Map<EquipmentSlot, String?> = emptyMap(),
+    val equippedBySlot: Map<EquipmentSlot, EquipmentInstance?> = emptyMap(),
+    val auxiliaryInventory: List<AuxiliaryInventoryItem> = emptyList(),
+    val selectedInventoryCategory: InventoryCategory = InventoryCategory.EQUIPMENT,
+    val inventoryFilter: InventoryFilter = InventoryFilter(),
+    val inventorySort: InventorySortOption = InventorySortOption.RARITY_DESC,
+    val setBonusStatuses: List<SetBonusStatus> = emptyList(),
+    val activeSetStatuses: List<SetBonusStatus> = emptyList(),
+    val forgeCombineSelectedIds: List<String> = emptyList(),
+    val forgeCombineValidation: CombineValidation? = null,
+    val forgeUpgradeTargetId: String? = null,
+    val forgeUpgradePreview: UpgradePreview? = null,
+    val equipmentStatusMessage: String? = null,
+    val gameVersionName: String = BuildConfig.GAME_VERSION_NAME,
+    val gameVersionCode: Int = BuildConfig.GAME_VERSION_CODE,
     val currentAmmo: Int = 12,
     val magazineCapacity: Int = 12,
     val isReloading: Boolean = false,
@@ -61,18 +108,11 @@ class GameViewModel : ViewModel() {
 
     val engine = GameEngine()
     val renderer = WorldRenderer()
+    val equipmentRepository = EquipmentRepository()
 
-    private val _uiState = MutableStateFlow(
-        GameUiState(
-            playerX = engine.playerX,
-            playerY = engine.playerY,
-            facingAngleRad = engine.currentPose.facingAngleRad,
-            facing8 = engine.currentPose.facing8,
-            currentAmmo = engine.currentAmmo,
-            magazineCapacity = engine.magazineCapacity,
-            dayPhase = engine.dayNight.phase,
-        )
-    )
+    private var hasAttachedStorage = false
+
+    private val _uiState = MutableStateFlow(buildInitialUiState())
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
     // Lightweight frame counter for Canvas invalidation tick
@@ -84,6 +124,71 @@ class GameViewModel : ViewModel() {
     private var fpsFrameCount = 0
     private var currentFps = 60
     private var lastRenderStats = RenderStats()
+
+    init {
+        syncEngineFromRepository()
+        refreshEquipmentState()
+    }
+
+    private fun buildInitialUiState(): GameUiState {
+        val eval = equipmentRepository.evaluate()
+        val snap = equipmentRepository.state.resolveVisualSnapshot()
+        val loadout = MechLoadout(
+            armAttachment = equipmentRepository.state.armAttachment,
+            armorPlating = equipmentRepository.state.legacyArmorTier,
+            equipment = snap,
+            attributes = eval.attributes,
+        )
+        return GameUiState(
+            playerX = engine.playerX,
+            playerY = engine.playerY,
+            facingAngleRad = engine.currentPose.facingAngleRad,
+            facing8 = engine.currentPose.facing8,
+            mechLoadout = loadout,
+            previewLoadout = loadout,
+            allEquipment = equipmentRepository.state.inventory,
+            filteredEquipment = equipmentRepository.queryInventory(InventoryFilter(), InventorySortOption.RARITY_DESC),
+            equippedIdsBySlot = equipmentRepository.state.equippedIds,
+            equippedBySlot = equipmentRepository.state.equippedBySlot,
+            auxiliaryInventory = equipmentRepository.state.auxiliaryItems,
+            setBonusStatuses = eval.setStatuses,
+            activeSetStatuses = eval.activeSetStatuses,
+            forgeUpgradeTargetId = snap.helmet?.id,
+            forgeUpgradePreview = snap.helmet?.let { EquipmentForgeRules.previewUpgrade(it) },
+            currentAmmo = engine.currentAmmo,
+            magazineCapacity = engine.magazineCapacity,
+            dayPhase = engine.dayNight.phase,
+        )
+    }
+
+    fun attachStorageDir(filesDir: File) {
+        if (hasAttachedStorage) return
+        hasAttachedStorage = true
+        val file = File(filesDir, EquipmentPersistence.FILE_NAME)
+        equipmentRepository.attachStorageFile(file, reloadExisting = true)
+        syncEngineFromRepository()
+        refreshEquipmentState()
+    }
+
+    fun attachStorageFileForTesting(file: File, reloadExisting: Boolean = true) {
+        hasAttachedStorage = true
+        equipmentRepository.attachStorageFile(file, reloadExisting = reloadExisting)
+        syncEngineFromRepository()
+        refreshEquipmentState()
+    }
+
+    private fun syncEngineFromRepository() {
+        val repoState = equipmentRepository.state
+        val eval = equipmentRepository.evaluate()
+        val snap = repoState.resolveVisualSnapshot()
+        val restoredLoadout = MechLoadout(
+            armAttachment = repoState.armAttachment,
+            armorPlating = repoState.legacyArmorTier,
+            equipment = snap,
+            attributes = eval.attributes,
+        )
+        engine.restorePersistedState(restoredLoadout, repoState.hasDiscoveredCairn)
+    }
 
     val isSimulationActive: Boolean
         get() {
@@ -134,6 +239,9 @@ class GameViewModel : ViewModel() {
             it.copy(
                 sessionStage = GameSessionStage.SANDBOX,
                 hasActiveSandboxSession = true,
+                previewCandidate = null,
+                previewComparison = null,
+                previewLoadout = engine.mechLoadout,
                 isPaused = false,
                 isSettingsOpen = false,
                 isLoadoutOpen = false,
@@ -156,11 +264,12 @@ class GameViewModel : ViewModel() {
         }
     }
 
-    fun openGarage() {
+    fun openGarage(tab: GarageTab = GarageTab.LOADOUT) {
         engine.setJoystickInput(0f, 0f)
         _uiState.update {
             it.copy(
                 sessionStage = GameSessionStage.GARAGE,
+                garageTab = tab,
                 isPaused = false,
                 isSettingsOpen = false,
                 isLoadoutOpen = false,
@@ -175,6 +284,9 @@ class GameViewModel : ViewModel() {
         _uiState.update {
             it.copy(
                 sessionStage = GameSessionStage.LOBBY,
+                previewCandidate = null,
+                previewComparison = null,
+                previewLoadout = engine.mechLoadout,
                 isPaused = false,
                 isSettingsOpen = false,
                 isLoadoutOpen = false,
@@ -184,12 +296,343 @@ class GameViewModel : ViewModel() {
         }
     }
 
+    // --- 5-Slot Equipment, Inventory & Forge Controls (100% Free Development Mode) ---
+
+    fun selectGarageTab(tab: GarageTab) {
+        _uiState.update { it.copy(garageTab = tab) }
+    }
+
+    fun selectEquipmentSlot(slot: EquipmentSlot) {
+        val equippedForSlot = equipmentRepository.state.equippedBySlot[slot]
+        _uiState.update {
+            it.copy(
+                selectedEquipmentSlot = slot,
+                previewCandidate = null,
+                previewComparison = null,
+                previewLoadout = engine.mechLoadout,
+                forgeUpgradeTargetId = equippedForSlot?.id ?: it.forgeUpgradeTargetId,
+            )
+        }
+        refreshEquipmentState()
+    }
+
+    fun previewEquipmentCandidate(candidate: EquipmentInstance) {
+        val comparison = equipmentRepository.compareCandidate(candidate)
+        val previewSnap = engine.mechLoadout.equipment.withReplacedSlot(candidate, candidate.slot)
+        val previewAttrs = comparison.candidate
+        val previewRig = engine.mechLoadout.copy(
+            equipment = previewSnap,
+            attributes = previewAttrs,
+        )
+        _uiState.update {
+            it.copy(
+                selectedEquipmentSlot = candidate.slot,
+                previewCandidate = candidate,
+                previewComparison = comparison,
+                previewLoadout = previewRig,
+                forgeUpgradeTargetId = candidate.id,
+                forgeUpgradePreview = EquipmentForgeRules.previewUpgrade(candidate),
+            )
+        }
+    }
+
+    fun clearEquipmentPreview() {
+        _uiState.update {
+            it.copy(
+                previewCandidate = null,
+                previewComparison = null,
+                previewLoadout = engine.mechLoadout,
+            )
+        }
+    }
+
+    fun confirmPreviewEquip() {
+        val candidate = _uiState.value.previewCandidate ?: return
+        equipEquipmentItem(candidate.id)
+    }
+
+    fun equipEquipmentItem(itemId: String) {
+        when (val res = equipmentRepository.equipItem(itemId)) {
+            is OperationResult.Success -> {
+                syncEngineFromRepository()
+                _frameTick.value = _frameTick.value + 1L
+                refreshEquipmentState(
+                    statusMessage = res.message,
+                    clearPreview = true,
+                    upgradeTargetOverride = res.value.id,
+                )
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    fun unequipEquipmentSlot(slot: EquipmentSlot) {
+        when (val res = equipmentRepository.unequipSlot(slot)) {
+            is OperationResult.Success -> {
+                syncEngineFromRepository()
+                _frameTick.value = _frameTick.value + 1L
+                refreshEquipmentState(statusMessage = res.message, clearPreview = true)
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    fun createAndEquipFreeVariant(
+        slot: EquipmentSlot,
+        set: EquipmentSet,
+        rarity: EquipmentRarity,
+        visualVariantId: String,
+        level: Int = 1,
+    ) {
+        when (
+            val res = equipmentRepository.grantFreeEquipment(
+                slot = slot,
+                rarity = rarity,
+                set = set,
+                visualVariantId = visualVariantId,
+                level = level,
+                equipImmediately = true,
+            )
+        ) {
+            is OperationResult.Success -> {
+                syncEngineFromRepository()
+                _frameTick.value = _frameTick.value + 1L
+                refreshEquipmentState(
+                    statusMessage = res.message,
+                    clearPreview = true,
+                    upgradeTargetOverride = res.value.id,
+                )
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    fun applyFreeSetPreset(set: EquipmentSet, rarity: EquipmentRarity) {
+        when (val res = equipmentRepository.equipSetPresetFree(set, rarity)) {
+            is OperationResult.Success -> {
+                syncEngineFromRepository()
+                _frameTick.value = _frameTick.value + 1L
+                refreshEquipmentState(statusMessage = res.message, clearPreview = true)
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    fun upgradeEquipmentFree(itemId: String) {
+        when (val res = equipmentRepository.upgradeItemFree(itemId)) {
+            is OperationResult.Success -> {
+                syncEngineFromRepository()
+                _frameTick.value = _frameTick.value + 1L
+                val curPreview = _uiState.value.previewCandidate
+                if (curPreview?.id == res.value.id) {
+                    previewEquipmentCandidate(res.value)
+                }
+                refreshEquipmentState(
+                    statusMessage = res.message,
+                    clearPreview = false,
+                    upgradeTargetOverride = res.value.id,
+                )
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    fun setEquipmentLevelFree(itemId: String, level: Int) {
+        when (val res = equipmentRepository.setItemLevelFree(itemId, level)) {
+            is OperationResult.Success -> {
+                syncEngineFromRepository()
+                _frameTick.value = _frameTick.value + 1L
+                if (_uiState.value.previewCandidate?.id == res.value.id) {
+                    previewEquipmentCandidate(res.value)
+                }
+                refreshEquipmentState(
+                    statusMessage = res.message,
+                    clearPreview = false,
+                    upgradeTargetOverride = res.value.id,
+                )
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    fun toggleEquipmentLock(itemId: String) {
+        when (val res = equipmentRepository.toggleLock(itemId)) {
+            is OperationResult.Success -> {
+                val updatedPreview = if (_uiState.value.previewCandidate?.id == itemId) res.value else _uiState.value.previewCandidate
+                _uiState.update { it.copy(previewCandidate = updatedPreview) }
+                refreshEquipmentState(statusMessage = res.message, clearPreview = false)
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    fun salvageEquipmentItem(itemId: String) {
+        when (val res = equipmentRepository.salvageItem(itemId)) {
+            is OperationResult.Success -> {
+                val nextSelected = _uiState.value.forgeCombineSelectedIds.filterNot { it == itemId }
+                _uiState.update { it.copy(forgeCombineSelectedIds = nextSelected) }
+                val shouldClearPreview = _uiState.value.previewCandidate?.id == itemId
+                refreshEquipmentState(
+                    statusMessage = "${res.message} (+${res.value.materialYieldCount} Mats)",
+                    clearPreview = shouldClearPreview,
+                )
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    fun selectForgeUpgradeTarget(itemId: String?) {
+        val target = equipmentRepository.state.inventory.firstOrNull { it.id == itemId }
+        _uiState.update {
+            it.copy(
+                forgeUpgradeTargetId = target?.id,
+                forgeUpgradePreview = target?.let { eq -> EquipmentForgeRules.previewUpgrade(eq) },
+            )
+        }
+    }
+
+    fun toggleForgeCombineSelection(itemId: String) {
+        val current = _uiState.value.forgeCombineSelectedIds.toMutableList()
+        if (itemId in current) {
+            current.remove(itemId)
+        } else {
+            if (current.size >= 3) {
+                current.removeAt(0)
+            }
+            current.add(itemId)
+        }
+        _uiState.update { it.copy(forgeCombineSelectedIds = current) }
+        refreshEquipmentState(clearPreview = false)
+    }
+
+    fun clearForgeCombineSelection() {
+        _uiState.update { it.copy(forgeCombineSelectedIds = emptyList()) }
+        refreshEquipmentState(clearPreview = false)
+    }
+
+    fun executeForgeCombine() {
+        val ids = _uiState.value.forgeCombineSelectedIds
+        when (val res = equipmentRepository.combineItemsFree(ids)) {
+            is OperationResult.Success -> {
+                _uiState.update { it.copy(forgeCombineSelectedIds = emptyList()) }
+                refreshEquipmentState(
+                    statusMessage = res.message,
+                    clearPreview = false,
+                    upgradeTargetOverride = res.value.id,
+                )
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    fun selectInventoryCategory(category: InventoryCategory) {
+        _uiState.update { it.copy(selectedInventoryCategory = category) }
+    }
+
+    fun updateInventoryFilter(filter: InventoryFilter) {
+        _uiState.update { it.copy(inventoryFilter = filter) }
+        refreshEquipmentState(clearPreview = false)
+    }
+
+    fun updateInventorySort(sort: InventorySortOption) {
+        _uiState.update { it.copy(inventorySort = sort) }
+        refreshEquipmentState(clearPreview = false)
+    }
+
+    fun clearEquipmentStatusMessage() {
+        _uiState.update { it.copy(equipmentStatusMessage = null) }
+    }
+
+    private fun refreshEquipmentState(
+        statusMessage: String? = null,
+        clearPreview: Boolean = false,
+        upgradeTargetOverride: String? = null,
+    ) {
+        val repoState = equipmentRepository.state
+        val eval = equipmentRepository.evaluate()
+        val filter = _uiState.value.inventoryFilter
+        val sort = _uiState.value.inventorySort
+        val queried = equipmentRepository.queryInventory(filter, sort)
+        val byId = repoState.inventory.associateBy { it.id }
+
+        val targetId = upgradeTargetOverride
+            ?: _uiState.value.forgeUpgradeTargetId?.takeIf { byId.containsKey(it) }
+            ?: repoState.equippedBySlot[_uiState.value.selectedEquipmentSlot]?.id
+            ?: repoState.inventory.firstOrNull()?.id
+        val upgradeTarget = targetId?.let { byId[it] }
+
+        val combineIds = _uiState.value.forgeCombineSelectedIds.filter { byId.containsKey(it) }
+        val combineItems = combineIds.mapNotNull { byId[it] }
+        val combineValidation = if (combineItems.isNotEmpty()) {
+            EquipmentForgeRules.validateAndPreviewCombine(
+                selectedItems = combineItems,
+                equippedIds = repoState.equippedIdSet,
+            )
+        } else {
+            null
+        }
+
+        val currentPreviewCand = if (clearPreview) null else _uiState.value.previewCandidate?.let { byId[it.id] }
+        val previewComparison = currentPreviewCand?.let { equipmentRepository.compareCandidate(it) }
+        val previewRig = if (currentPreviewCand != null && previewComparison != null) {
+            engine.mechLoadout.copy(
+                equipment = engine.mechLoadout.equipment.withReplacedSlot(currentPreviewCand, currentPreviewCand.slot),
+                attributes = previewComparison.candidate,
+            )
+        } else {
+            engine.mechLoadout
+        }
+
+        _uiState.update {
+            it.copy(
+                mechLoadout = engine.mechLoadout,
+                previewLoadout = previewRig,
+                previewCandidate = currentPreviewCand,
+                previewComparison = previewComparison,
+                allEquipment = repoState.inventory,
+                filteredEquipment = queried,
+                equippedIdsBySlot = repoState.equippedIds,
+                equippedBySlot = repoState.equippedBySlot,
+                auxiliaryInventory = repoState.auxiliaryItems,
+                setBonusStatuses = eval.setStatuses,
+                activeSetStatuses = eval.activeSetStatuses,
+                forgeUpgradeTargetId = targetId,
+                forgeUpgradePreview = upgradeTarget?.let { item -> EquipmentForgeRules.previewUpgrade(item) },
+                forgeCombineSelectedIds = combineIds,
+                forgeCombineValidation = combineValidation,
+                equipmentStatusMessage = statusMessage ?: it.equipmentStatusMessage,
+                hasDiscoveredCairn = engine.isDiscoveryComplete,
+            )
+        }
+    }
+
+    // --- Sandbox Gameplay & Legacy Arm/Armor Quick Actions ---
+
     fun onJoystickChange(dx: Float, dy: Float) {
         engine.setJoystickInput(dx, dy)
     }
 
     fun onInteractPressed() {
         if (engine.triggerDiscovery()) {
+            equipmentRepository.updateWeaponAndProgression(hasDiscoveredCairn = true)
             _uiState.update {
                 it.copy(
                     hasDiscoveredCairn = true,
@@ -262,14 +705,18 @@ class GameViewModel : ViewModel() {
 
     fun equipArmAttachment(attachment: ArmAttachment) {
         engine.equipArmAttachment(attachment)
+        equipmentRepository.updateWeaponAndProgression(armAttachment = attachment)
         _frameTick.value = _frameTick.value + 1L
         syncHudSnapshot()
+        refreshEquipmentState(clearPreview = false)
     }
 
     fun equipArmorPlating(plating: ArmorPlating) {
         engine.equipArmorPlating(plating)
+        equipmentRepository.updateWeaponAndProgression(legacyArmorTier = plating)
         _frameTick.value = _frameTick.value + 1L
         syncHudSnapshot()
+        refreshEquipmentState(clearPreview = false)
     }
 
     fun openFullMap() {
@@ -322,6 +769,7 @@ class GameViewModel : ViewModel() {
                 facing8 = engine.currentPose.facing8,
                 locomotion = engine.currentPose.locomotion,
                 mechLoadout = engine.mechLoadout,
+                previewLoadout = if (it.previewCandidate == null) engine.mechLoadout else it.previewLoadout,
                 currentAmmo = engine.currentAmmo,
                 magazineCapacity = engine.magazineCapacity,
                 isReloading = engine.isReloading,

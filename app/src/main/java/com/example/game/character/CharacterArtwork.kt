@@ -3,6 +3,10 @@ package com.example.game.character
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import com.example.game.equipment.EquipmentInstance
+import com.example.game.equipment.EquipmentRarity
+import com.example.game.equipment.EquipmentSet
+import com.example.game.equipment.VisualShapeArchetype
 import com.example.game.projection.Projection25D
 import com.example.game.projection.ScreenPoint
 import com.example.game.render.RenderCache
@@ -53,6 +57,20 @@ class CharacterArtwork {
     private val colSiegeHazard = Color.parseColor("#E36D24")      // Heavy siege caution accent
     private val colJuggernautPlate = Color.parseColor("#4C5460") // Heavy composite gunmetal plating
 
+    // Set-specific & Rarity accent palette (industrialized to keep coherent mech identity)
+    private val colPhantomDark = Color.parseColor("#22343F")
+    private val colPhantomBody = Color.parseColor("#2F4858")
+    private val colPhantomCyan = Color.parseColor("#38BDF8")
+    private val colSentinelOlive = Color.parseColor("#546542")
+    private val colSentinelLight = Color.parseColor("#758C5A")
+    private val colSentinelEmerald = Color.parseColor("#34D399")
+    private val colAegisSlate = Color.parseColor("#47515E")
+    private val colAegisTrim = Color.parseColor("#94A3B8")
+    private val colRarityRare = Color.parseColor("#38BDF8")
+    private val colRarityEpic = Color.parseColor("#A855F7")
+    private val colRarityLegend = Color.parseColor("#F5A623")
+    private val colRarityMythic = Color.parseColor("#FB7185")
+
     private val colSilhouetteTint = Color.argb(136, 232, 168, 52)
     private val colEdgeSubtle = Color.argb(88, 22, 24, 28)        // Crisp industrial panel seam lines
     private val colEdgeCrisp = Color.argb(132, 16, 18, 22)        // Heavy tread sole & armored rim borders
@@ -81,7 +99,7 @@ class CharacterArtwork {
         var edgeWidth = 0f
     }
 
-    private val maxFaces = 1800
+    private val maxFaces = 2800
     private val faces = Array(maxFaces) { PolyFace() }
     private val faceOrder = IntArray(maxFaces)
     private var faceCount = 0
@@ -181,6 +199,10 @@ class CharacterArtwork {
             ArmorPlating.STANDARD_CHASSIS -> 1.00f
             ArmorPlating.REINFORCED_BULWARK -> 1.09f
             ArmorPlating.JUGGERNAUT_SIEGE -> 1.18f
+        } * when (loadout.equipment.core?.visualVariant?.archetype) {
+            VisualShapeArchetype.AEGIS_SIEGE -> 1.08f
+            VisualShapeArchetype.PHANTOM_RECON -> 0.93f
+            else -> 1.00f
         }
         proj.project(worldX, worldY, 0f, sShadowBase)
         val rx = proj.widthToPixels(0.55f * armorBroadScale)
@@ -244,7 +266,7 @@ class CharacterArtwork {
         )
         canvas.drawOval(cache.rectA, fill)
 
-        // 3. Per-foot heavy grounded contact shadows matching exact stride placement
+        // 3. Per-foot heavy grounded contact shadows matching exact stride placement & equipped feet shape
         val activeBlend = pose.activePoseBlend
         val legSpacing = 0.168f + activeBlend * 0.010f
         val lFootF = pose.leftFootF + 0.036f
@@ -256,7 +278,14 @@ class CharacterArtwork {
 
         val lSpread = 1f + (1f - pose.leftFootContact) * 0.22f
         val rSpread = 1f + (1f - pose.rightFootContact) * 0.22f
-        val footArmorScale = 1f + loadout.armorPlating.massFactor * 0.12f
+        val feetArchScale = when (loadout.equipment.feet?.visualVariant?.archetype) {
+            null -> 0.72f
+            VisualShapeArchetype.AEGIS_SIEGE -> 1.26f
+            VisualShapeArchetype.PHANTOM_RECON -> 0.86f
+            VisualShapeArchetype.SENTINEL_GYRO -> 1.14f
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> 1.00f
+        }
+        val footArmorScale = (1f + loadout.armorPlating.massFactor * 0.12f) * feetArchScale
         val bootRx = proj.widthToPixels(0.194f * footArmorScale)
         val bootRy = proj.depthToPixels(0.144f * footArmorScale)
         val lAlpha = ((40f + 68f * pose.leftFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(24, 112)
@@ -346,12 +375,13 @@ class CharacterArtwork {
             drawTransitionGroundRing(canvas, proj, cache, stroke, worldX, worldY, pulse, pose.isActivatingTransition)
         }
 
-        // 1. Emit complete layered industrial mech geometry with modular armor & weapon attachments
-        buildMechLegsAndFeet(pose, loadout.armorPlating)
-        buildMechTorsoAndShoulders(twist, lean, bob, activeBlend, pose, loadout.armorPlating)
-        buildRearPowerHousing(twist, lean, bob, pose, loadout.armorPlating)
-        buildMechArmsAndAttachments(reloadBell, reload, loadout.armAttachment)
-        buildSensorHeadAndRollCage(lean, bob, activeBlend, pose, loadout.armorPlating)
+        // 1. Emit complete layered industrial mech geometry with modular 5-slot equipment & weapon attachments
+        val eq = loadout.equipment
+        buildMechLegsAndFeet(pose, loadout.armorPlating, eq.legs, eq.feet)
+        buildMechTorsoAndShoulders(twist, lean, bob, activeBlend, pose, loadout.armorPlating, eq.core, eq.arms)
+        buildRearPowerHousing(twist, lean, bob, pose, loadout.armorPlating, eq.core)
+        buildMechArmsAndAttachments(reloadBell, reload, loadout.armAttachment, eq.arms)
+        buildSensorHeadAndRollCage(lean, bob, activeBlend, pose, loadout.armorPlating, eq.helmet)
         buildEquippedRightWeapon(recoil, reload, loadout.armAttachment)
 
         // 2. Sort visible faces strictly back-to-front by exact orthographic camera depth
@@ -455,8 +485,15 @@ class CharacterArtwork {
             jRKnee, jRAnkle,
         )
 
-        // Broad angular industrial shoulders (expand outward smoothly under heavy armor plating)
-        val shExtra = loadout.armorPlating.massFactor * 0.022f
+        // Broad angular industrial shoulders (expand outward smoothly under heavy armor & Aegis arms)
+        val armsArchBonus = when (loadout.equipment.arms?.visualVariant?.archetype) {
+            null -> -0.024f
+            VisualShapeArchetype.AEGIS_SIEGE -> 0.032f
+            VisualShapeArchetype.PHANTOM_RECON -> -0.012f
+            VisualShapeArchetype.SENTINEL_GYRO -> 0.010f
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> 0f
+        }
+        val shExtra = loadout.armorPlating.massFactor * 0.022f + armsArchBonus
         val shHalfW = 0.302f + activeBlend * 0.014f + shExtra
         val sinT = sin(twist)
         val cosT = cos(twist)
@@ -568,11 +605,61 @@ class CharacterArtwork {
     }
 
     // -------------------------------------------------------------------------
-    // Geometry Builders (Industrial Humanoid Mech)
+    // Set / Rarity Visual Helpers
     // -------------------------------------------------------------------------
-    private fun buildMechLegsAndFeet(pose: CharacterPose, armor: ArmorPlating) {
-        buildMechLeg(jLHip, jLKnee, jLAnkle, sideSign = -1f, footPitch = pose.leftFootPitch, armor = armor)
-        buildMechLeg(jRHip, jRKnee, jRAnkle, sideSign = 1f, footPitch = pose.rightFootPitch, armor = armor)
+    private fun setPrimaryColor(item: EquipmentInstance?, armor: ArmorPlating): Int {
+        if (item == null) return colCharcoalDark
+        return when (item.set) {
+            EquipmentSet.VANGUARD -> if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colJuggernautPlate else colMechYellow
+            EquipmentSet.AEGIS -> colAegisSlate
+            EquipmentSet.PHANTOM -> colPhantomBody
+            EquipmentSet.SENTINEL -> colSentinelOlive
+        }
+    }
+
+    private fun setHighlightColor(item: EquipmentInstance?, armor: ArmorPlating): Int {
+        if (item == null) return colSteelDark
+        return when (item.set) {
+            EquipmentSet.VANGUARD -> if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colMechYellow else colMechYellowHi
+            EquipmentSet.AEGIS -> colAegisTrim
+            EquipmentSet.PHANTOM -> colPhantomDark
+            EquipmentSet.SENTINEL -> colSentinelLight
+        }
+    }
+
+    private fun setAccentColor(item: EquipmentInstance?): Int {
+        if (item == null) return colSteelDark
+        return when (item.set) {
+            EquipmentSet.VANGUARD -> colOpticAmber
+            EquipmentSet.AEGIS -> colSiegeHazard
+            EquipmentSet.PHANTOM -> colPhantomCyan
+            EquipmentSet.SENTINEL -> colSentinelEmerald
+        }
+    }
+
+    private fun rarityTrimColor(item: EquipmentInstance?): Int {
+        if (item == null) return colSteelDark
+        return when (item.rarity) {
+            EquipmentRarity.COMMON -> colSteelDark
+            EquipmentRarity.UNCOMMON -> colSentinelEmerald
+            EquipmentRarity.RARE -> colRarityRare
+            EquipmentRarity.EPIC -> colRarityEpic
+            EquipmentRarity.LEGENDARY -> colRarityLegend
+            EquipmentRarity.MYTHIC -> colRarityMythic
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Geometry Builders (5-Slot Modular Industrial Humanoid Mech)
+    // -------------------------------------------------------------------------
+    private fun buildMechLegsAndFeet(
+        pose: CharacterPose,
+        armor: ArmorPlating,
+        legsItem: EquipmentInstance?,
+        feetItem: EquipmentInstance?,
+    ) {
+        buildMechLeg(jLHip, jLKnee, jLAnkle, sideSign = -1f, footPitch = pose.leftFootPitch, armor = armor, legsItem = legsItem, feetItem = feetItem)
+        buildMechLeg(jRHip, jRKnee, jRAnkle, sideSign = 1f, footPitch = pose.rightFootPitch, armor = armor, legsItem = legsItem, feetItem = feetItem)
     }
 
     private fun buildMechLeg(
@@ -582,7 +669,16 @@ class CharacterArtwork {
         sideSign: Float,
         footPitch: Float,
         armor: ArmorPlating,
+        legsItem: EquipmentInstance?,
+        feetItem: EquipmentInstance?,
     ) {
+        val legsArch = legsItem?.visualVariant?.archetype
+        val legsPri = setPrimaryColor(legsItem, armor)
+        val legsHi = setHighlightColor(legsItem, armor)
+        val legsAcc = setAccentColor(legsItem)
+        val legsTier = legsItem?.rarity?.visualTier ?: 0
+        val legsRarityCol = rarityTrimColor(legsItem)
+
         // 1. Heavy charcoal rotary hip actuator drum
         emitTaperedPrism(
             hip.f, hip.r - sideSign * 0.055f, hip.z,
@@ -596,8 +692,8 @@ class CharacterArtwork {
         emitTaperedPrism(
             hip.f, hip.r, hip.z - 0.01f,
             knee.f, knee.r, knee.z + 0.01f,
-            0.064f, 0.062f,
-            0.056f, 0.054f,
+            0.060f, 0.058f,
+            0.052f, 0.050f,
             6, colCharcoalDark, 0.90f, edgeNone, 0f, capStart = false, capEnd = false,
         )
         emitTaperedPrism(
@@ -608,55 +704,37 @@ class CharacterArtwork {
             4, colSteel, 1.02f, edgeNone, 0.002f, capStart = true, capEnd = true,
         )
 
-        // 3. Layered angular industrial-yellow thigh armor shield + modular heavy plating bolsters
+        // 3. Modular Thigh & Knee & Lower Leg Geometry
         val thMidAF = hip.f + (knee.f - hip.f) * 0.14f
         val thMidAR = hip.r + (knee.r - hip.r) * 0.14f
         val thMidAZ = hip.z + (knee.z - hip.z) * 0.14f
         val thMidBF = hip.f + (knee.f - hip.f) * 0.80f
         val thMidBR = hip.r + (knee.r - hip.r) * 0.80f
         val thMidBZ = hip.z + (knee.z - hip.z) * 0.80f
-        val thPrimaryColor = if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colJuggernautPlate else colMechYellow
-        val thScale = 1f + armor.massFactor * 0.18f
-        emitTaperedPrism(
-            thMidAF, thMidAR, thMidAZ,
-            thMidBF, thMidBR, thMidBZ,
-            0.116f * thScale, 0.106f * thScale,
-            0.094f * thScale, 0.088f * thScale,
-            4, thPrimaryColor, 0.99f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
-        )
-        // Outer charcoal & silver thigh wear/seam brace (expanded side skirts for heavy armor)
         val thMidF = (thMidAF + thMidBF) * 0.5f
         val thMidR = (thMidAR + thMidBR) * 0.5f
         val thMidZ = (thMidAZ + thMidBZ) * 0.5f
-        emitOrientedBoxLocal(
-            thMidF, thMidR + sideSign * (0.096f + armor.massFactor * 0.022f), thMidZ,
-            0.056f + armor.massFactor * 0.018f, 0.018f + armor.massFactor * 0.012f, 0.072f + armor.massFactor * 0.022f,
-            0.050f + armor.massFactor * 0.016f, 0.016f + armor.massFactor * 0.010f,
-            if (armor == ArmorPlating.REINFORCED_BULWARK) colMechYellowHi else colCharcoalPanel,
-            0.97f, edgeCrisp, 0.006f,
-        )
-        if (armor == ArmorPlating.JUGGERNAUT_SIEGE) {
-            emitOrientedBoxLocal(
-                thMidF + 0.015f, thMidR + sideSign * 0.132f, thMidZ + 0.018f,
-                0.058f, 0.014f, 0.084f,
-                0.050f, 0.010f,
-                colMechYellow, 1.02f, edgeCrisp, 0.009f,
-            )
-        }
-        // Subtle metallic edge scratch strip along thigh shield
-        emitOrientedBoxLocal(
-            thMidF + 0.052f, thMidR + sideSign * 0.068f, thMidZ - 0.052f,
-            0.022f, 0.016f, 0.014f,
-            0.020f, 0.014f,
-            colSteelBright, 1.05f, edgeNone, 0.008f,
+
+        val grAF = knee.f + (ankle.f - knee.f) * 0.18f
+        val grAZ = knee.z + (ankle.z - knee.z) * 0.18f
+        val grBF = knee.f + (ankle.f - knee.f) * 0.84f
+        val grBZ = knee.z + (ankle.z - knee.z) * 0.84f
+
+        // Base shin hydraulic core
+        emitTaperedPrism(
+            knee.f, knee.r, knee.z - 0.01f,
+            ankle.f, ankle.r, ankle.z + 0.02f,
+            0.054f, 0.052f,
+            0.046f, 0.044f,
+            6, colCharcoalDark, 0.90f, edgeNone, 0f, capStart = false, capEnd = false,
         )
 
-        // 4. Clearly articulated mechanical knee: charcoal housing, silver axle pins & angled knee guard
+        // Knee mechanical axle housing
         emitTaperedPrism(
             knee.f, knee.r - sideSign * 0.082f, knee.z,
             knee.f, knee.r + sideSign * 0.082f, knee.z,
-            0.070f, 0.070f,
-            0.070f, 0.070f,
+            0.068f, 0.068f,
+            0.068f, 0.068f,
             6, colCharcoal, 0.94f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
         )
         emitTaperedPrism(
@@ -666,78 +744,223 @@ class CharacterArtwork {
             0.036f, 0.036f,
             6, colSteelBright, 1.04f, edgeSubtle, 0.006f, capStart = true, capEnd = true,
         )
-        val kneeGuardDepth = 0.034f + armor.massFactor * 0.016f
-        val kneeGuardWidth = 0.068f + armor.massFactor * 0.020f
-        val kneeGuardColor = when (armor) {
-            ArmorPlating.STANDARD_CHASSIS -> colMechYellowHi
-            ArmorPlating.REINFORCED_BULWARK -> colMechYellow
-            ArmorPlating.JUGGERNAUT_SIEGE -> colSteel
-        }
-        emitOrientedBoxLocal(
-            knee.f + 0.062f + armor.massFactor * 0.018f, knee.r, knee.z + 0.008f,
-            kneeGuardDepth, kneeGuardWidth, 0.064f + armor.massFactor * 0.018f,
-            kneeGuardDepth * 0.78f, kneeGuardWidth * 0.85f,
-            kneeGuardColor, 1.03f, edgeCrisp, 0.008f,
-        )
-        // Weathered dark bumper lip at knee top
-        emitOrientedBoxLocal(
-            knee.f + 0.072f + armor.massFactor * 0.018f, knee.r, knee.z + 0.064f,
-            0.020f, 0.052f, 0.012f,
-            0.016f, 0.046f,
-            if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colMechYellow else colSteel, 1.04f, edgeNone, 0.010f,
-        )
 
-        // 5. Armored mechanical shin / greave + visible silver lower hydraulic damper
-        emitTaperedPrism(
-            knee.f, knee.r, knee.z - 0.01f,
-            ankle.f, ankle.r, ankle.z + 0.02f,
-            0.056f, 0.054f,
-            0.048f, 0.046f,
-            6, colCharcoalDark, 0.90f, edgeNone, 0f, capStart = false, capEnd = false,
-        )
-        // Rear silver calf hydraulic piston rod
-        emitTaperedPrism(
-            knee.f - 0.058f, knee.r, knee.z - 0.03f,
-            ankle.f - 0.052f, ankle.r, ankle.z + 0.04f,
-            0.020f, 0.020f,
-            0.018f, 0.018f,
-            4, colSteel, 1.02f, edgeNone, 0.003f, capStart = true, capEnd = true,
-        )
-        // Heavy yellow & charcoal lower shin plate (+ armored bulwark greaves when upgraded)
-        val grAF = knee.f + (ankle.f - knee.f) * 0.18f
-        val grAZ = knee.z + (ankle.z - knee.z) * 0.18f
-        val grBF = knee.f + (ankle.f - knee.f) * 0.84f
-        val grBZ = knee.z + (ankle.z - knee.z) * 0.84f
-        val shinRadiusScale = 1f + armor.massFactor * 0.22f
-        emitTaperedPrism(
-            grAF, knee.r, grAZ,
-            grBF, ankle.r, grBZ,
-            0.088f * shinRadiusScale, 0.084f * shinRadiusScale,
-            0.072f * shinRadiusScale, 0.068f * shinRadiusScale,
-            4, if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colJuggernautPlate else colCharcoalPanel,
-            0.97f, edgeCrisp, 0.003f, capStart = true, capEnd = true,
-        )
-        emitOrientedBoxLocal(
-            (grAF + grBF) * 0.5f + 0.050f + armor.massFactor * 0.018f, ankle.r, (grAZ + grBZ) * 0.5f + 0.01f,
-            0.024f + armor.massFactor * 0.012f, 0.056f + armor.massFactor * 0.022f, 0.092f + armor.massFactor * 0.018f,
-            0.022f + armor.massFactor * 0.010f, 0.048f + armor.massFactor * 0.018f,
-            if (armor == ArmorPlating.REINFORCED_BULWARK) colMechYellowHi else colMechYellowWear,
-            0.99f, edgeSubtle, 0.006f,
-        )
-        if (armor == ArmorPlating.JUGGERNAUT_SIEGE) {
-            emitOrientedBoxLocal(
-                (grAF + grBF) * 0.5f, ankle.r + sideSign * 0.096f, (grAZ + grBZ) * 0.5f + 0.01f,
-                0.054f, 0.016f, 0.094f,
-                0.046f, 0.012f,
-                colCharcoal, 0.96f, edgeCrisp, 0.008f,
+        when (legsArch) {
+            null -> {
+                // Unequipped bare hydraulic skeleton: exposed silver twin damper tubes only
+                emitTaperedPrism(
+                    hip.f + 0.025f, hip.r, hip.z - 0.05f,
+                    knee.f + 0.020f, knee.r, knee.z + 0.04f,
+                    0.018f, 0.018f,
+                    0.015f, 0.015f,
+                    4, colSteel, 1.01f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+                )
+            }
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                val thScale = 1f + armor.massFactor * 0.18f
+                emitTaperedPrism(
+                    thMidAF, thMidAR, thMidAZ,
+                    thMidBF, thMidBR, thMidBZ,
+                    0.116f * thScale, 0.106f * thScale,
+                    0.094f * thScale, 0.088f * thScale,
+                    4, legsPri, 0.99f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+                )
+                emitOrientedBoxLocal(
+                    thMidF, thMidR + sideSign * (0.096f + armor.massFactor * 0.022f), thMidZ,
+                    0.056f + armor.massFactor * 0.018f, 0.018f + armor.massFactor * 0.012f, 0.072f + armor.massFactor * 0.022f,
+                    0.050f + armor.massFactor * 0.016f, 0.016f + armor.massFactor * 0.010f,
+                    colCharcoalPanel, 0.97f, edgeCrisp, 0.006f,
+                )
+                // Classic angled knee guard
+                emitOrientedBoxLocal(
+                    knee.f + 0.064f + armor.massFactor * 0.016f, knee.r, knee.z + 0.008f,
+                    0.036f + armor.massFactor * 0.014f, 0.068f + armor.massFactor * 0.018f, 0.064f + armor.massFactor * 0.016f,
+                    0.028f + armor.massFactor * 0.010f, 0.056f + armor.massFactor * 0.014f,
+                    legsHi, 1.03f, edgeCrisp, 0.008f,
+                )
+                // Classic armored shin greaves
+                val shinScale = 1f + armor.massFactor * 0.22f
+                emitTaperedPrism(
+                    grAF, knee.r, grAZ,
+                    grBF, ankle.r, grBZ,
+                    0.088f * shinScale, 0.084f * shinScale,
+                    0.072f * shinScale, 0.068f * shinScale,
+                    4, colCharcoalPanel, 0.97f, edgeCrisp, 0.003f, capStart = true, capEnd = true,
+                )
+                emitOrientedBoxLocal(
+                    (grAF + grBF) * 0.5f + 0.052f, ankle.r, (grAZ + grBZ) * 0.5f + 0.01f,
+                    0.024f, 0.056f, 0.092f,
+                    0.020f, 0.048f,
+                    legsPri, 0.99f, edgeSubtle, 0.006f,
+                )
+            }
+            VisualShapeArchetype.AEGIS_SIEGE -> {
+                // Wide flared thigh tasset skirts + heavy bulk thigh armor
+                emitTaperedPrism(
+                    thMidAF, thMidAR, thMidAZ,
+                    thMidBF, thMidBR, thMidBZ,
+                    0.138f, 0.132f,
+                    0.118f, 0.114f,
+                    4, legsPri, 0.98f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+                )
+                emitOrientedBoxLocal(
+                    thMidF + 0.012f, thMidR + sideSign * 0.138f, thMidZ + 0.016f,
+                    0.072f, 0.024f, 0.106f,
+                    0.062f, 0.018f,
+                    legsHi, 1.02f, edgeCrisp, 0.008f,
+                )
+                // Heavy protruding wedge siege knee ram shield
+                emitFrustumBox(
+                    knee.f + 0.036f, knee.f + 0.128f,
+                    knee.r - 0.092f, knee.r + 0.092f,
+                    knee.z - 0.078f, knee.z + 0.086f,
+                    knee.f + 0.046f, knee.f + 0.102f,
+                    knee.r - 0.074f, knee.r + 0.074f,
+                    legsPri, 1.03f, edgeCrisp, 0.009f,
+                )
+                emitOrientedBoxLocal(
+                    knee.f + 0.126f, knee.r, knee.z + 0.004f,
+                    0.014f, 0.056f, 0.054f,
+                    0.010f, 0.048f,
+                    legsAcc, 1.04f, edgeCrisp, 0.011f,
+                )
+                // Thick armored pillar shin greaves + outer flank armor slabs
+                emitTaperedPrism(
+                    grAF, knee.r, grAZ,
+                    grBF, ankle.r, grBZ,
+                    0.112f, 0.108f,
+                    0.102f, 0.098f,
+                    4, legsPri, 0.98f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+                )
+                emitOrientedBoxLocal(
+                    (grAF + grBF) * 0.5f, ankle.r + sideSign * 0.108f, (grAZ + grBZ) * 0.5f,
+                    0.062f, 0.022f, 0.108f,
+                    0.054f, 0.016f,
+                    legsHi, 1.01f, edgeCrisp, 0.008f,
+                )
+            }
+            VisualShapeArchetype.PHANTOM_RECON -> {
+                // Cutaway slim thigh cowl exposing twin chrome actuator pistons
+                emitTaperedPrism(
+                    thMidAF, thMidAR, thMidAZ,
+                    thMidBF, thMidBR, thMidBZ,
+                    0.084f, 0.074f,
+                    0.068f, 0.062f,
+                    6, legsPri, 0.98f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+                )
+                emitTaperedPrism(
+                    hip.f + 0.042f, hip.r + sideSign * 0.042f, hip.z - 0.04f,
+                    knee.f + 0.036f, knee.r + sideSign * 0.038f, knee.z + 0.04f,
+                    0.018f, 0.018f,
+                    0.015f, 0.015f,
+                    4, colSteelBright, 1.05f, edgeNone, 0.005f, capStart = true, capEnd = true,
+                )
+                // Sharp upward-swept aerodynamic knee blade fin
+                emitTaperedPrism(
+                    knee.f + 0.035f, knee.r, knee.z - 0.018f,
+                    knee.f + 0.132f, knee.r, knee.z + 0.102f,
+                    0.038f, 0.028f,
+                    0.014f, 0.012f,
+                    4, legsPri, 1.04f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                )
+                // Slim sprint calf strut with swept rear vent fin
+                emitTaperedPrism(
+                    grAF, knee.r, grAZ,
+                    grBF, ankle.r, grBZ,
+                    0.068f, 0.062f,
+                    0.052f, 0.048f,
+                    6, legsPri, 0.99f, edgeSubtle, 0.004f, capStart = true, capEnd = true,
+                )
+                emitTaperedPrism(
+                    grAF - 0.038f, knee.r, grAZ + 0.02f,
+                    grAF - 0.088f, knee.r, grAZ - 0.09f,
+                    0.022f, 0.014f,
+                    0.010f, 0.008f,
+                    4, legsAcc, 1.08f, edgeNone, 0.008f, capStart = true, capEnd = true, emissive = true,
+                )
+            }
+            VisualShapeArchetype.SENTINEL_GYRO -> {
+                // Layered chevron thigh armor + outer canister cell
+                emitTaperedPrism(
+                    thMidAF, thMidAR, thMidAZ,
+                    thMidBF, thMidBR, thMidBZ,
+                    0.108f, 0.098f,
+                    0.086f, 0.080f,
+                    6, legsPri, 1.00f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+                )
+                emitTaperedPrism(
+                    thMidF - 0.01f, thMidR + sideSign * 0.098f, thMidZ + 0.05f,
+                    thMidF - 0.01f, thMidR + sideSign * 0.098f, thMidZ - 0.06f,
+                    0.028f, 0.028f,
+                    0.026f, 0.026f,
+                    6, legsAcc, 1.08f, edgeSubtle, 0.007f, capStart = true, capEnd = true, emissive = true,
+                )
+                // Double-ringed gimbal knee housing with glowing emerald axle core
+                emitTaperedPrism(
+                    knee.f, knee.r - sideSign * 0.102f, knee.z,
+                    knee.f, knee.r + sideSign * 0.102f, knee.z,
+                    0.024f, 0.024f,
+                    0.024f, 0.024f,
+                    6, legsAcc, 1.10f, edgeNone, 0.008f, capStart = true, capEnd = true, emissive = true,
+                )
+                emitTaperedPrism(
+                    knee.f + 0.045f, knee.r, knee.z - 0.03f,
+                    knee.f + 0.088f, knee.r, knee.z + 0.05f,
+                    0.044f, 0.058f,
+                    0.034f, 0.048f,
+                    6, legsHi, 1.02f, edgeCrisp, 0.009f, capStart = true, capEnd = true,
+                )
+                // Hexagonal shin greave + twin rear shock absorbers
+                emitTaperedPrism(
+                    grAF, knee.r, grAZ,
+                    grBF, ankle.r, grBZ,
+                    0.084f, 0.080f,
+                    0.070f, 0.066f,
+                    6, legsPri, 0.99f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+                )
+                for (rSign in -1..1 step 2) {
+                    emitTaperedPrism(
+                        knee.f - 0.058f, knee.r + rSign * 0.034f, knee.z - 0.02f,
+                        ankle.f - 0.054f, ankle.r + rSign * 0.030f, ankle.z + 0.04f,
+                        0.018f, 0.018f,
+                        0.016f, 0.016f,
+                        4, colSteelBright, 1.03f, edgeNone, 0.005f, capStart = true, capEnd = true,
+                    )
+                }
+            }
+        }
+
+        // Rear silver calf hydraulic piston rod (all except Sentinel which adds twin shocks)
+        if (legsArch != VisualShapeArchetype.SENTINEL_GYRO) {
+            emitTaperedPrism(
+                knee.f - 0.058f, knee.r, knee.z - 0.03f,
+                ankle.f - 0.052f, ankle.r, ankle.z + 0.04f,
+                0.020f, 0.020f,
+                0.018f, 0.018f,
+                4, colSteel, 1.02f, edgeNone, 0.003f, capStart = true, capEnd = true,
             )
         }
 
-        // 6. Clearly articulated ankle cylinder + Heavy Grounded Industrial Feet with Visible Soles!
+        // Higher-rarity visual trim on legs (Rare+ metallic inlay, Legendary+ glowing knee crest)
+        if (legsTier >= 3) {
+            emitOrientedBoxLocal(
+                thMidF + 0.068f, thMidR + sideSign * 0.058f, thMidZ,
+                0.016f, 0.018f, 0.055f,
+                0.014f, 0.014f,
+                legsRarityCol, 1.08f, edgeNone, 0.010f, emissive = legsTier >= 5,
+            )
+        }
+
+        // 4. Articulated Ankle Drum + Modular Grounded Feet Geometry
+        val feetArch = feetItem?.visualVariant?.archetype
+        val feetPri = setPrimaryColor(feetItem, armor)
+        val feetHi = setHighlightColor(feetItem, armor)
+        val feetAcc = setAccentColor(feetItem)
+        val feetTier = feetItem?.rarity?.visualTier ?: 0
+        val feetRarityCol = rarityTrimColor(feetItem)
+
         val clampedPitch = footPitch.coerceIn(-0.26f, 0.32f)
         val bootBaseZ = max(0f, ankle.z - 0.115f)
-        val heelF = ankle.f - 0.105f
-        val toeF = ankle.f + 0.180f
         val heelLift = max(0f, clampedPitch * 0.085f)
         val toeLift = max(0f, -clampedPitch * 0.155f)
         val heelSoleZ = bootBaseZ + heelLift
@@ -752,56 +975,193 @@ class CharacterArtwork {
             6, colSteel, 1.03f, edgeSubtle, 0.006f, capStart = true, capEnd = true,
         )
 
-        // Thick visible heavy rubber/steel treaded sole slab (tall enough to read cleanly at gameplay zoom!)
-        emitFrustumBox(
-            heelF, toeF,
-            ankle.r - 0.096f, ankle.r + 0.096f,
-            heelSoleZ, heelSoleZ + 0.054f,
-            heelF + 0.006f, toeF - 0.004f,
-            ankle.r - 0.092f, ankle.r + 0.092f,
-            colCharcoalDark, 0.88f, edgeCrisp, 0.004f,
-            topExtraZ = toeSlopeDelta,
-        )
-        // Brushed steel mid-sole wear trim band right above the dark tread sole
-        emitFrustumBox(
-            heelF + 0.008f, toeF - 0.008f,
-            ankle.r - 0.088f, ankle.r + 0.088f,
-            heelSoleZ + 0.052f, heelSoleZ + 0.070f,
-            heelF + 0.010f, toeF - 0.010f,
-            ankle.r - 0.084f, ankle.r + 0.084f,
-            colSteelDark, 0.96f, edgeSubtle, 0.005f,
-            topExtraZ = toeSlopeDelta * 0.90f,
-        )
+        when (feetArch) {
+            null -> {
+                // Bare minimalist steel peg skid
+                emitFrustumBox(
+                    ankle.f - 0.075f, ankle.f + 0.115f,
+                    ankle.r - 0.056f, ankle.r + 0.056f,
+                    heelSoleZ, heelSoleZ + 0.042f,
+                    ankle.f - 0.060f, ankle.f + 0.092f,
+                    ankle.r - 0.048f, ankle.r + 0.048f,
+                    colSteelDark, 0.94f, edgeCrisp, 0.004f,
+                    topExtraZ = toeSlopeDelta,
+                )
+            }
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                val heelF = ankle.f - 0.105f
+                val toeF = ankle.f + 0.180f
+                emitFrustumBox(
+                    heelF, toeF,
+                    ankle.r - 0.096f, ankle.r + 0.096f,
+                    heelSoleZ, heelSoleZ + 0.054f,
+                    heelF + 0.006f, toeF - 0.004f,
+                    ankle.r - 0.092f, ankle.r + 0.092f,
+                    colCharcoalDark, 0.88f, edgeCrisp, 0.004f,
+                    topExtraZ = toeSlopeDelta,
+                )
+                emitFrustumBox(
+                    heelF + 0.008f, toeF - 0.008f,
+                    ankle.r - 0.088f, ankle.r + 0.088f,
+                    heelSoleZ + 0.052f, heelSoleZ + 0.070f,
+                    heelF + 0.010f, toeF - 0.010f,
+                    ankle.r - 0.084f, ankle.r + 0.084f,
+                    colSteelDark, 0.96f, edgeSubtle, 0.005f,
+                    topExtraZ = toeSlopeDelta * 0.90f,
+                )
+                emitFrustumBox(
+                    heelF + 0.012f, toeF - 0.045f,
+                    ankle.r - 0.078f, ankle.r + 0.078f,
+                    heelSoleZ + 0.068f, ankle.z + 0.022f + heelLift * 0.35f,
+                    heelF + 0.022f, ankle.f + 0.078f,
+                    ankle.r - 0.066f, ankle.r + 0.066f,
+                    feetPri, 0.99f, edgeSubtle, 0.006f,
+                    topExtraZ = toeSlopeDelta * 0.60f,
+                )
+                emitFrustumBox(
+                    toeF - 0.058f, toeF + 0.014f,
+                    ankle.r - 0.082f, ankle.r + 0.082f,
+                    heelSoleZ + 0.054f + toeSlopeDelta * 0.72f, heelSoleZ + 0.112f + toeSlopeDelta * 0.80f,
+                    toeF - 0.050f, toeF - 0.008f,
+                    ankle.r - 0.068f, ankle.r + 0.068f,
+                    colCharcoal, 0.96f, edgeCrisp, 0.007f,
+                    topExtraZ = toeSlopeDelta * 0.25f,
+                )
+                emitFrustumBox(
+                    heelF - 0.022f, heelF + 0.032f,
+                    ankle.r - 0.068f, ankle.r + 0.068f,
+                    heelSoleZ + 0.024f, heelSoleZ + 0.092f,
+                    heelF - 0.012f, heelF + 0.032f,
+                    ankle.r - 0.058f, ankle.r + 0.058f,
+                    colCharcoalPanel, 0.94f, edgeSubtle, 0.005f,
+                )
+            }
+            VisualShapeArchetype.AEGIS_SIEGE -> {
+                // Extra-wide flared siege anchor base + heavy dozer toe cleats + twin rear heel anchors
+                val heelF = ankle.f - 0.135f
+                val toeF = ankle.f + 0.205f
+                emitFrustumBox(
+                    heelF, toeF,
+                    ankle.r - 0.134f, ankle.r + 0.134f,
+                    heelSoleZ, heelSoleZ + 0.072f,
+                    heelF + 0.012f, toeF - 0.010f,
+                    ankle.r - 0.122f, ankle.r + 0.122f,
+                    colCharcoalDark, 0.88f, edgeCrisp, 0.004f,
+                    topExtraZ = toeSlopeDelta,
+                )
+                emitFrustumBox(
+                    heelF + 0.016f, toeF - 0.025f,
+                    ankle.r - 0.112f, ankle.r + 0.112f,
+                    heelSoleZ + 0.070f, ankle.z + 0.036f + heelLift * 0.35f,
+                    heelF + 0.026f, ankle.f + 0.096f,
+                    ankle.r - 0.092f, ankle.r + 0.092f,
+                    feetPri, 1.00f, edgeCrisp, 0.006f,
+                    topExtraZ = toeSlopeDelta * 0.55f,
+                )
+                // Heavy angled dozer bumper cleat at toe
+                emitFrustumBox(
+                    toeF - 0.052f, toeF + 0.032f,
+                    ankle.r - 0.126f, ankle.r + 0.126f,
+                    heelSoleZ + 0.038f + toeSlopeDelta * 0.72f, heelSoleZ + 0.124f + toeSlopeDelta * 0.85f,
+                    toeF - 0.042f, toeF + 0.006f,
+                    ankle.r - 0.104f, ankle.r + 0.104f,
+                    feetHi, 1.02f, edgeCrisp, 0.008f,
+                    topExtraZ = toeSlopeDelta * 0.30f,
+                )
+                // Rear hydraulic stabilizer anchor
+                emitFrustumBox(
+                    heelF - 0.048f, heelF + 0.032f,
+                    ankle.r - 0.102f, ankle.r + 0.102f,
+                    heelSoleZ + 0.012f, heelSoleZ + 0.106f,
+                    heelF - 0.022f, heelF + 0.032f,
+                    ankle.r - 0.082f, ankle.r + 0.082f,
+                    feetAcc, 0.98f, edgeCrisp, 0.006f,
+                )
+            }
+            VisualShapeArchetype.PHANTOM_RECON -> {
+                // Sleek tapered chassis with split dual articulated toe talons + swept-back heel spur
+                val heelF = ankle.f - 0.090f
+                val toeF = ankle.f + 0.218f
+                emitFrustumBox(
+                    heelF, ankle.f + 0.095f,
+                    ankle.r - 0.072f, ankle.r + 0.072f,
+                    heelSoleZ, heelSoleZ + 0.044f,
+                    heelF + 0.010f, ankle.f + 0.082f,
+                    ankle.r - 0.064f, ankle.r + 0.064f,
+                    feetPri, 0.96f, edgeCrisp, 0.004f,
+                    topExtraZ = toeSlopeDelta * 0.4f,
+                )
+                // Split twin forward-pointing claw talons with visible center notch
+                for (clawSide in -1..1 step 2) {
+                    val cR = ankle.r + clawSide * 0.044f
+                    emitTaperedPrism(
+                        ankle.f + 0.075f, cR, heelSoleZ + 0.032f + toeSlopeDelta * 0.45f,
+                        toeF, cR + clawSide * 0.012f, heelSoleZ + 0.018f + toeSlopeDelta,
+                        0.032f, 0.024f,
+                        0.014f, 0.014f,
+                        4, colSteelBright, 1.03f, edgeCrisp, 0.007f, capStart = true, capEnd = true,
+                    )
+                }
+                // Swept agile rear heel spur
+                emitTaperedPrism(
+                    heelF + 0.020f, ankle.r, heelSoleZ + 0.042f,
+                    heelF - 0.078f, ankle.r, heelSoleZ + 0.078f,
+                    0.028f, 0.038f,
+                    0.012f, 0.018f,
+                    4, feetAcc, 1.05f, edgeSubtle, 0.007f, capStart = true, capEnd = true, emissive = true,
+                )
+            }
+            VisualShapeArchetype.SENTINEL_GYRO -> {
+                // Wide tri-pad stabilizer foot with twin lateral outrigger pads
+                val heelF = ankle.f - 0.115f
+                val toeF = ankle.f + 0.185f
+                emitFrustumBox(
+                    heelF, toeF,
+                    ankle.r - 0.082f, ankle.r + 0.082f,
+                    heelSoleZ, heelSoleZ + 0.056f,
+                    heelF + 0.008f, toeF - 0.008f,
+                    ankle.r - 0.074f, ankle.r + 0.074f,
+                    colCharcoalDark, 0.90f, edgeCrisp, 0.004f,
+                    topExtraZ = toeSlopeDelta,
+                )
+                emitFrustumBox(
+                    heelF + 0.015f, toeF - 0.022f,
+                    ankle.r - 0.070f, ankle.r + 0.070f,
+                    heelSoleZ + 0.054f, ankle.z + 0.024f + heelLift * 0.35f,
+                    heelF + 0.022f, ankle.f + 0.082f,
+                    ankle.r - 0.060f, ankle.r + 0.060f,
+                    feetPri, 1.00f, edgeCrisp, 0.006f,
+                    topExtraZ = toeSlopeDelta * 0.6f,
+                )
+                // Twin lateral tri-pad stabilizer outriggers left & right of ankle
+                for (padSide in -1..1 step 2) {
+                    emitFrustumBox(
+                        ankle.f - 0.055f, ankle.f + 0.078f,
+                        ankle.r + padSide * 0.072f, ankle.r + padSide * 0.128f,
+                        heelSoleZ, heelSoleZ + 0.058f,
+                        ankle.f - 0.045f, ankle.f + 0.062f,
+                        ankle.r + padSide * 0.072f, ankle.r + padSide * 0.114f,
+                        feetHi, 1.01f, edgeCrisp, 0.007f,
+                        topExtraZ = toeSlopeDelta * 0.35f,
+                    )
+                }
+                emitOrientedBoxLocal(
+                    ankle.f + 0.082f, ankle.r, heelSoleZ + 0.074f + toeSlopeDelta * 0.55f,
+                    0.014f, 0.046f, 0.012f,
+                    0.012f, 0.040f,
+                    feetAcc, 1.08f, edgeNone, 0.009f, emissive = true,
+                )
+            }
+        }
 
-        // Heavy yellow & charcoal armored foot bridge + reinforced toe claw guard
-        emitFrustumBox(
-            heelF + 0.012f, toeF - 0.045f,
-            ankle.r - 0.078f, ankle.r + 0.078f,
-            heelSoleZ + 0.068f, ankle.z + 0.022f + heelLift * 0.35f,
-            heelF + 0.022f, ankle.f + 0.078f,
-            ankle.r - 0.066f, ankle.r + 0.066f,
-            colMechYellow, 0.99f, edgeSubtle, 0.006f,
-            topExtraZ = toeSlopeDelta * 0.60f,
-        )
-        // Heavy dual-plate charcoal toe claw block
-        emitFrustumBox(
-            toeF - 0.058f, toeF + 0.014f,
-            ankle.r - 0.082f, ankle.r + 0.082f,
-            heelSoleZ + 0.054f + toeSlopeDelta * 0.72f, heelSoleZ + 0.112f + toeSlopeDelta * 0.80f,
-            toeF - 0.050f, toeF - 0.008f,
-            ankle.r - 0.068f, ankle.r + 0.068f,
-            colCharcoal, 0.96f, edgeCrisp, 0.007f,
-            topExtraZ = toeSlopeDelta * 0.25f,
-        )
-        // Rear metallic heel stabilizer claw
-        emitFrustumBox(
-            heelF - 0.022f, heelF + 0.032f,
-            ankle.r - 0.068f, ankle.r + 0.068f,
-            heelSoleZ + 0.024f, heelSoleZ + 0.092f,
-            heelF - 0.012f, heelF + 0.032f,
-            ankle.r - 0.058f, ankle.r + 0.058f,
-            colCharcoalPanel, 0.94f, edgeSubtle, 0.005f,
-        )
+        if (feetTier >= 4) {
+            emitOrientedBoxLocal(
+                ankle.f + 0.025f, ankle.r + sideSign * 0.068f, heelSoleZ + 0.066f,
+                0.042f, 0.012f, 0.012f,
+                0.036f, 0.010f,
+                feetRarityCol, 1.08f, edgeNone, 0.009f, emissive = feetTier >= 5,
+            )
+        }
     }
 
     private fun buildMechTorsoAndShoulders(
@@ -811,6 +1171,8 @@ class CharacterArtwork {
         activeBlend: Float,
         pose: CharacterPose,
         armor: ArmorPlating,
+        coreItem: EquipmentInstance?,
+        armsItem: EquipmentInstance?,
     ) {
         val pelvisZ = jPelvis.z
         val pelvisR = jPelvis.r
@@ -824,6 +1186,13 @@ class CharacterArtwork {
         fun rotF(f: Float, r: Float): Float = jChest.f + f * cosT + r * sinT
         fun rotR(f: Float, r: Float): Float = chestR - f * sinT + r * cosT
 
+        val coreArch = coreItem?.visualVariant?.archetype
+        val corePri = setPrimaryColor(coreItem, armor)
+        val coreHi = setHighlightColor(coreItem, armor)
+        val coreAcc = setAccentColor(coreItem)
+        val coreTier = coreItem?.rarity?.visualTier ?: 0
+        val coreRarityCol = rarityTrimColor(coreItem)
+
         // 1. Armored Charcoal Pelvis Block & Hydraulic Waist Turret Ring
         emitTwistedFrustum(
             0f, pelvisZ - 0.075f, 0.145f, 0.205f, pelvisYaw,
@@ -831,21 +1200,18 @@ class CharacterArtwork {
             colCharcoal, 0.92f, edgeCrisp, 0f,
             centerR0 = pelvisR, centerR1 = jWaist.r,
         )
-        // Armored yellow codpiece / front pelvic stabilizer plate
         emitOrientedBoxLocal(
             0.142f, pelvisR, pelvisZ - 0.015f,
             0.032f, 0.088f, 0.086f,
             0.028f, 0.096f,
-            colMechYellowWear, 0.97f, edgeSubtle, 0.006f,
+            if (coreItem != null) corePri else colCharcoalDark, 0.97f, edgeSubtle, 0.006f,
         )
-        // Metallic silver rotary waist bearing collar
         emitTwistedFrustum(
             jWaist.f * 0.72f, waistZ - 0.022f, 0.132f, 0.188f, twist * 0.4f,
             jWaist.f * 0.90f, waistZ + 0.028f, 0.136f, 0.194f, twist * 0.55f,
             colSteelDark, 0.98f, edgeSubtle, 0.004f,
             centerR0 = jWaist.r, centerR1 = jWaist.r,
         )
-        // Front silver waist latch + subtle industrial waist pouches/ammo canisters
         emitOrientedBoxLocal(
             jWaist.f + 0.146f, jWaist.r, waistZ + 0.005f,
             0.020f, 0.058f, 0.034f,
@@ -861,129 +1227,218 @@ class CharacterArtwork {
                 if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colJuggernautPlate else colCharcoalPanel,
                 0.96f, edgeCrisp, 0.007f,
             )
-            emitOrientedBoxLocal(
-                jPelvis.f - 0.01f, pelvisR + side * (sideOff + 0.040f + armor.massFactor * 0.012f), pelvisZ + 0.062f,
-                0.044f + armor.massFactor * 0.014f, 0.008f, 0.018f + armor.massFactor * 0.010f,
-                0.040f + armor.massFactor * 0.012f, 0.006f,
-                colMechYellow, 1.01f, edgeNone, 0.009f,
-            )
         }
 
-        // 2. Substantial Armored Torso Core (thick charcoal frame + layered hull cowl + heavy armor tiers)
-        val armorWid = armor.massFactor * 0.034f
-        val armorFwd = armor.massFactor * 0.028f
-        val chestHalfR = 0.268f + activeBlend * 0.010f + armorWid
-        val chestHalfF = 0.192f + armorFwd
+        // 2. Modular Torso Core Structure
+        val archWidBonus = when (coreArch) {
+            null -> -0.048f
+            VisualShapeArchetype.AEGIS_SIEGE -> 0.044f
+            VisualShapeArchetype.PHANTOM_RECON -> -0.022f
+            VisualShapeArchetype.SENTINEL_GYRO -> 0.012f
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> 0f
+        }
+        val archFwdBonus = when (coreArch) {
+            null -> -0.036f
+            VisualShapeArchetype.AEGIS_SIEGE -> 0.042f
+            VisualShapeArchetype.PHANTOM_RECON -> 0.016f
+            VisualShapeArchetype.SENTINEL_GYRO -> 0.014f
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> 0f
+        }
+        val armorWid = armor.massFactor * 0.034f + archWidBonus
+        val armorFwd = armor.massFactor * 0.028f + archFwdBonus
+        val chestHalfR = (0.268f + activeBlend * 0.010f + armorWid).coerceAtLeast(0.18f)
+        val chestHalfF = (0.192f + armorFwd).coerceAtLeast(0.13f)
+
         emitTwistedFrustum(
-            jWaist.f, waistZ + 0.015f, 0.142f + armorFwd * 0.6f, 0.192f + armorWid * 0.6f, twist * 0.45f,
+            jWaist.f, waistZ + 0.015f, (0.142f + armorFwd * 0.5f).coerceAtLeast(0.10f), (0.192f + armorWid * 0.5f).coerceAtLeast(0.14f), twist * 0.45f,
             jChest.f, chestZ + 0.110f, chestHalfF, chestHalfR, twist,
             colCharcoal, 0.96f, edgeCrisp, 0.002f,
             centerR0 = jWaist.r, centerR1 = chestR,
         )
 
-        // Heavy layered front chestplate cowl (yellow for standard/bulwark, composite gunmetal for Juggernaut)
-        val hullMainColor = if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colJuggernautPlate else colMechYellow
-        val hullTopColor = if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colMechYellow else colMechYellowHi
-        emitTwistedFrustum(
-            jChest.f + 0.025f, waistZ + 0.065f, 0.144f + armorFwd * 0.7f, 0.212f + armorWid * 0.7f, twist * 0.65f,
-            jChest.f + 0.022f, chestZ + 0.098f, chestHalfF + 0.012f, chestHalfR + 0.008f, twist,
-            hullMainColor, 1.01f, edgeCrisp, 0.005f,
-            centerR0 = chestR, centerR1 = chestR,
-        )
-
-        // Sloped top armored collar deck
-        emitTwistedFrustum(
-            jChest.f + 0.012f, chestZ + 0.072f, chestHalfF, chestHalfR, twist,
-            jNeckBase.f, chestZ + 0.148f + armor.massFactor * 0.018f, 0.146f + armorFwd * 0.5f, 0.205f + armorWid * 0.5f, twist * 0.95f,
-            hullTopColor, 1.03f, edgeSubtle, 0.007f,
-            centerR0 = chestR, centerR1 = jNeckBase.r,
-        )
-
-        // Modular Heavy Chest Reactive / Composite Prow Armor!
-        when (armor) {
-            ArmorPlating.STANDARD_CHASSIS -> Unit
-            ArmorPlating.REINFORCED_BULWARK -> {
-                // Bold layered reactive yellow prow slab + raised silver-rimmed front collar shield
+        when (coreArch) {
+            null -> {
+                // Exposed bare spine & hydraulic chest crossbars when Core is unequipped
                 emitOrientedBoxLocal(
-                    rotF(0.214f, 0f), rotR(0.214f, 0f), chestZ + 0.015f,
-                    0.028f, 0.168f, 0.092f,
-                    0.022f, 0.148f,
-                    colMechYellowHi, 1.05f, edgeCrisp, 0.012f,
+                    rotF(chestHalfF + 0.010f, 0f), rotR(chestHalfF + 0.010f, 0f), chestZ + 0.015f,
+                    0.016f, 0.088f, 0.072f,
+                    0.014f, 0.078f,
+                    colSteelDark, 0.96f, edgeCrisp, 0.008f,
+                )
+            }
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                emitTwistedFrustum(
+                    jChest.f + 0.025f, waistZ + 0.065f, 0.144f + armorFwd * 0.7f, 0.212f + armorWid * 0.7f, twist * 0.65f,
+                    jChest.f + 0.022f, chestZ + 0.098f, chestHalfF + 0.012f, chestHalfR + 0.008f, twist,
+                    corePri, 1.01f, edgeCrisp, 0.005f,
+                    centerR0 = chestR, centerR1 = chestR,
+                )
+                emitTwistedFrustum(
+                    jChest.f + 0.012f, chestZ + 0.072f, chestHalfF, chestHalfR, twist,
+                    jNeckBase.f, chestZ + 0.148f + armor.massFactor * 0.018f, 0.146f + armorFwd * 0.5f, 0.205f + armorWid * 0.5f, twist * 0.95f,
+                    coreHi, 1.03f, edgeSubtle, 0.007f,
+                    centerR0 = chestR, centerR1 = jNeckBase.r,
+                )
+            }
+            VisualShapeArchetype.AEGIS_SIEGE -> {
+                // Heavy citadel hull + angled V-prow bulkhead + twin vertical ram ribs + armored gorget
+                emitTwistedFrustum(
+                    jChest.f + 0.030f, waistZ + 0.055f, chestHalfF * 0.85f, chestHalfR * 0.86f, twist * 0.65f,
+                    jChest.f + 0.032f, chestZ + 0.105f, chestHalfF + 0.024f, chestHalfR + 0.018f, twist,
+                    corePri, 1.00f, edgeCrisp, 0.005f,
+                    centerR0 = chestR, centerR1 = chestR,
+                )
+                emitOrientedBoxLocal(
+                    rotF(chestHalfF + 0.034f, 0f), rotR(chestHalfF + 0.034f, 0f), chestZ + 0.005f,
+                    0.042f, 0.210f, 0.128f,
+                    0.028f, 0.180f,
+                    coreHi, 1.03f, edgeCrisp, 0.011f,
                 )
                 for (side in -1..1 step 2) {
                     emitOrientedBoxLocal(
-                        rotF(0.236f, side * 0.104f), rotR(0.236f, side * 0.104f), chestZ + 0.030f,
+                        rotF(chestHalfF + 0.058f, side * 0.118f), rotR(chestHalfF + 0.058f, side * 0.118f), chestZ + 0.012f,
+                        0.022f, 0.042f, 0.118f,
+                        0.018f, 0.036f,
+                        colSteelBright, 1.04f, edgeCrisp, 0.014f,
+                    )
+                }
+                emitOrientedBoxLocal(
+                    rotF(0.182f, 0f), rotR(0.182f, 0f), chestZ + 0.165f,
+                    0.034f, 0.172f, 0.052f,
+                    0.026f, 0.156f,
+                    coreAcc, 1.03f, edgeCrisp, 0.013f,
+                )
+            }
+            VisualShapeArchetype.PHANTOM_RECON -> {
+                // Sculpted aero-chevron stealth cowl + side intake wings
+                emitTwistedFrustum(
+                    jChest.f + 0.035f, waistZ + 0.070f, 0.115f, 0.178f, twist * 0.65f,
+                    jChest.f + 0.040f, chestZ + 0.100f, chestHalfF + 0.028f, chestHalfR + 0.006f, twist,
+                    corePri, 1.02f, edgeCrisp, 0.005f,
+                    centerR0 = chestR, centerR1 = chestR,
+                )
+                // Pointed stealth prow nose ridge
+                emitFrustumBox(
+                    rotF(chestHalfF - 0.01f, 0f), rotF(chestHalfF + 0.076f, 0f),
+                    rotR(chestHalfF, 0f) - 0.095f, rotR(chestHalfF, 0f) + 0.095f,
+                    chestZ - 0.065f, chestZ + 0.088f,
+                    rotF(chestHalfF - 0.01f, 0f), rotF(chestHalfF + 0.046f, 0f),
+                    rotR(chestHalfF, 0f) - 0.062f, rotR(chestHalfF, 0f) + 0.062f,
+                    coreHi, 1.04f, edgeCrisp, 0.011f,
+                )
+                for (side in -1..1 step 2) {
+                    emitOrientedBoxLocal(
+                        rotF(0.085f, side * 0.215f), rotR(0.085f, side * 0.215f), chestZ + 0.045f,
+                        0.068f, 0.024f, 0.048f,
+                        0.056f, 0.018f,
+                        coreAcc, 1.08f, edgeSubtle, 0.012f, emissive = true,
+                    )
+                }
+            }
+            VisualShapeArchetype.SENTINEL_GYRO -> {
+                // Hexagonal stabilizer chest shield framing central glowing Gyro Reactor Core
+                emitTwistedFrustum(
+                    jChest.f + 0.026f, waistZ + 0.065f, chestHalfF * 0.80f, chestHalfR * 0.85f, twist * 0.65f,
+                    jChest.f + 0.024f, chestZ + 0.106f, chestHalfF + 0.016f, chestHalfR + 0.012f, twist,
+                    corePri, 1.01f, edgeCrisp, 0.005f,
+                    centerR0 = chestR, centerR1 = chestR,
+                )
+                // Prominent circular reactor housing + glowing emerald core disc on sternum
+                emitTaperedPrism(
+                    rotF(chestHalfF - 0.01f, 0f), rotR(chestHalfF - 0.01f, 0f), chestZ + 0.018f,
+                    rotF(chestHalfF + 0.048f, 0f), rotR(chestHalfF + 0.048f, 0f), chestZ + 0.018f,
+                    0.076f, 0.076f,
+                    0.064f, 0.064f,
+                    6, colCharcoalDark, 0.96f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                )
+                emitTaperedPrism(
+                    rotF(chestHalfF + 0.040f, 0f), rotR(chestHalfF + 0.040f, 0f), chestZ + 0.018f,
+                    rotF(chestHalfF + 0.056f, 0f), rotR(chestHalfF + 0.056f, 0f), chestZ + 0.018f,
+                    0.042f, 0.042f,
+                    0.040f, 0.040f,
+                    6, coreAcc, 1.12f, edgeNone, 0.016f, capStart = false, capEnd = true, emissive = true,
+                )
+            }
+        }
+
+        // Modular Heavy Chest Reactive / Composite Prow Armor (honors legacy ArmorPlating tiers cleanly)
+        when (armor) {
+            ArmorPlating.STANDARD_CHASSIS -> Unit
+            ArmorPlating.REINFORCED_BULWARK -> {
+                emitOrientedBoxLocal(
+                    rotF(0.214f + archFwdBonus, 0f), rotR(0.214f + archFwdBonus, 0f), chestZ + 0.015f,
+                    0.028f, 0.168f, 0.092f,
+                    0.022f, 0.148f,
+                    coreHi, 1.05f, edgeCrisp, 0.012f,
+                )
+                for (side in -1..1 step 2) {
+                    emitOrientedBoxLocal(
+                        rotF(0.236f + archFwdBonus, side * 0.104f), rotR(0.236f + archFwdBonus, side * 0.104f), chestZ + 0.030f,
                         0.012f, 0.056f, 0.068f,
                         0.010f, 0.050f,
                         colSteelBright, 1.04f, edgeCrisp, 0.014f,
                     )
                 }
-                // Front armored neck shield gorget
-                emitOrientedBoxLocal(
-                    rotF(0.172f, 0f), rotR(0.172f, 0f), chestZ + 0.152f,
-                    0.026f, 0.138f, 0.042f,
-                    0.020f, 0.122f,
-                    colCharcoalPanel, 0.98f, edgeCrisp, 0.012f,
-                )
             }
             ArmorPlating.JUGGERNAUT_SIEGE -> {
-                // Thick multi-tier gunmetal & steel Juggernaut prow bulkhead + vertical steel ram ribs + hazard collar
                 emitOrientedBoxLocal(
-                    rotF(0.226f, 0f), rotR(0.226f, 0f), chestZ - 0.015f,
+                    rotF(0.226f + archFwdBonus, 0f), rotR(0.226f + archFwdBonus, 0f), chestZ - 0.015f,
                     0.038f, 0.215f, 0.122f,
                     0.030f, 0.188f,
                     colCharcoal, 0.96f, edgeCrisp, 0.011f,
                 )
                 for (side in -1..1 step 2) {
                     emitOrientedBoxLocal(
-                        rotF(0.246f, side * 0.115f), rotR(0.246f, side * 0.115f), chestZ + 0.010f,
+                        rotF(0.246f + archFwdBonus, side * 0.115f), rotR(0.246f + archFwdBonus, side * 0.115f), chestZ + 0.010f,
                         0.022f, 0.044f, 0.106f,
                         0.018f, 0.038f,
                         colSteel, 1.04f, edgeCrisp, 0.014f,
                     )
                 }
-                // Heavy armored yellow collar bulkhead framing the lower visor
-                emitOrientedBoxLocal(
-                    rotF(0.178f, 0f), rotR(0.178f, 0f), chestZ + 0.158f,
-                    0.030f, 0.156f, 0.046f,
-                    0.024f, 0.142f,
-                    colMechYellow, 1.03f, edgeCrisp, 0.013f,
-                )
             }
         }
 
-        // Front Sternum Industrial Vent Grille, Scuff Wear Bar & Restrained Diagnostic LED
-        val frontOff = 0.202f + armorFwd
-        val frontF = rotF(frontOff, 0f)
-        val frontR = rotR(frontOff, 0f)
-        emitOrientedBoxLocal(
-            frontF, frontR, chestZ + 0.005f,
-            0.022f, 0.118f, 0.104f,
-            0.018f, 0.106f,
-            colCharcoalDark, 0.94f, edgeCrisp, 0.015f,
-        )
-        for (slat in -1..1) {
+        // Front Sternum Industrial Vent Grille (for Vanguard/null) + Rarity Chest Crest
+        if (coreArch != VisualShapeArchetype.SENTINEL_GYRO && coreArch != VisualShapeArchetype.PHANTOM_RECON) {
+            val frontOff = 0.202f + armorFwd
             emitOrientedBoxLocal(
-                rotF(frontOff + 0.018f, 0f), rotR(frontOff + 0.018f, 0f), chestZ + 0.005f + slat * 0.032f,
-                0.008f, 0.092f, 0.010f,
-                0.006f, 0.088f,
-                colSteel, 1.02f, edgeNone, 0.016f,
+                rotF(frontOff, 0f), rotR(frontOff, 0f), chestZ + 0.005f,
+                0.022f, 0.118f, 0.104f,
+                0.018f, 0.106f,
+                colCharcoalDark, 0.94f, edgeCrisp, 0.015f,
+            )
+            for (slat in -1..1) {
+                emitOrientedBoxLocal(
+                    rotF(frontOff + 0.018f, 0f), rotR(frontOff + 0.018f, 0f), chestZ + 0.005f + slat * 0.032f,
+                    0.008f, 0.092f, 0.010f,
+                    0.006f, 0.088f,
+                    colSteel, 1.02f, edgeNone, 0.016f,
+                )
+            }
+        }
+        if (coreTier >= 4) {
+            emitOrientedBoxLocal(
+                rotF(chestHalfF + 0.028f, 0f), rotR(chestHalfF + 0.028f, 0f), chestZ + 0.116f,
+                0.014f, 0.112f, 0.016f,
+                0.012f, 0.098f,
+                coreRarityCol, 1.08f, edgeNone, 0.017f, emissive = true,
             )
         }
-        emitOrientedBoxLocal(
-            rotF(0.186f + armorFwd, -0.105f), rotR(0.186f + armorFwd, -0.105f), chestZ - 0.110f,
-            0.014f, 0.056f, 0.014f,
-            0.012f, 0.052f,
-            colSteelBright, 1.04f, edgeNone, 0.015f,
-        )
         emitOrientedBoxLocal(
             rotF(0.214f + armorFwd, 0.072f), rotR(0.214f + armorFwd, 0.072f), chestZ + 0.068f,
             0.008f, 0.020f, 0.010f,
             0.006f, 0.018f,
-            colStatusCyan, 1.08f, edgeNone, 0.017f, emissive = true,
+            coreAcc, 1.08f, edgeNone, 0.017f, emissive = true,
         )
 
-        // 3. Broad Angular Shoulders (scales dramatically across Standard -> Bulwark -> Juggernaut Siege!)
+        // 3. Broad Angular Shoulders driven by ARMS Equipment Slot (+ ArmorPlating scale)
+        val armsArch = armsItem?.visualVariant?.archetype
+        val armsPri = setPrimaryColor(armsItem, armor)
+        val armsHi = setHighlightColor(armsItem, armor)
+        val armsAcc = setAccentColor(armsItem)
+        val armsTier = armsItem?.rarity?.visualTier ?: 0
+        val armsRarityCol = rarityTrimColor(armsItem)
+
         val lFlapSwing = pose.leftArmSwing * 0.018f + pose.clothLagF * 0.25f
         val rFlapSwing = pose.rightArmSwing * 0.014f + pose.clothLagF * 0.20f
         for (side in -1..1 step 2) {
@@ -994,83 +1449,123 @@ class CharacterArtwork {
             val shOuterF = rotF(swingAdj * 0.45f, side * shSpanR)
             val shOuterR = rotR(swingAdj * 0.45f, side * shSpanR) + pose.clothLagR * 0.14f
 
-            // Inner heavy charcoal shoulder bulkhead
-            emitTaperedPrism(
-                shBaseF, shBaseR, chestZ + 0.075f,
-                shOuterF, shOuterR - side * 0.032f, chestZ - 0.005f,
-                0.132f + armor.massFactor * 0.032f, 0.104f + armor.massFactor * 0.024f,
-                0.106f + armor.massFactor * 0.028f, 0.086f + armor.massFactor * 0.022f,
-                4, colCharcoal, 0.96f, edgeCrisp, 0.005f, capStart = true, capEnd = true,
-            )
-
-            // Broad angular outer shoulder cowl (sloped trapezoidal silhouette)
-            val cowlOuterR = 0.415f + armor.massFactor * 0.095f
-            val cowlTopZ = chestZ + 0.148f + armor.massFactor * 0.068f
-            val cowlColor = when (armor) {
-                ArmorPlating.STANDARD_CHASSIS -> colMechYellow
-                ArmorPlating.REINFORCED_BULWARK -> colMechYellowHi
-                ArmorPlating.JUGGERNAUT_SIEGE -> colJuggernautPlate
+            when (armsArch) {
+                null -> {
+                    // Minimal exposed steel shoulder yoke
+                    emitTaperedPrism(
+                        shBaseF, shBaseR, chestZ + 0.045f,
+                        shOuterF, shOuterR - side * 0.045f, chestZ - 0.010f,
+                        0.072f, 0.068f,
+                        0.062f, 0.058f,
+                        6, colCharcoalDark, 0.94f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+                    )
+                }
+                VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                    emitTaperedPrism(
+                        shBaseF, shBaseR, chestZ + 0.075f,
+                        shOuterF, shOuterR - side * 0.032f, chestZ - 0.005f,
+                        0.132f + armor.massFactor * 0.032f, 0.104f + armor.massFactor * 0.024f,
+                        0.106f + armor.massFactor * 0.028f, 0.086f + armor.massFactor * 0.022f,
+                        4, colCharcoal, 0.96f, edgeCrisp, 0.005f, capStart = true, capEnd = true,
+                    )
+                    val cowlOuterR = 0.415f + armor.massFactor * 0.095f
+                    val cowlTopZ = chestZ + 0.148f + armor.massFactor * 0.068f
+                    emitTaperedPrism(
+                        rotF(0.006f, side * (0.215f + armorWid * 0.4f)), rotR(0.006f, side * (0.215f + armorWid * 0.4f)), cowlTopZ,
+                        rotF(swingAdj * 0.45f, side * cowlOuterR), rotR(swingAdj * 0.45f, side * cowlOuterR) + pose.clothLagR * 0.14f, chestZ + 0.005f - armor.massFactor * 0.018f,
+                        0.144f + armor.massFactor * 0.044f, 0.072f + armor.massFactor * 0.026f,
+                        0.122f + armor.massFactor * 0.038f, 0.062f + armor.massFactor * 0.020f,
+                        4, armsPri, 1.02f, edgeCrisp, 0.008f, capStart = true, capEnd = true,
+                    )
+                    emitTaperedPrism(
+                        rotF(0.055f, side * 0.235f), rotR(0.055f, side * 0.235f), chestZ + 0.184f + armor.massFactor * 0.056f,
+                        rotF(-0.055f, side * 0.235f), rotR(-0.055f, side * 0.235f), chestZ + 0.184f + armor.massFactor * 0.056f,
+                        0.014f, 0.014f,
+                        0.014f, 0.014f,
+                        4, colSteel, 1.05f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                    )
+                }
+                VisualShapeArchetype.AEGIS_SIEGE -> {
+                    // Towering multi-tiered siege pauldrons with vertical outer bumper pods
+                    val cowlOuterR = 0.495f + armor.massFactor * 0.075f
+                    val cowlTopZ = chestZ + 0.228f + armor.massFactor * 0.042f
+                    emitTaperedPrism(
+                        shBaseF, shBaseR, chestZ + 0.095f,
+                        rotF(swingAdj * 0.35f, side * cowlOuterR), rotR(swingAdj * 0.35f, side * cowlOuterR), chestZ - 0.035f,
+                        0.175f, 0.132f,
+                        0.148f, 0.112f,
+                        4, armsPri, 1.01f, edgeCrisp, 0.006f, capStart = true, capEnd = true,
+                    )
+                    // Raised crest shield cap
+                    emitOrientedBoxLocal(
+                        rotF(0.006f, side * 0.355f), rotR(0.006f, side * 0.355f), cowlTopZ,
+                        0.156f, 0.088f, 0.048f,
+                        0.128f, 0.072f,
+                        armsHi, 1.04f, edgeCrisp, 0.010f,
+                    )
+                    // Outer heavy vertical bastion bumper pod
+                    emitOrientedBoxLocal(
+                        shOuterF, shOuterR + side * 0.078f, chestZ - 0.012f,
+                        0.116f, 0.032f, 0.128f,
+                        0.098f, 0.024f,
+                        armsAcc, 1.02f, edgeCrisp, 0.012f,
+                    )
+                }
+                VisualShapeArchetype.PHANTOM_RECON -> {
+                    // Swept upward aerodynamic blade shoulder fins
+                    emitTaperedPrism(
+                        shBaseF, shBaseR, chestZ + 0.045f,
+                        rotF(-0.045f + swingAdj * 0.4f, side * 0.465f), rotR(-0.045f + swingAdj * 0.4f, side * 0.465f), chestZ + 0.215f,
+                        0.105f, 0.052f,
+                        0.052f, 0.026f,
+                        4, armsPri, 1.03f, edgeCrisp, 0.008f, capStart = true, capEnd = true,
+                    )
+                    emitOrientedBoxLocal(
+                        rotF(0.015f, side * 0.365f), rotR(0.015f, side * 0.365f), chestZ + 0.105f,
+                        0.085f, 0.016f, 0.022f,
+                        0.070f, 0.012f,
+                        armsAcc, 1.09f, edgeNone, 0.011f, emissive = true,
+                    )
+                }
+                VisualShapeArchetype.SENTINEL_GYRO -> {
+                    // Domed octagonal shoulder caps with glowing emerald diagnostic ring
+                    emitOctaRingFrustum(
+                        shBaseF, chestZ - 0.035f, 0.132f, 0.124f,
+                        rotF(swingAdj * 0.3f, side * 0.365f), chestZ + 0.155f, 0.110f, 0.105f,
+                        armsPri, 1.02f, capBottom = true, capTop = true,
+                        centerR = rotR(0f, side * 0.330f),
+                    )
+                    emitOrientedBoxLocal(
+                        shOuterF, shOuterR + side * 0.018f, chestZ + 0.068f,
+                        0.042f, 0.014f, 0.072f,
+                        0.036f, 0.012f,
+                        armsAcc, 1.08f, edgeNone, 0.012f, emissive = true,
+                    )
+                }
             }
-            emitTaperedPrism(
-                rotF(0.006f, side * (0.215f + armorWid * 0.4f)), rotR(0.006f, side * (0.215f + armorWid * 0.4f)), cowlTopZ,
-                rotF(swingAdj * 0.45f, side * cowlOuterR), rotR(swingAdj * 0.45f, side * cowlOuterR) + pose.clothLagR * 0.14f, chestZ + 0.005f - armor.massFactor * 0.018f,
-                0.144f + armor.massFactor * 0.044f, 0.072f + armor.massFactor * 0.026f,
-                0.122f + armor.massFactor * 0.038f, 0.062f + armor.massFactor * 0.020f,
-                4, cowlColor, 1.02f, edgeCrisp, 0.008f, capStart = true, capEnd = true,
-            )
 
-            // Heavy armor crest shield & side bolster on Reinforced Bulwark / Juggernaut Siege
-            if (armor != ArmorPlating.STANDARD_CHASSIS) {
-                val finColor = if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colMechYellow else colSteelBright
+            if (armsTier >= 4) {
                 emitOrientedBoxLocal(
-                    rotF(0.006f, side * (0.315f + armor.massFactor * 0.062f)),
-                    rotR(0.006f, side * (0.315f + armor.massFactor * 0.062f)),
-                    chestZ + 0.172f + armor.massFactor * 0.048f,
-                    0.124f + armor.massFactor * 0.026f, 0.056f + armor.massFactor * 0.018f, 0.036f + armor.massFactor * 0.014f,
-                    0.104f + armor.massFactor * 0.020f, 0.044f + armor.massFactor * 0.014f,
-                    finColor, 1.03f, edgeCrisp, 0.011f,
+                    shOuterF, shOuterR + side * 0.026f, chestZ + 0.082f,
+                    0.038f, 0.012f, 0.022f,
+                    0.032f, 0.010f,
+                    armsRarityCol, 1.08f, edgeNone, 0.013f, emissive = true,
                 )
             }
-            if (armor == ArmorPlating.JUGGERNAUT_SIEGE) {
-                // Heavy steel vertical side bumper pod flanking outer arm joint
-                emitOrientedBoxLocal(
-                    shOuterF, shOuterR + side * 0.022f, chestZ - 0.008f,
-                    0.088f, 0.024f, 0.096f,
-                    0.074f, 0.018f,
-                    colSteel, 1.01f, edgeCrisp, 0.011f,
-                )
-            }
-
-            // Layered top metallic grab-rail / lift handle & worn silver corner scuff block
-            emitTaperedPrism(
-                rotF(0.055f, side * 0.235f), rotR(0.055f, side * 0.235f), chestZ + 0.184f + armor.massFactor * 0.056f,
-                rotF(-0.055f, side * 0.235f), rotR(-0.055f, side * 0.235f), chestZ + 0.184f + armor.massFactor * 0.056f,
-                0.014f, 0.014f,
-                0.014f, 0.014f,
-                4, colSteel, 1.05f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
-            )
-            emitOrientedBoxLocal(
-                rotF(0.092f + armorFwd * 0.4f, side * (0.345f + armor.massFactor * 0.07f)),
-                rotR(0.092f + armorFwd * 0.4f, side * (0.345f + armor.massFactor * 0.07f)),
-                chestZ + 0.025f,
-                0.024f, 0.014f, 0.038f,
-                0.020f, 0.012f,
-                colCharcoalDark, 0.94f, edgeNone, 0.012f,
-            )
-            // Tiny restrained amber hazard strobe notch on outer shoulder rim
-            emitOrientedBoxLocal(
-                shOuterF, shOuterR + side * (0.008f + armor.massFactor * 0.024f), chestZ + 0.032f,
-                0.022f, 0.008f, 0.014f,
-                0.018f, 0.007f,
-                colOpticAmber, 1.08f, edgeNone, 0.013f, emissive = true,
-            )
         }
         @Suppress("UNUSED_EXPRESSION")
         lean; @Suppress("UNUSED_EXPRESSION")
         bob
     }
 
-    private fun buildRearPowerHousing(twist: Float, lean: Float, bob: Float, pose: CharacterPose, armor: ArmorPlating) {
+    private fun buildRearPowerHousing(
+        twist: Float,
+        lean: Float,
+        bob: Float,
+        pose: CharacterPose,
+        armor: ArmorPlating,
+        coreItem: EquipmentInstance?,
+    ) {
         val bounce = pose.backpackBounce
         val pDrop = pose.pelvisDropMeters
         val leanFwd = lean * 0.25f
@@ -1081,109 +1576,136 @@ class CharacterArtwork {
         val packBotZ = 1.060f + bob - pDrop * 0.88f + bounce * 0.85f
         val packTopZ = 1.545f + bob - pDrop * 0.86f + bounce
 
-        // 1. Main Charcoal Heavy Industrial Power Housing
-        emitFrustumBox(
-            packBackF, baseF,
-            swayR - 0.205f, swayR + 0.205f,
-            packBotZ, packTopZ,
-            packBackF + 0.032f, baseF,
-            swayTopR - 0.188f, swayTopR + 0.188f,
-            colCharcoal, 0.96f, edgeCrisp, 0.002f,
-        )
+        val coreArch = coreItem?.visualVariant?.archetype
+        val corePri = setPrimaryColor(coreItem, armor)
+        val coreHi = setHighlightColor(coreItem, armor)
+        val coreAcc = setAccentColor(coreItem)
 
-        // Sloped industrial yellow top turbine hatch cover
-        emitFrustumBox(
-            packBackF + 0.006f, baseF + 0.010f,
-            swayTopR - 0.194f, swayTopR + 0.194f,
-            packTopZ - 0.105f, packTopZ + 0.038f,
-            packBackF + 0.044f, baseF + 0.010f,
-            swayTopR - 0.158f, swayTopR + 0.158f,
-            colMechYellow, 1.02f, edgeSubtle, 0.006f,
-        )
-
-        // Lower central radiator exhaust grille box + metallic wear trim
-        emitFrustumBox(
-            packBackF - 0.032f, packBackF + 0.010f,
-            swayR - 0.128f, swayR + 0.128f,
-            packBotZ + 0.035f, packBotZ + 0.195f,
-            packBackF - 0.022f, packBackF + 0.010f,
-            swayR - 0.114f, swayR + 0.114f,
-            colCharcoalDark, 0.92f, edgeCrisp, 0.006f,
-        )
-        for (row in 0..2) {
-            emitOrientedBoxLocal(
-                packBackF - 0.032f, swayR, packBotZ + 0.068f + row * 0.042f,
-                0.008f, 0.098f, 0.010f,
-                0.006f, 0.094f,
-                colSteelDark, 0.98f, edgeNone, 0.009f,
-            )
-        }
-
-        // 2. Twin Brushed Metallic Silver Vertical Exhaust / Coolant Stacks!
-        for (side in -1..1 step 2) {
-            val sr = swayR + side * 0.148f
-            val sTopR = swayTopR + side * 0.140f
-            val sf = packBackF + 0.055f
-            emitTaperedPrism(
-                sf, sr, packBotZ + 0.12f,
-                sf + 0.016f, sTopR, packTopZ + 0.115f,
-                0.036f, 0.036f,
-                0.032f, 0.032f,
-                6, colSteel, 1.01f, edgeSubtle, 0.007f, capStart = true, capEnd = true,
-            )
-            // Exhaust muzzle cap ring
-            emitTaperedPrism(
-                sf + 0.016f, sTopR, packTopZ + 0.105f,
-                sf + 0.018f, sTopR, packTopZ + 0.145f,
-                0.038f, 0.038f,
-                0.036f, 0.036f,
-                6, colCharcoalDark, 0.92f, edgeCrisp, 0.009f, capStart = false, capEnd = true,
-            )
-        }
-
-        // 3. Restrained Rear Power Status Light Bar + Diagonal Silver Reinforcement Struts
-        for (side in -1..1 step 2) {
-            emitOrientedBoxLocal(
-                packBackF - 0.004f, swayR + side * 0.175f, (packBotZ + packTopZ) * 0.48f,
-                0.012f, 0.018f, 0.125f,
-                0.010f, 0.016f,
-                colSteelDark, 0.99f, edgeSubtle, 0.008f,
-            )
-        }
-        emitOrientedBoxLocal(
-            packBackF - 0.014f, swayTopR, packTopZ - 0.165f,
-            0.012f, 0.082f, 0.020f,
-            0.010f, 0.074f,
-            colOpticAmber, 1.09f, edgeSubtle, 0.010f, emissive = true,
-        )
-        emitOrientedBoxLocal(
-            packBackF - 0.012f, swayR, packTopZ - 0.215f,
-            0.010f, 0.036f, 0.012f,
-            0.008f, 0.032f,
-            colStatusCyan, 1.06f, edgeNone, 0.010f, emissive = true,
-        )
-
-        // Heavy armor rear cowling & dorsal cooling spine for Class II / III plating
-        if (armor != ArmorPlating.STANDARD_CHASSIS) {
-            emitFrustumBox(
-                packBackF - 0.055f, baseF,
-                swayTopR - (0.215f + armor.massFactor * 0.040f), swayTopR + (0.215f + armor.massFactor * 0.040f),
-                packTopZ - 0.04f, packTopZ + 0.082f + armor.massFactor * 0.038f,
-                packBackF + 0.018f, baseF,
-                swayTopR - (0.172f + armor.massFactor * 0.030f), swayTopR + (0.172f + armor.massFactor * 0.030f),
-                if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colJuggernautPlate else colMechYellowHi,
-                1.01f, edgeCrisp, 0.008f,
-            )
-        }
-        if (armor == ArmorPlating.JUGGERNAUT_SIEGE) {
-            for (side in -1..1 step 2) {
-                emitOrientedBoxLocal(
-                    packBackF - 0.025f, swayR + side * 0.238f, (packBotZ + packTopZ) * 0.50f,
-                    0.072f, 0.038f, 0.165f,
-                    0.062f, 0.030f,
-                    colMechYellow, 1.01f, edgeCrisp, 0.010f,
+        when (coreArch) {
+            null -> {
+                // Compact bare backup cell
+                emitFrustumBox(
+                    baseF - 0.115f, baseF,
+                    swayR - 0.125f, swayR + 0.125f,
+                    packBotZ + 0.08f, packTopZ - 0.08f,
+                    baseF - 0.095f, baseF,
+                    swayTopR - 0.110f, swayTopR + 0.110f,
+                    colCharcoalDark, 0.92f, edgeCrisp, 0.002f,
                 )
             }
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                emitFrustumBox(
+                    packBackF, baseF,
+                    swayR - 0.205f, swayR + 0.205f,
+                    packBotZ, packTopZ,
+                    packBackF + 0.032f, baseF,
+                    swayTopR - 0.188f, swayTopR + 0.188f,
+                    colCharcoal, 0.96f, edgeCrisp, 0.002f,
+                )
+                emitFrustumBox(
+                    packBackF + 0.006f, baseF + 0.010f,
+                    swayTopR - 0.194f, swayTopR + 0.194f,
+                    packTopZ - 0.105f, packTopZ + 0.038f,
+                    packBackF + 0.044f, baseF + 0.010f,
+                    swayTopR - 0.158f, swayTopR + 0.158f,
+                    corePri, 1.02f, edgeSubtle, 0.006f,
+                )
+                for (side in -1..1 step 2) {
+                    val sr = swayR + side * 0.148f
+                    val sTopR = swayTopR + side * 0.140f
+                    val sf = packBackF + 0.055f
+                    emitTaperedPrism(
+                        sf, sr, packBotZ + 0.12f,
+                        sf + 0.016f, sTopR, packTopZ + 0.115f,
+                        0.036f, 0.036f,
+                        0.032f, 0.032f,
+                        6, colSteel, 1.01f, edgeSubtle, 0.007f, capStart = true, capEnd = true,
+                    )
+                }
+            }
+            VisualShapeArchetype.AEGIS_SIEGE -> {
+                // Broad citadel power pack + twin side armored thruster pods + heavy raised dorsal hood
+                emitFrustumBox(
+                    packBackF - 0.065f, baseF,
+                    swayR - 0.245f, swayR + 0.245f,
+                    packBotZ - 0.02f, packTopZ + 0.088f,
+                    packBackF - 0.015f, baseF,
+                    swayTopR - 0.215f, swayTopR + 0.215f,
+                    corePri, 0.99f, edgeCrisp, 0.004f,
+                )
+                for (side in -1..1 step 2) {
+                    emitOrientedBoxLocal(
+                        packBackF - 0.035f, swayR + side * 0.265f, (packBotZ + packTopZ) * 0.50f,
+                        0.086f, 0.044f, 0.185f,
+                        0.072f, 0.034f,
+                        coreHi, 1.02f, edgeCrisp, 0.009f,
+                    )
+                }
+            }
+            VisualShapeArchetype.PHANTOM_RECON -> {
+                // Swept twin aerodynamic wing thrusters angled outward + glowing cyan exhaust nozzles
+                emitFrustumBox(
+                    packBackF + 0.035f, baseF,
+                    swayR - 0.155f, swayR + 0.155f,
+                    packBotZ + 0.04f, packTopZ - 0.02f,
+                    packBackF + 0.055f, baseF,
+                    swayTopR - 0.135f, swayTopR + 0.135f,
+                    corePri, 0.99f, edgeCrisp, 0.003f,
+                )
+                for (side in -1..1 step 2) {
+                    emitTaperedPrism(
+                        baseF - 0.04f, swayR + side * 0.12f, packTopZ - 0.04f,
+                        packBackF - 0.135f, swayTopR + side * 0.305f, packTopZ + 0.145f,
+                        0.068f, 0.028f,
+                        0.036f, 0.016f,
+                        4, coreHi, 1.02f, edgeCrisp, 0.008f, capStart = true, capEnd = true,
+                    )
+                    emitTaperedPrism(
+                        packBackF - 0.02f, swayR + side * 0.14f, packBotZ + 0.14f,
+                        packBackF - 0.095f, swayR + side * 0.17f, packBotZ + 0.08f,
+                        0.034f, 0.034f,
+                        0.026f, 0.026f,
+                        6, coreAcc, 1.12f, edgeNone, 0.010f, capStart = true, capEnd = true, emissive = true,
+                    )
+                }
+            }
+            VisualShapeArchetype.SENTINEL_GYRO -> {
+                // Twin tall cylindrical battery/gyro capacitor canisters flanking central telemetry spine
+                emitFrustumBox(
+                    packBackF + 0.025f, baseF,
+                    swayR - 0.135f, swayR + 0.135f,
+                    packBotZ + 0.02f, packTopZ + 0.02f,
+                    packBackF + 0.045f, baseF,
+                    swayTopR - 0.125f, swayTopR + 0.125f,
+                    colCharcoal, 0.96f, edgeCrisp, 0.003f,
+                )
+                for (side in -1..1 step 2) {
+                    val cr = swayR + side * 0.165f
+                    emitTaperedPrism(
+                        packBackF + 0.015f, cr, packBotZ + 0.04f,
+                        packBackF + 0.015f, cr, packTopZ + 0.125f,
+                        0.068f, 0.068f,
+                        0.064f, 0.064f,
+                        8, corePri, 1.01f, edgeCrisp, 0.006f, capStart = true, capEnd = true,
+                    )
+                    emitTaperedPrism(
+                        packBackF + 0.015f, cr, packTopZ + 0.105f,
+                        packBackF + 0.015f, cr, packTopZ + 0.135f,
+                        0.066f, 0.066f,
+                        0.062f, 0.062f,
+                        8, coreAcc, 1.10f, edgeNone, 0.009f, capStart = false, capEnd = true, emissive = true,
+                    )
+                }
+            }
+        }
+
+        if (coreItem != null) {
+            emitOrientedBoxLocal(
+                packBackF - 0.014f, swayTopR, packTopZ - 0.165f,
+                0.012f, 0.082f, 0.020f,
+                0.010f, 0.074f,
+                coreAcc, 1.09f, edgeSubtle, 0.010f, emissive = true,
+            )
         }
         @Suppress("UNUSED_EXPRESSION")
         twist
@@ -1193,9 +1715,10 @@ class CharacterArtwork {
         reloadBell: Float,
         reloadProgress: Float,
         armAttachment: ArmAttachment,
+        armsItem: EquipmentInstance?,
     ) {
-        buildMechArm(jLShoulder, jLElbow, jLHand, sideSign = -1f, isLeft = true, reloadBell = reloadBell, armAttachment = armAttachment)
-        buildMechArm(jRShoulder, jRElbow, jRHand, sideSign = 1f, isLeft = false, reloadBell = reloadBell, armAttachment = armAttachment)
+        buildMechArm(jLShoulder, jLElbow, jLHand, sideSign = -1f, isLeft = true, reloadBell = reloadBell, armAttachment = armAttachment, armsItem = armsItem)
+        buildMechArm(jRShoulder, jRElbow, jRHand, sideSign = 1f, isLeft = false, reloadBell = reloadBell, armAttachment = armAttachment, armsItem = armsItem)
         if (armAttachment == ArmAttachment.TWIN_PLASMA_LANCE) {
             buildLeftPlasmaPod(reloadProgress)
         } else if (armAttachment == ArmAttachment.HEAVY_SIEGE_GAUNTLET) {
@@ -1211,6 +1734,7 @@ class CharacterArtwork {
         isLeft: Boolean,
         reloadBell: Float,
         armAttachment: ArmAttachment,
+        armsItem: EquipmentInstance?,
     ) {
         val dirF = elbow.f - shoulder.f
         val dirR = elbow.r - shoulder.r
@@ -1218,7 +1742,12 @@ class CharacterArtwork {
         val dLen = sqrt(dirF * dirF + dirR * dirR + dirZ * dirZ).coerceAtLeast(1e-4f)
         val uf = dirF / dLen; val ur = dirR / dLen; val uz = dirZ / dLen
 
-        // 1. Heavy Charcoal & Steel Shoulder Ball Joint
+        val armsArch = armsItem?.visualVariant?.archetype
+        val armsPri = setPrimaryColor(armsItem, ArmorPlating.STANDARD_CHASSIS)
+        val armsHi = setHighlightColor(armsItem, ArmorPlating.STANDARD_CHASSIS)
+        val armsAcc = setAccentColor(armsItem)
+
+        // 1. Shoulder Ball Joint
         emitOctaRingFrustum(
             shoulder.f, shoulder.z - 0.066f, 0.072f, 0.072f,
             shoulder.f, shoulder.z + 0.056f, 0.072f, 0.072f,
@@ -1226,12 +1755,12 @@ class CharacterArtwork {
             centerR = shoulder.r,
         )
 
-        // 2. Mechanical Upper Arm: charcoal housing + exposed silver hydraulic piston + bicep armor sleeve
+        // 2. Mechanical Upper Arm
         emitTaperedPrism(
             shoulder.f, shoulder.r, shoulder.z,
             elbow.f, elbow.r, elbow.z,
-            0.056f, 0.054f,
-            0.048f, 0.046f,
+            0.054f, 0.052f,
+            0.046f, 0.044f,
             6, colCharcoalDark, 0.92f, edgeNone, 0f, capStart = false, capEnd = false,
         )
         emitTaperedPrism(
@@ -1241,37 +1770,49 @@ class CharacterArtwork {
             0.016f, 0.016f,
             4, colSteel, 1.03f, edgeNone, 0.002f, capStart = true, capEnd = true,
         )
-        emitTaperedPrism(
-            shoulder.f + uf * 0.065f, shoulder.r + ur * 0.065f, shoulder.z + uz * 0.065f,
-            elbow.f - uf * 0.042f, elbow.r - ur * 0.042f, elbow.z - uz * 0.042f,
-            0.076f, 0.072f,
-            0.066f, 0.062f,
-            4, colCharcoalPanel, 0.98f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
-        )
+        if (armsArch != null) {
+            val bicepRad = when (armsArch) {
+                VisualShapeArchetype.AEGIS_SIEGE -> 0.092f
+                VisualShapeArchetype.PHANTOM_RECON -> 0.062f
+                else -> 0.076f
+            }
+            emitTaperedPrism(
+                shoulder.f + uf * 0.065f, shoulder.r + ur * 0.065f, shoulder.z + uz * 0.065f,
+                elbow.f - uf * 0.042f, elbow.r - ur * 0.042f, elbow.z - uz * 0.042f,
+                bicepRad, bicepRad * 0.95f,
+                bicepRad * 0.88f, bicepRad * 0.84f,
+                if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) 6 else 4,
+                if (armsArch == VisualShapeArchetype.AEGIS_SIEGE) armsPri else colCharcoalPanel,
+                0.98f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+            )
+        }
 
-        // 3. Articulated Mechanical Elbow Hinge Drum (charcoal core + protruding metallic silver axle)
+        // 3. Articulated Mechanical Elbow Hinge Drum
         val fDirF = hand.f - elbow.f
         val fDirR = hand.r - elbow.r
         val fDirZ = hand.z - elbow.z
         val fLen = sqrt(fDirF * fDirF + fDirR * fDirR + fDirZ * fDirZ).coerceAtLeast(1e-4f)
         val ff = fDirF / fLen; val fr = fDirR / fLen; val fz = fDirZ / fLen
 
+        val elbowSpread = if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) 0.088f else 0.068f
         emitTaperedPrism(
-            elbow.f, elbow.r - sideSign * 0.068f, elbow.z,
-            elbow.f, elbow.r + sideSign * 0.068f, elbow.z,
+            elbow.f, elbow.r - sideSign * elbowSpread, elbow.z,
+            elbow.f, elbow.r + sideSign * elbowSpread, elbow.z,
             0.062f, 0.062f,
             0.062f, 0.062f,
             6, colCharcoal, 0.94f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
         )
         emitTaperedPrism(
-            elbow.f, elbow.r - sideSign * 0.076f, elbow.z,
-            elbow.f, elbow.r + sideSign * 0.076f, elbow.z,
+            elbow.f, elbow.r - sideSign * (elbowSpread + 0.010f), elbow.z,
+            elbow.f, elbow.r + sideSign * (elbowSpread + 0.010f), elbow.z,
             0.032f, 0.032f,
             0.032f, 0.032f,
-            6, colSteelBright, 1.04f, edgeNone, 0.006f, capStart = true, capEnd = true,
+            6, if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) armsAcc else colSteelBright,
+            1.04f, edgeNone, 0.006f, capStart = true, capEnd = true,
+            emissive = armsArch == VisualShapeArchetype.SENTINEL_GYRO,
         )
 
-        // 4. Bulky Layered Yellow & Charcoal Industrial Forearm Guard
+        // 4. Modular Forearm Guard & Shields
         val bracerStartF = elbow.f + ff * (fLen * 0.20f)
         val bracerStartR = elbow.r + fr * (fLen * 0.20f)
         val bracerStartZ = elbow.z + fz * (fLen * 0.20f)
@@ -1282,19 +1823,52 @@ class CharacterArtwork {
             0.050f, 0.048f,
             6, colSteelDark, 0.95f, edgeNone, 0f, capStart = true, capEnd = true,
         )
-        val bracerColor = when (armAttachment) {
-            ArmAttachment.ROTARY_AUTOCANNON -> colMechYellow
-            ArmAttachment.TWIN_PLASMA_LANCE -> colPlasmaHousing
-            ArmAttachment.HEAVY_SIEGE_GAUNTLET -> if (isLeft) colCharcoalPanel else colSiegeHazard
+        val bracerColor = when {
+            armAttachment == ArmAttachment.TWIN_PLASMA_LANCE -> colPlasmaHousing
+            armAttachment == ArmAttachment.HEAVY_SIEGE_GAUNTLET && !isLeft -> colSiegeHazard
+            armsArch == null -> colCharcoalDark
+            else -> armsPri
+        }
+        val bracerRad = when (armsArch) {
+            null -> 0.050f
+            VisualShapeArchetype.AEGIS_SIEGE -> 0.094f
+            VisualShapeArchetype.PHANTOM_RECON -> 0.064f
+            VisualShapeArchetype.SENTINEL_GYRO -> 0.078f
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> 0.074f
         }
         emitTaperedPrism(
             bracerStartF, bracerStartR, bracerStartZ,
             hand.f - ff * 0.025f, hand.r - fr * 0.025f, hand.z - fz * 0.025f,
-            0.074f, 0.072f,
-            0.062f, 0.058f,
-            4, bracerColor, 1.00f, edgeCrisp, 0.005f, capStart = true, capEnd = true,
+            bracerRad, bracerRad * 0.96f,
+            bracerRad * 0.84f, bracerRad * 0.78f,
+            if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) 6 else 4,
+            bracerColor, 1.00f, edgeCrisp, 0.005f, capStart = true, capEnd = true,
         )
-        // Metallic silver wrist rotary ring & scuff strip
+
+        // Extra archetype-specific forearm geometry
+        when (armsArch) {
+            VisualShapeArchetype.AEGIS_SIEGE -> {
+                // Thick outer gauntlet buckler plate
+                emitOrientedBoxLocal(
+                    (bracerStartF + hand.f) * 0.5f, (bracerStartR + hand.r) * 0.5f + sideSign * 0.088f, (bracerStartZ + hand.z) * 0.5f,
+                    0.076f, 0.024f, 0.092f,
+                    0.064f, 0.018f,
+                    armsHi, 1.03f, edgeCrisp, 0.010f,
+                )
+            }
+            VisualShapeArchetype.PHANTOM_RECON -> {
+                // Sleek swept forearm blade cowl
+                emitTaperedPrism(
+                    bracerStartF + ff * 0.02f, bracerStartR + sideSign * 0.055f, bracerStartZ + 0.02f,
+                    hand.f + ff * 0.085f, hand.r + sideSign * 0.055f, hand.z - 0.01f,
+                    0.028f, 0.014f,
+                    0.012f, 0.008f,
+                    4, armsAcc, 1.08f, edgeSubtle, 0.010f, capStart = true, capEnd = true, emissive = true,
+                )
+            }
+            else -> Unit
+        }
+
         emitTaperedPrism(
             hand.f - ff * 0.042f, hand.r - fr * 0.042f, hand.z - fz * 0.042f,
             hand.f - ff * 0.012f, hand.r - fr * 0.012f, hand.z - fz * 0.012f,
@@ -1302,19 +1876,17 @@ class CharacterArtwork {
             0.056f, 0.054f,
             6, colSteel, 1.03f, edgeSubtle, 0.007f, capStart = false, capEnd = true,
         )
-        // Subtle status slit on left forearm armor panel
         if (isLeft && reloadBell < 0.25f) {
             emitOrientedBoxLocal(
                 bracerStartF + ff * 0.09f, bracerStartR + fr * 0.09f - 0.058f, bracerStartZ + fz * 0.09f + 0.022f,
                 0.024f, 0.010f, 0.016f,
                 0.020f, 0.008f,
-                if (armAttachment == ArmAttachment.TWIN_PLASMA_LANCE) colPlasmaCyan else colStatusCyan,
+                if (armAttachment == ArmAttachment.TWIN_PLASMA_LANCE) colPlasmaCyan else armsAcc,
                 1.08f, edgeNone, 0.011f, emissive = true,
             )
         }
 
-        // 5. Mechanical Hand with Segmented Fingers & Opposing Thumb!
-        // Heavy steel-knuckled palm chassis
+        // 5. Mechanical Hand with Segmented Fingers & Opposing Thumb
         emitTaperedPrism(
             hand.f - ff * 0.014f, hand.r - fr * 0.014f, hand.z - fz * 0.014f,
             hand.f + ff * 0.044f, hand.r + fr * 0.044f, hand.z + fz * 0.044f,
@@ -1322,37 +1894,35 @@ class CharacterArtwork {
             0.054f, 0.044f,
             4, colCharcoalPanel, 0.97f, edgeCrisp, 0.007f, capStart = true, capEnd = true,
         )
-        // Metallic silver knuckle hinge bar across palm front
         emitOrientedBoxLocal(
             hand.f + ff * 0.044f, hand.r + fr * 0.044f, hand.z + fz * 0.044f,
             0.014f, 0.046f, 0.020f,
             0.012f, 0.044f,
             colSteelBright, 1.04f, edgeSubtle, 0.010f,
         )
-        // Three distinct articulated segmented mechanical fingers (spread slightly for readable silhouette!)
-        for (fIdx in -1..1) {
+        val fingerCount = if (armsArch == VisualShapeArchetype.PHANTOM_RECON) 2 else 3
+        for (idx in 0 until fingerCount) {
+            val fIdx = idx - (fingerCount - 1) * 0.5f
             val fingerLat = fIdx * 0.028f
             val baseF = hand.f + ff * 0.050f + (-fr * fingerLat * 0.45f)
             val baseR = hand.r + fr * 0.050f + (ff * fingerLat * 0.45f + (1f - abs(ff)) * fingerLat * 0.55f)
             val baseZ = hand.z + fz * 0.050f - 0.016f
-            // Proximal finger phalanx
+            val fingerLenScale = if (armsArch == VisualShapeArchetype.PHANTOM_RECON) 1.35f else 1.0f
             emitTaperedPrism(
                 baseF, baseR, baseZ,
-                baseF + ff * 0.036f, baseR + fr * 0.036f, baseZ + fz * 0.028f - 0.018f,
+                baseF + ff * 0.036f * fingerLenScale, baseR + fr * 0.036f * fingerLenScale, baseZ + fz * 0.028f - 0.018f,
                 0.011f, 0.011f,
                 0.010f, 0.010f,
                 4, colCharcoalDark, 0.94f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
             )
-            // Distal curled steel finger tip
             emitTaperedPrism(
-                baseF + ff * 0.036f, baseR + fr * 0.036f, baseZ + fz * 0.028f - 0.018f,
-                baseF + ff * 0.046f, baseR + fr * 0.046f - sideSign * 0.014f, baseZ + fz * 0.024f - 0.044f,
+                baseF + ff * 0.036f * fingerLenScale, baseR + fr * 0.036f * fingerLenScale, baseZ + fz * 0.028f - 0.018f,
+                baseF + ff * 0.046f * fingerLenScale, baseR + fr * 0.046f * fingerLenScale - sideSign * 0.014f, baseZ + fz * 0.024f - 0.044f,
                 0.009f, 0.009f,
                 0.008f, 0.008f,
                 4, colSteel, 1.00f, edgeNone, 0.012f, capStart = true, capEnd = true,
             )
         }
-        // Articulated opposing mechanical thumb clamp
         emitTaperedPrism(
             hand.f + ff * 0.018f, hand.r + fr * 0.018f - sideSign * 0.044f, hand.z + fz * 0.018f + 0.016f,
             hand.f + ff * 0.052f, hand.r + fr * 0.052f - sideSign * 0.058f, hand.z + fz * 0.052f - 0.006f,
@@ -1378,7 +1948,6 @@ class CharacterArtwork {
         val podTipR = jLHand.r + fr * 0.21f - 0.068f
         val podTipZ = jLHand.z + fz * 0.21f + 0.022f
 
-        // Sleek twin-rail secondary plasma emitter bolted along left forearm
         emitTaperedPrism(
             podBaseF, podBaseR, podBaseZ,
             podTipF, podTipR, podTipZ,
@@ -1386,7 +1955,6 @@ class CharacterArtwork {
             0.048f, 0.038f,
             4, colPlasmaHousing, 1.00f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
         )
-        // Glowing electric-cyan plasma capacitor coils & tip
         val coreDrop = if (reloadProgress > 0f) sin(reloadProgress * PI.toFloat()) * 0.04f else 0f
         emitTaperedPrism(
             podBaseF + ff * 0.04f, podBaseR - 0.030f, podBaseZ - coreDrop + 0.008f,
@@ -1417,21 +1985,18 @@ class CharacterArtwork {
         val cy = (jLElbow.r + jLHand.r) * 0.5f - 0.108f
         val cz = (jLElbow.z + jLHand.z) * 0.5f + 0.032f
 
-        // Heavy angled charcoal steel backing frame
         emitOrientedBoxLocal(
             cx, cy + 0.014f, cz,
             0.165f, 0.028f, 0.215f,
             0.145f, 0.022f,
             colCharcoal, 0.96f, edgeCrisp, 0.011f,
         )
-        // Broad hazard-yellow armored bunker shield outer slab
         emitOrientedBoxLocal(
             cx + 0.014f, cy - 0.014f, cz,
             0.146f, 0.020f, 0.192f,
             0.122f, 0.016f,
             colMechYellowHi, 1.03f, edgeCrisp, 0.013f,
         )
-        // Siege caution orange stripe & silver ram nose
         emitOrientedBoxLocal(
             cx + 0.020f, cy - 0.032f, cz - 0.088f,
             0.122f, 0.010f, 0.034f,
@@ -1444,7 +2009,6 @@ class CharacterArtwork {
             0.096f, 0.008f,
             colSteelBright, 1.04f, edgeSubtle, 0.015f,
         )
-        // Twin heavy brushed-silver hydraulic pile-bunker ram spikes jutting boldly forward
         for (zOff in -1..1 step 2) {
             emitTaperedPrism(
                 cx + 0.09f, cy - 0.020f, cz + zOff * 0.064f,
@@ -1462,13 +2026,21 @@ class CharacterArtwork {
         activeBlend: Float,
         pose: CharacterPose,
         armor: ArmorPlating,
+        helmetItem: EquipmentInstance?,
     ) {
         val hf = jHead.f
         val hr = jHead.r
         val hz = jHead.z
         val leanTilt = lean * 0.04f
 
-        // 1. Thick Charcoal Neck Gimbal Mount seated low between broad sloped shoulders
+        val helmArch = helmetItem?.visualVariant?.archetype
+        val helmPri = setPrimaryColor(helmetItem, armor)
+        val helmHi = setHighlightColor(helmetItem, armor)
+        val helmAcc = setAccentColor(helmetItem)
+        val helmTier = helmetItem?.rarity?.visualTier ?: 0
+        val helmRarityCol = rarityTrimColor(helmetItem)
+
+        // 1. Thick Charcoal Neck Gimbal Mount
         emitTaperedPrism(
             jNeckBase.f, jNeckBase.r, jNeckBase.z - 0.01f,
             hf - 0.01f, hr, hz - 0.07f,
@@ -1477,85 +2049,217 @@ class CharacterArtwork {
             6, colCharcoalDark, 0.91f, edgeSubtle, 0.002f, capStart = false, capEnd = true,
         )
 
-        // 2. Compact Faceted Industrial Sensor Head Module (augmented with Juggernaut steel brow shroud)
-        val headWid = 0.118f + armor.massFactor * 0.018f
-        emitFrustumBox(
-            hf - 0.118f, hf + 0.128f,
-            hr - headWid, hr + headWid,
-            hz - 0.088f, hz + 0.042f,
-            hf - 0.110f, hf + 0.116f,
-            hr - (headWid - 0.010f), hr + (headWid - 0.010f),
-            colCharcoal, 0.96f, edgeCrisp, 0.005f,
-        )
-        // Compact sloped upper sensor hood
-        val hoodColor = if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colJuggernautPlate else colMechYellow
-        emitFrustumBox(
-            hf - 0.114f + leanTilt, hf + 0.118f + leanTilt + armor.massFactor * 0.022f,
-            hr - (headWid - 0.004f), hr + (headWid - 0.004f),
-            hz + 0.036f, hz + 0.098f + armor.massFactor * 0.020f,
-            hf - 0.096f + leanTilt, hf + 0.090f + leanTilt,
-            hr - 0.088f, hr + 0.088f,
-            hoodColor, 1.02f, edgeCrisp, 0.008f,
-        )
-        if (armor == ArmorPlating.JUGGERNAUT_SIEGE) {
-            // Heavy armored steel visor brow shield + side cheek bolsters
+        when (helmArch) {
+            null -> {
+                // Unarmored bare sensor gimbal cube with single tiny optic lens
+                emitFrustumBox(
+                    hf - 0.078f, hf + 0.084f,
+                    hr - 0.074f, hr + 0.074f,
+                    hz - 0.072f, hz + 0.036f,
+                    hf - 0.072f, hf + 0.078f,
+                    hr - 0.068f, hr + 0.068f,
+                    colSteelDark, 0.95f, edgeCrisp, 0.005f,
+                )
+                emitOrientedBoxLocal(
+                    hf + 0.086f, hr, hz - 0.005f,
+                    0.010f, 0.022f, 0.016f,
+                    0.008f, 0.018f,
+                    colOpticAmber, 1.08f, edgeNone, 0.012f, emissive = true,
+                )
+            }
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                val headWid = 0.118f + armor.massFactor * 0.018f
+                emitFrustumBox(
+                    hf - 0.118f, hf + 0.128f,
+                    hr - headWid, hr + headWid,
+                    hz - 0.088f, hz + 0.042f,
+                    hf - 0.110f, hf + 0.116f,
+                    hr - (headWid - 0.010f), hr + (headWid - 0.010f),
+                    colCharcoal, 0.96f, edgeCrisp, 0.005f,
+                )
+                emitFrustumBox(
+                    hf - 0.114f + leanTilt, hf + 0.118f + leanTilt + armor.massFactor * 0.022f,
+                    hr - (headWid - 0.004f), hr + (headWid - 0.004f),
+                    hz + 0.036f, hz + 0.098f + armor.massFactor * 0.020f,
+                    hf - 0.096f + leanTilt, hf + 0.090f + leanTilt,
+                    hr - 0.088f, hr + 0.088f,
+                    helmPri, 1.02f, edgeCrisp, 0.008f,
+                )
+                emitFrustumBox(
+                    hf + 0.096f, hf + 0.136f,
+                    hr - 0.096f, hr + 0.096f,
+                    hz - 0.024f, hz + 0.030f,
+                    hf + 0.096f, hf + 0.132f,
+                    hr - 0.090f, hr + 0.090f,
+                    colCharcoalDark, 0.90f, edgeCrisp, 0.009f,
+                )
+                emitOrientedBoxLocal(
+                    hf + 0.134f, hr - 0.022f, hz + 0.002f,
+                    0.008f, 0.048f, 0.014f,
+                    0.006f, 0.042f,
+                    helmAcc, 1.08f, edgeNone, 0.014f, emissive = true,
+                )
+                // Steel Roll-Cage Arch & Comms Mast
+                val cageSpan = 0.146f + armor.massFactor * 0.022f
+                val cageTopZ = hz + 0.146f + armor.massFactor * 0.022f
+                for (side in -1..1 step 2) {
+                    val sr = hr + side * cageSpan
+                    emitTaperedPrism(
+                        hf - 0.02f, sr, jNeckBase.z - 0.01f,
+                        hf + 0.01f, sr, hz + 0.105f + armor.massFactor * 0.016f,
+                        0.016f, 0.016f,
+                        0.015f, 0.015f,
+                        4, colSteel, 1.02f, edgeSubtle, 0.008f, capStart = false, capEnd = true,
+                    )
+                    emitTaperedPrism(
+                        hf + 0.01f, sr, hz + 0.105f + armor.massFactor * 0.016f,
+                        hf - 0.03f, hr + side * 0.068f, cageTopZ,
+                        0.015f, 0.015f,
+                        0.015f, 0.015f,
+                        4, colSteelBright, 1.04f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+                    )
+                }
+                emitTaperedPrism(
+                    hf - 0.03f, hr - 0.072f, cageTopZ,
+                    hf - 0.03f, hr + 0.072f, cageTopZ,
+                    0.015f, 0.015f,
+                    0.015f, 0.015f,
+                    4, colSteel, 1.04f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                )
+            }
+            VisualShapeArchetype.AEGIS_SIEGE -> {
+                // Broad fortified siege block + overhanging brow slab + cheek bolsters + tri-optic slit
+                val headWid = 0.154f
+                emitFrustumBox(
+                    hf - 0.132f, hf + 0.146f,
+                    hr - headWid, hr + headWid,
+                    hz - 0.092f, hz + 0.048f,
+                    hf - 0.120f, hf + 0.138f,
+                    hr - (headWid - 0.012f), hr + (headWid - 0.012f),
+                    helmPri, 0.99f, edgeCrisp, 0.006f,
+                )
+                // Overhanging armored brow visor hood
+                emitFrustumBox(
+                    hf - 0.126f + leanTilt, hf + 0.178f + leanTilt,
+                    hr - (headWid + 0.018f), hr + (headWid + 0.018f),
+                    hz + 0.040f, hz + 0.128f,
+                    hf - 0.106f + leanTilt, hf + 0.148f + leanTilt,
+                    hr - 0.125f, hr + 0.125f,
+                    helmHi, 1.03f, edgeCrisp, 0.009f,
+                )
+                for (side in -1..1 step 2) {
+                    emitOrientedBoxLocal(
+                        hf + 0.045f, hr + side * (headWid + 0.018f), hz - 0.012f,
+                        0.096f, 0.026f, 0.056f,
+                        0.084f, 0.020f,
+                        colCharcoal, 0.96f, edgeCrisp, 0.010f,
+                    )
+                }
+                // Recessed visor slit + tri-lens amber optics
+                emitOrientedBoxLocal(
+                    hf + 0.144f, hr, hz + 0.004f,
+                    0.012f, 0.114f, 0.018f,
+                    0.010f, 0.106f,
+                    colCharcoalDark, 0.90f, edgeCrisp, 0.012f,
+                )
+                for (oIdx in -1..1) {
+                    emitOrientedBoxLocal(
+                        hf + 0.152f, hr + oIdx * 0.044f, hz + 0.004f,
+                        0.007f, 0.018f, 0.012f,
+                        0.006f, 0.016f,
+                        helmAcc, 1.09f, edgeNone, 0.015f, emissive = true,
+                    )
+                }
+            }
+            VisualShapeArchetype.PHANTOM_RECON -> {
+                // Slept aerodynamic wedge nose cowl + panoramic cyan visor + twin swept dorsal V-blades
+                emitFrustumBox(
+                    hf - 0.135f, hf + 0.195f,
+                    hr - 0.104f, hr + 0.104f,
+                    hz - 0.072f, hz + 0.028f,
+                    hf - 0.105f, hf + 0.150f,
+                    hr - 0.078f, hr + 0.078f,
+                    helmPri, 1.01f, edgeCrisp, 0.006f,
+                )
+                emitFrustumBox(
+                    hf - 0.110f + leanTilt, hf + 0.165f + leanTilt,
+                    hr - 0.088f, hr + 0.088f,
+                    hz + 0.024f, hz + 0.086f,
+                    hf - 0.095f + leanTilt, hf + 0.102f + leanTilt,
+                    hr - 0.046f, hr + 0.046f,
+                    helmHi, 1.03f, edgeCrisp, 0.008f,
+                )
+                // Wraparound glowing cyan recon optic band
+                emitOrientedBoxLocal(
+                    hf + 0.155f, hr, hz - 0.008f,
+                    0.024f, 0.088f, 0.014f,
+                    0.020f, 0.078f,
+                    helmAcc, 1.12f, edgeNone, 0.015f, emissive = true,
+                )
+                // Twin swept-back dorsal V-fin blades ("rabbit ear" stealth antennae)
+                for (side in -1..1 step 2) {
+                    emitTaperedPrism(
+                        hf - 0.04f, hr + side * 0.068f, hz + 0.068f,
+                        hf - 0.165f + pose.scarfFlutter * 0.25f, hr + side * 0.128f, hz + 0.245f,
+                        0.024f, 0.010f,
+                        0.010f, 0.006f,
+                        4, helmAcc, 1.07f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                    )
+                }
+            }
+            VisualShapeArchetype.SENTINEL_GYRO -> {
+                // Tall octagonal sensor dome turret + raised circular halo radar ring + quad emerald optics
+                emitOctaRingFrustum(
+                    hf, hz - 0.082f, 0.124f, 0.124f,
+                    hf, hz + 0.095f, 0.102f, 0.102f,
+                    helmPri, 1.01f, capBottom = true, capTop = true,
+                    centerR = hr,
+                )
+                emitOctaRingFrustum(
+                    hf, hz + 0.088f, 0.078f, 0.078f,
+                    hf, hz + 0.148f, 0.052f, 0.052f,
+                    helmHi, 1.04f, capBottom = true, capTop = true,
+                    centerR = hr,
+                )
+                // Raised halo ring bar mounted on rear twin pillars
+                val haloZ = hz + 0.185f
+                for (side in -1..1 step 2) {
+                    emitTaperedPrism(
+                        hf - 0.065f, hr + side * 0.108f, hz + 0.045f,
+                        hf - 0.065f, hr + side * 0.132f, haloZ,
+                        0.014f, 0.014f,
+                        0.012f, 0.012f,
+                        4, colSteel, 1.03f, edgeSubtle, 0.009f, capStart = true, capEnd = true,
+                    )
+                }
+                emitTaperedPrism(
+                    hf - 0.065f, hr - 0.136f, haloZ,
+                    hf - 0.065f, hr + 0.136f, haloZ,
+                    0.016f, 0.016f,
+                    0.016f, 0.016f,
+                    6, helmAcc, 1.09f, edgeSubtle, 0.012f, capStart = true, capEnd = true, emissive = true,
+                )
+                // Quad telemetry optics across turret front
+                for (oIdx in -1..1) {
+                    emitOrientedBoxLocal(
+                        hf + 0.118f, hr + oIdx * 0.036f, hz + 0.012f,
+                        0.008f, 0.014f, 0.018f,
+                        0.006f, 0.012f,
+                        helmAcc, 1.10f, edgeNone, 0.015f, emissive = true,
+                    )
+                }
+            }
+        }
+
+        // Higher-rarity cranial crown trim + asymmetrical comms mast
+        if (helmTier >= 4 && helmArch != null) {
             emitOrientedBoxLocal(
-                hf + 0.124f + leanTilt, hr, hz + 0.056f,
-                0.022f, 0.112f, 0.022f,
-                0.018f, 0.098f,
-                colMechYellow, 1.04f, edgeCrisp, 0.011f,
+                hf + 0.02f, hr, hz + 0.112f,
+                0.045f, 0.072f, 0.014f,
+                0.036f, 0.058f,
+                helmRarityCol, 1.10f, edgeNone, 0.015f, emissive = true,
             )
         }
-
-        // 3. Recessed Dark Visor Slit + Subtle Illuminated Amber Optical Sensors
-        emitFrustumBox(
-            hf + 0.096f, hf + 0.136f,
-            hr - 0.096f, hr + 0.096f,
-            hz - 0.024f, hz + 0.030f,
-            hf + 0.096f, hf + 0.132f,
-            hr - 0.090f, hr + 0.090f,
-            colCharcoalDark, 0.90f, edgeCrisp, 0.009f,
-        )
-        emitOrientedBoxLocal(
-            hf + 0.134f, hr - 0.022f, hz + 0.002f,
-            0.008f, 0.048f, 0.014f,
-            0.006f, 0.042f,
-            colOpticAmber, 1.08f, edgeNone, 0.014f, emissive = true,
-        )
-        emitOrientedBoxLocal(
-            hf + 0.134f, hr + 0.056f, hz + 0.002f,
-            0.007f, 0.014f, 0.012f,
-            0.005f, 0.012f,
-            colStatusCyan, 1.06f, edgeNone, 0.014f, emissive = true,
-        )
-
-        // 4. Metallic Silver Protective Roll-Cage Arch & Asymmetrical Comms Mast!
-        val cageSpan = 0.146f + armor.massFactor * 0.022f
-        val cageTopZ = hz + 0.146f + armor.massFactor * 0.022f
-        for (side in -1..1 step 2) {
-            val sr = hr + side * cageSpan
-            emitTaperedPrism(
-                hf - 0.02f, sr, jNeckBase.z - 0.01f,
-                hf + 0.01f, sr, hz + 0.105f + armor.massFactor * 0.016f,
-                0.016f, 0.016f,
-                0.015f, 0.015f,
-                4, colSteel, 1.02f, edgeSubtle, 0.008f, capStart = false, capEnd = true,
-            )
-            emitTaperedPrism(
-                hf + 0.01f, sr, hz + 0.105f + armor.massFactor * 0.016f,
-                hf - 0.03f, hr + side * 0.068f, cageTopZ,
-                0.015f, 0.015f,
-                0.015f, 0.015f,
-                4, colSteelBright, 1.04f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
-            )
-        }
-        emitTaperedPrism(
-            hf - 0.03f, hr - 0.072f, cageTopZ,
-            hf - 0.03f, hr + 0.072f, cageTopZ,
-            0.015f, 0.015f,
-            0.015f, 0.015f,
-            4, colSteel, 1.04f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
-        )
 
         val antBaseF = jChest.f - 0.11f
         val antBaseR = jChest.r - (0.20f + armor.massFactor * 0.035f)
@@ -1571,7 +2275,7 @@ class CharacterArtwork {
             antBaseF - 0.025f + pose.scarfFlutter * 0.25f, antBaseR - 0.012f, antTopZ + 0.010f,
             0.008f, 0.008f, 0.010f,
             0.007f, 0.007f,
-            colOpticAmber, 1.06f, edgeNone, 0.012f, emissive = true,
+            helmAcc, 1.06f, edgeNone, 0.012f, emissive = true,
         )
 
         @Suppress("UNUSED_EXPRESSION")

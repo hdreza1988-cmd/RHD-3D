@@ -1,4 +1,17 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
+
+val versionPropsFile = rootProject.file("version.properties")
+val versionProps = Properties().apply {
+  if (versionPropsFile.exists()) {
+    versionPropsFile.inputStream().use { load(it) }
+  }
+}
+val appVersionMajor = versionProps.getProperty("VERSION_MAJOR", "1").toInt()
+val appVersionMinor = versionProps.getProperty("VERSION_MINOR", "0").toInt()
+val appVersionPatch = versionProps.getProperty("VERSION_PATCH", "0").toInt()
+val appVersionCode = versionProps.getProperty("VERSION_CODE", "1").toInt()
+val appVersionName = "$appVersionMajor.$appVersionMinor.$appVersionPatch"
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,8 +29,10 @@ android {
     applicationId = "com.aistudio.rhd25d.kqvmtz"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
+    buildConfigField("String", "GAME_VERSION_NAME", "\"$appVersionName\"")
+    buildConfigField("int", "GAME_VERSION_CODE", "$appVersionCode")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
