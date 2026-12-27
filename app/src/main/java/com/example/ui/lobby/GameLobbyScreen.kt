@@ -118,6 +118,9 @@ fun HangarLobbyAndGarageScreen(
     onPreviewCosmetic: (String) -> Unit = {},
     onClearCosmeticPreview: () -> Unit = {},
     onConfirmCosmeticSelection: () -> Unit = {},
+    onPreviewWeapon: (String) -> Unit = {},
+    onClearWeaponPreview: () -> Unit = {},
+    onConfirmWeaponSelection: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isGarage = uiState.sessionStage == GameSessionStage.GARAGE
@@ -129,6 +132,7 @@ fun HangarLobbyAndGarageScreen(
     val zoomTarget = when {
         !isGarage -> 1.00f
         uiState.garageTab == GarageTab.COSMETICS -> 1.12f
+        uiState.garageTab == GarageTab.GUNS -> 1.10f
         else -> 1.05f
     }
     val animatedZoom by animateFloatAsState(targetValue = zoomTarget, label = "outpost_zoom")
@@ -188,6 +192,9 @@ fun HangarLobbyAndGarageScreen(
                 onPreviewCosmetic = onPreviewCosmetic,
                 onClearCosmeticPreview = onClearCosmeticPreview,
                 onConfirmCosmeticSelection = onConfirmCosmeticSelection,
+                onPreviewWeapon = onPreviewWeapon,
+                onClearWeaponPreview = onClearWeaponPreview,
+                onConfirmWeaponSelection = onConfirmWeaponSelection,
             )
         }
     }

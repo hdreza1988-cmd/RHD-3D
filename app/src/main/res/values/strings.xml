@@ -51,15 +51,15 @@
 
     <string name="upgrade_armor_standard_title">Standard Exo-Chassis</string>
     <string name="upgrade_armor_standard_desc">Agile hazard-yellow frame balanced for long desert patrols</string>
-    <string name="upgrade_armor_standard_stats">100% SPD • CLASS I</string>
+    <string name="upgrade_armor_standard_stats" formatted="false">100% SPD • CLASS I</string>
 
     <string name="upgrade_armor_bulwark_title">Reinforced Bulwark</string>
     <string name="upgrade_armor_bulwark_desc">Reactive chest prow, elevated shoulder shields &amp; shin plates</string>
-    <string name="upgrade_armor_bulwark_stats">94% SPD • CLASS II</string>
+    <string name="upgrade_armor_bulwark_stats" formatted="false">94% SPD • CLASS II</string>
 
     <string name="upgrade_armor_juggernaut_title">Juggernaut Siege Plate</string>
     <string name="upgrade_armor_juggernaut_desc">Composite charcoal-steel pauldrons, visor brow &amp; dorsal pods</string>
-    <string name="upgrade_armor_juggernaut_stats">88% SPD • CLASS III</string>
+    <string name="upgrade_armor_juggernaut_stats" formatted="false">88% SPD • CLASS III</string>
 
     <!-- Discovery Point -->
     <string name="discovery_title">Sun-Dial Survey Cairn</string>

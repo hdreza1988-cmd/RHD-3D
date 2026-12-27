@@ -2,6 +2,21 @@
 
 All notable changes to **RHD-3D** are documented here and synchronized with `version.properties`.
 
+## [1.5.1] (Code 11) - 2026-12-27
+- Fix string lint errors, refine 30-weapon muzzle flashes, and implement live laser beams and unique firing behaviors for all 30 guns
+
+## [1.5.0] (Code 10) - 2026-12-27
+- Redesign all 30 guns across Automatic, Laser, Sniper, Magazine-fed, and Scatter types with unique shapes, palettes, and live combat traits
+
+## [1.4.1] (Code 9) - 2026-12-27
+- Enhance mecha canvas renderer with archetype-specific recoil animations, chassis kick/twist/squat reactions, 5 distinct multi-layer muzzle flashes, and grounded muzzle light spill
+
+## [1.4.0] (Code 8) - 2026-12-27
+- Add dedicated Guns garage tab with 30 unique procedural gun models across 5 archetypes, distinct 3D silhouettes, custom projectile visuals and ballistics, preview/equip separation, local persistence, and multi-size landscape layout tests
+
+## [1.3.2] (Code 7) - 2026-12-27
+- Redesign right-hand Modular Garage equipment panel into a compact Equipment Browser with fixed Selected Slot Header, scrollable procedural 20-variant geometry Model Grid, pinned Item Detail/Compare Panel with labeled stats and Equip button, and labeled 3-column Rig Modules switcher
+
 ## [1.3.1] (Code 6) - 2026-12-27
 - Eliminate SurfaceSyncGroup startup timeout by deferring system-bar hiding until after setContent, removing redundant decor fits call, skipping cold-start save reload when absent, gating sandbox frame loop to active gameplay, and rendering cosmetic thumbnails asynchronously off the main thread
 

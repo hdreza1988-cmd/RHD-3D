@@ -271,16 +271,16 @@ class Rhd25dUnitTest {
         val engine = GameEngine()
         engine.projection.configure(2400f, 1080f, 2.75f, 60f, 1.0f, 0f, 0f)
 
-        assertEquals(12, engine.currentAmmo)
-        assertEquals(12, engine.magazineCapacity)
+        assertEquals(24, engine.currentAmmo)
+        assertEquals(24, engine.magazineCapacity)
         assertFalse("Reload should be ignored when magazine is already full", engine.reload())
 
         // Fire 2 rounds manually and perform a tactical mid-magazine reload
         assertTrue(engine.fire())
-        assertEquals(11, engine.currentAmmo)
+        assertEquals(23, engine.currentAmmo)
         repeat(15) { engine.step(1f / 60f) }
         assertTrue(engine.fire())
-        assertEquals(10, engine.currentAmmo)
+        assertEquals(22, engine.currentAmmo)
 
         assertTrue("Manual tactical reload should start when below capacity", engine.reload())
         assertTrue(engine.isReloading)
@@ -292,14 +292,14 @@ class Rhd25dUnitTest {
         assertTrue(engine.isReloading)
         assertTrue(engine.reloadProgress in 0.2f..0.85f)
 
-        // Finish reload -> magazine returns cleanly to 12/12
+        // Finish reload -> magazine returns cleanly to 24/24
         repeat(50) { engine.step(1f / 60f) }
         assertFalse(engine.isReloading)
-        assertEquals(12, engine.currentAmmo)
+        assertEquals(24, engine.currentAmmo)
         assertEquals(0f, engine.reloadProgress, 0.001f)
 
         // Drain full magazine to 0
-        repeat(12) {
+        repeat(24) {
             assertTrue("Shot $it should succeed", engine.fire())
             repeat(15) { engine.step(1f / 60f) }
         }
@@ -310,7 +310,7 @@ class Rhd25dUnitTest {
         assertTrue(engine.isReloading)
         repeat(90) { engine.step(1f / 60f) }
         assertFalse(engine.isReloading)
-        assertEquals(12, engine.currentAmmo)
+        assertEquals(24, engine.currentAmmo)
     }
 
     @Test
@@ -514,27 +514,27 @@ class Rhd25dUnitTest {
         val engine = GameEngine()
         engine.projection.configure(2400f, 1080f, 2.75f, 35f, 0.99f, 0f, 0f)
 
-        // Default loadout preserves standard autocannon (12 rounds) & chassis speed
+        // Default loadout preserves standard autocannon (24 rounds) & chassis speed
         assertEquals(com.example.game.character.ArmAttachment.ROTARY_AUTOCANNON, engine.mechLoadout.armAttachment)
         assertEquals(com.example.game.character.ArmorPlating.STANDARD_CHASSIS, engine.mechLoadout.armorPlating)
-        assertEquals(12, engine.magazineCapacity)
+        assertEquals(24, engine.magazineCapacity)
         val baseSpeed = engine.effectiveMaxSpeedMetersPerSec
 
-        // Equip Twin Plasma Lance -> 10-round mag, refilled on swap
+        // Equip Twin Plasma Lance (Helio Laser Lance) -> 14-round mag, refilled on swap
         engine.equipArmAttachment(com.example.game.character.ArmAttachment.TWIN_PLASMA_LANCE)
-        assertEquals(10, engine.magazineCapacity)
-        assertEquals(10, engine.currentAmmo)
+        assertEquals(14, engine.magazineCapacity)
+        assertEquals(14, engine.currentAmmo)
         assertTrue(engine.fire())
         assertEquals(1, engine.projectiles.activeBoltCount)
-        assertEquals(9, engine.currentAmmo)
+        assertEquals(13, engine.currentAmmo)
 
-        // Equip Heavy Siege Gauntlet -> 8-round mag, fires 2 parallel siege bolts per trigger pull
+        // Equip Heavy Siege Gauntlet (Riot Flak Shotgun) -> 8-round mag, fires 3-pellet Tri-Choke fan per trigger pull
         engine.projectiles.clear()
         engine.equipArmAttachment(com.example.game.character.ArmAttachment.HEAVY_SIEGE_GAUNTLET)
         assertEquals(8, engine.magazineCapacity)
         assertEquals(8, engine.currentAmmo)
         assertTrue(engine.fire())
-        assertEquals("Siege twin cannon should fire 2 bolts per shot", 2, engine.projectiles.activeBoltCount)
+        assertEquals("Tri-Choke shotgun should fire 3 bolts per shot", 3, engine.projectiles.activeBoltCount)
         assertEquals(7, engine.currentAmmo)
 
         // Equip Reinforced Bulwark & Juggernaut Siege -> progressively heavier stride & speed scaling

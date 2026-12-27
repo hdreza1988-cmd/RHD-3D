@@ -15,6 +15,14 @@ import com.example.game.equipment.VisualShapeArchetype
 import com.example.game.projection.Projection25D
 import com.example.game.projection.ScreenPoint
 import com.example.game.render.RenderCache
+import com.example.game.weapon.MechWeaponModel
+import com.example.game.weapon.WeaponArchetype
+import com.example.game.weapon.WeaponFeedStyle
+import com.example.game.weapon.WeaponMuzzleStyle
+import com.example.game.weapon.WeaponOpticStyle
+import com.example.game.weapon.WeaponSilhouetteStyle
+import com.example.game.weapon.WeaponStockStyle
+import com.example.game.weapon.WeaponTrait
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -119,7 +127,7 @@ class CharacterArtwork {
         var edgeWidth = 0f
     }
 
-    private val maxFaces = 3600
+    private val maxFaces = 4096
     private val faces = Array(maxFaces) { PolyFace() }
     private val faceOrder = IntArray(maxFaces)
     private var faceCount = 0
@@ -371,11 +379,11 @@ class CharacterArtwork {
         val lean = pose.torsoLean
         val twist = pose.torsoTwist
         val activeBlend = pose.activePoseBlend
-        val recoil = pose.fireRecoil
+        val effKick = if (pose.fireRecoilKick > 0f) pose.fireRecoilKick else pose.fireRecoil
         val reload = pose.reloadProgress
         val reloadBell = if (reload > 0f) sin(reload * PI.toFloat()) else 0f
 
-        solveSkeleton(bob, lean, twist, activeBlend, recoil, reload, reloadBell, pose, loadout)
+        solveSkeleton(bob, lean, twist, activeBlend, effKick, reload, reloadBell, pose, loadout)
 
         val fill = cache.fillPaint
         val stroke = cache.strokePaint
@@ -404,7 +412,7 @@ class CharacterArtwork {
         buildMechArmsAndAttachments(reloadBell, reload, loadout.armAttachment, eq.arms)
         buildSensorHeadAndRollCage(lean, bob, activeBlend, pose, loadout.armorPlating, eq.helmet)
         buildCosmeticSilhouetteAndPanels(twist, lean, bob, pose, loadout.armorPlating, activeCosmetic)
-        buildEquippedRightWeapon(recoil, reload, loadout.armAttachment)
+        buildEquippedRightWeapon(effKick, reload, loadout.weaponModel)
 
         // 2. Sort visible faces strictly back-to-front by exact orthographic camera depth
         sortFaces()
@@ -438,7 +446,7 @@ class CharacterArtwork {
         }
 
         // 4. Weapon-specific muzzle blast & overhead reload progress arc
-        drawWeaponEffects(canvas, proj, cache, fill, stroke, scale, recoil, reload, loadout.armAttachment)
+        drawWeaponEffects(canvas, proj, cache, fill, stroke, scale, effKick, reload, pose, loadout.weaponModel)
 
         if (pulse > 0.01f) {
             drawTransitionRimHighlight(canvas, proj, cache, stroke, scale, pulse, pose.isActivatingTransition, activeBlend)
@@ -524,12 +532,48 @@ class CharacterArtwork {
         jRShoulder.set(jChest.f + sinT * shHalfW, jChest.r + cosT * shHalfW, chestZ - 0.010f - shTiltZ)
 
         // Right manipulator braced inward toward weapon muzzle line matching ProjectileSystem
-        val recoilBoost = if (loadout.armAttachment == ArmAttachment.HEAVY_SIEGE_GAUNTLET) 1.32f else 1.0f
+        val weapon = loadout.weaponModel
+        val recoilBoost = weapon.recoilKick.coerceIn(0.55f, 1.58f)
+        val arch = if (pose.fireRecoilKick > 0f) pose.fireRecoilArchetype else weapon.archetype
+        val backKickScale = when (arch) {
+            WeaponArchetype.AUTOMATIC -> 0.88f
+            WeaponArchetype.LASER -> 0.52f
+            WeaponArchetype.SNIPER -> 1.32f
+            WeaponArchetype.MAGAZINE -> 0.96f
+            WeaponArchetype.SCATTER -> 1.24f
+        }
+        val climbScale = when (arch) {
+            WeaponArchetype.AUTOMATIC -> 0.58f
+            WeaponArchetype.LASER -> 0.28f
+            WeaponArchetype.SNIPER -> 0.34f
+            WeaponArchetype.MAGAZINE -> 0.72f
+            WeaponArchetype.SCATTER -> 1.65f
+        }
+        val sideTorqueScale = when (arch) {
+            WeaponArchetype.AUTOMATIC -> 0.14f
+            WeaponArchetype.LASER -> 0.08f
+            WeaponArchetype.SNIPER -> 0.44f
+            WeaponArchetype.MAGAZINE -> 0.24f
+            WeaponArchetype.SCATTER -> 0.52f
+        }
+        val braceKickScale = when (arch) {
+            WeaponArchetype.AUTOMATIC -> 0.06f
+            WeaponArchetype.LASER -> 0.02f
+            WeaponArchetype.SNIPER -> 0.26f
+            WeaponArchetype.MAGAZINE -> 0.14f
+            WeaponArchetype.SCATTER -> 0.34f
+        }
+        val rotaryJitter = if (arch == WeaponArchetype.AUTOMATIC) {
+            (if ((pose.fireShotSeed and 1) == 0) 1f else -1f) * 0.009f * recoil
+        } else {
+            0f
+        }
         val rCarryF = pose.rightArmSwing * 0.020f
         val rCarryZ = abs(pose.rightArmSwing) * 0.012f
-        val rHandF = 0.35f + activeBlend * 0.025f + rCarryF - recoil * 0.088f * recoilBoost - reloadBell * 0.045f
-        val rHandR = 0.255f + jChest.r * 0.20f + shExtra * 0.45f - reloadBell * 0.055f
-        val rHandZ = 1.13f + bob - pDrop * 0.78f + rCarryZ - activeBlend * 0.008f + recoil * 0.030f * recoilBoost - reloadBell * 0.055f
+        val effRecoil = recoil * recoilBoost
+        val rHandF = 0.35f + activeBlend * 0.025f + rCarryF - effRecoil * 0.088f * backKickScale - reloadBell * 0.045f
+        val rHandR = 0.255f + jChest.r * 0.20f + shExtra * 0.45f + effRecoil * 0.030f * sideTorqueScale + rotaryJitter - reloadBell * 0.055f
+        val rHandZ = 1.13f + bob - pDrop * 0.78f + rCarryZ - activeBlend * 0.008f + effRecoil * 0.026f * climbScale - reloadBell * 0.055f
         jRHand.set(rHandF, rHandR, rHandZ)
 
         // Left arm adapts posture naturally when equipping twin plasma emitter or heavy bunker shield
@@ -544,9 +588,9 @@ class CharacterArtwork {
             ArmAttachment.HEAVY_SIEGE_GAUNTLET -> 0.12f
         }
         val lFwdDrive = max(0f, pose.leftArmSwing)
-        val lIdleF = jLShoulder.f + pose.leftArmSwing * 0.22f + 0.065f + activeBlend * 0.040f + lBraceShiftF
-        val lIdleR = jLShoulder.r - (0.018f + activeBlend * 0.014f) + lFwdDrive * 0.015f
-        val lIdleZ = 0.915f + bob - pDrop * 0.72f + lFwdDrive * 0.135f + max(0f, -pose.leftArmSwing) * 0.055f + activeBlend * 0.030f + lBraceLiftZ
+        val lIdleF = jLShoulder.f + pose.leftArmSwing * 0.22f + 0.065f + activeBlend * 0.040f + lBraceShiftF - effRecoil * 0.045f * braceKickScale
+        val lIdleR = jLShoulder.r - (0.018f + activeBlend * 0.014f) + lFwdDrive * 0.015f - effRecoil * 0.022f * braceKickScale
+        val lIdleZ = 0.915f + bob - pDrop * 0.72f + lFwdDrive * 0.135f + max(0f, -pose.leftArmSwing) * 0.055f + activeBlend * 0.030f + lBraceLiftZ + effRecoil * 0.038f * braceKickScale
 
         val magPull = sin((reload * 2f).coerceIn(0f, 1f) * PI.toFloat()) * 0.048f
         val magWellF = rHandF + 0.16f
@@ -574,12 +618,13 @@ class CharacterArtwork {
             jRElbow, jRHand,
         )
 
-        val muzzleExtraLen = when (loadout.armAttachment) {
-            ArmAttachment.ROTARY_AUTOCANNON -> 0f
-            ArmAttachment.TWIN_PLASMA_LANCE -> 0.09f
-            ArmAttachment.HEAVY_SIEGE_GAUNTLET -> 0.03f
+        val muzzleExtraLen = if (weapon.isDefault) {
+            0f
+        } else {
+            ((weapon.shape.barrelLengthScale - 1.0f) * 0.58f).coerceIn(-0.14f, 0.30f) +
+                if (weapon.shape.muzzle == WeaponMuzzleStyle.SUPPRESSOR_LONG) 0.06f else 0f
         }
-        val gunPitch = recoil * 0.095f * recoilBoost - reloadBell * 0.20f
+        val gunPitch = effRecoil * 0.095f * climbScale - reloadBell * 0.20f
         jGunStock.set(rHandF - 0.27f, rHandR - 0.012f, rHandZ + 0.068f - gunPitch * 0.05f)
         jGunRear.set(rHandF - 0.03f, rHandR, rHandZ + 0.052f)
         jGunFront.set(rHandF + 0.36f, rHandR, rHandZ + 0.056f + gunPitch * 0.14f)
@@ -2339,12 +2384,451 @@ class CharacterArtwork {
         activeBlend
     }
 
-    private fun buildEquippedRightWeapon(recoil: Float, reloadProgress: Float, attachment: ArmAttachment) {
-        when (attachment) {
-            ArmAttachment.ROTARY_AUTOCANNON -> buildMechAutocannon(recoil, reloadProgress)
-            ArmAttachment.TWIN_PLASMA_LANCE -> buildPlasmaLanceWeapon(recoil, reloadProgress)
-            ArmAttachment.HEAVY_SIEGE_GAUNTLET -> buildHeavySiegeCannon(recoil, reloadProgress)
+    private fun buildEquippedRightWeapon(recoil: Float, reloadProgress: Float, weapon: MechWeaponModel) {
+        if (weapon.isDefault) {
+            buildMechAutocannon(recoil, reloadProgress)
+        } else {
+            buildCustomArmoryWeapon(recoil, reloadProgress, weapon)
         }
+    }
+
+    private fun buildCustomArmoryWeapon(
+        recoil: Float,
+        reloadProgress: Float,
+        weapon: MechWeaponModel,
+    ) {
+        val p = weapon.palette
+        val sh = weapon.shape
+        val magDrop = if (reloadProgress > 0f) sin(reloadProgress * PI.toFloat()) * 0.16f else 0f
+        val recMidF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.56f
+        val recMidR = jGunRear.r + (jGunFront.r - jGunRear.r) * 0.56f
+        val recMidZ = jGunRear.z + (jGunFront.z - jGunRear.z) * 0.56f
+        val tScale = sh.chassisThicknessScale.coerceIn(0.76f, 1.36f)
+        val hullW = 0.050f * tScale
+        val hullH = 0.036f * tScale
+
+        // 1. Distinct Stock Style
+        when (sh.stock) {
+            WeaponStockStyle.SKELETON -> {
+                emitTaperedPrism(
+                    jGunStock.f, jGunStock.r, jGunStock.z + 0.012f,
+                    jGunRear.f, jGunRear.r, jGunRear.z + 0.010f,
+                    0.012f, hullW * 0.58f, 0.014f, hullW * 0.62f,
+                    4, p.metal, 1.02f, edgeCrisp, 0.009f, capStart = true, capEnd = true,
+                )
+                emitTaperedPrism(
+                    jGunStock.f, jGunStock.r, jGunStock.z - 0.024f,
+                    jGunRear.f, jGunRear.r, jGunRear.z - 0.014f,
+                    0.010f, hullW * 0.52f, 0.012f, hullW * 0.58f,
+                    4, p.secondary, 0.94f, edgeSubtle, 0.009f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponStockStyle.HEAVY_PAD -> {
+                emitTaperedPrism(
+                    jGunStock.f - 0.02f, jGunStock.r, jGunStock.z - 0.008f,
+                    jGunRear.f, jGunRear.r, jGunRear.z,
+                    hullH * 1.05f, hullW * 1.02f, hullH * 0.98f, hullW * 0.90f,
+                    4, p.secondary, 0.96f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponStockStyle.FOLDED_COMPACT -> {
+                emitTaperedPrism(
+                    jGunStock.f + 0.09f, jGunStock.r, jGunStock.z - 0.004f,
+                    jGunRear.f, jGunRear.r, jGunRear.z,
+                    hullH * 0.68f, hullW * 0.78f, hullH * 0.85f, hullW * 0.82f,
+                    4, p.metal, 0.99f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponStockStyle.FINNED_TAIL -> {
+                emitTaperedPrism(
+                    jGunStock.f - 0.03f, jGunStock.r, jGunStock.z + 0.014f,
+                    jGunRear.f, jGunRear.r, jGunRear.z,
+                    hullH * 0.52f, hullW * 0.92f, hullH * 0.92f, hullW * 0.82f,
+                    4, p.primary, 1.02f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                )
+                emitTaperedPrism(
+                    jGunStock.f - 0.04f, jGunStock.r, jGunStock.z + 0.038f,
+                    jGunRear.f - 0.06f, jGunRear.r, jGunRear.z + 0.022f,
+                    0.012f, 0.016f, 0.014f, 0.018f,
+                    4, p.accent, 1.10f, edgeNone, 0.011f, capStart = true, capEnd = true, emissive = true,
+                )
+            }
+            WeaponStockStyle.COUNTERWEIGHT -> {
+                emitTaperedPrism(
+                    jGunStock.f - 0.04f, jGunStock.r, jGunStock.z - 0.016f,
+                    jGunRear.f, jGunRear.r, jGunRear.z,
+                    hullH * 1.18f, hullW * 1.16f, hullH * 0.96f, hullW * 0.88f,
+                    6, p.secondary, 0.95f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                )
+            }
+        }
+        // Pistol grip seated in right manipulator
+        emitTaperedPrism(
+            jGunRear.f + 0.02f, jGunRear.r, jGunRear.z - 0.02f,
+            jRHand.f, jRHand.r, jRHand.z - 0.038f,
+            0.026f, 0.020f, 0.022f, 0.018f,
+            4, p.secondary, 0.92f, edgeNone, 0.008f, capStart = false, capEnd = true,
+        )
+
+        // 2. Main receiver hull + armored cowling (bullpup shifts hull rearward)
+        val recStartF = if (sh.silhouette == WeaponSilhouetteStyle.BULLPUP_CARBINE) jGunRear.f - 0.10f else jGunRear.f
+        emitTaperedPrism(
+            recStartF, jGunRear.r, jGunRear.z,
+            recMidF, recMidR, recMidZ,
+            hullH, hullW, hullH, hullW * 0.94f,
+            4, p.secondary, 0.99f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+        )
+        emitTaperedPrism(
+            recStartF + 0.03f, jGunRear.r, jGunRear.z + 0.012f,
+            jGunFront.f - 0.02f, jGunFront.r, jGunFront.z + 0.010f,
+            hullH * 0.96f, hullW * 0.68f, hullH * 0.86f, hullW * 0.60f,
+            4, p.primary, 1.03f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+        )
+
+        // 3. Distinct Loading Mechanism / Feed Style
+        val magBaseF = if (sh.silhouette == WeaponSilhouetteStyle.BULLPUP_CARBINE) {
+            jGunRear.f - 0.03f
+        } else {
+            jGunRear.f + (jGunFront.f - jGunRear.f) * 0.44f
+        }
+        when (sh.feed) {
+            WeaponFeedStyle.BOX_MAG -> {
+                emitOrientedBoxLocal(
+                    magBaseF, jGunRear.r, jGunRear.z - 0.072f - magDrop,
+                    0.044f, 0.026f, 0.056f, 0.040f, 0.024f,
+                    p.secondary, 0.96f, edgeCrisp, 0.010f,
+                )
+                emitOrientedBoxLocal(
+                    magBaseF, jGunRear.r, jGunRear.z - 0.122f - magDrop,
+                    0.042f, 0.024f, 0.012f, 0.040f, 0.022f,
+                    p.accent, 1.08f, edgeNone, 0.011f, emissive = true,
+                )
+            }
+            WeaponFeedStyle.CURVED_MAG -> {
+                emitTaperedPrism(
+                    magBaseF - 0.01f, jGunRear.r, jGunRear.z - 0.024f - magDrop,
+                    magBaseF + 0.048f, jGunRear.r, jGunRear.z - 0.130f - magDrop,
+                    0.032f, 0.022f, 0.028f, 0.020f,
+                    4, p.secondary, 0.96f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                )
+                emitOrientedBoxLocal(
+                    magBaseF + 0.048f, jGunRear.r, jGunRear.z - 0.132f - magDrop,
+                    0.032f, 0.022f, 0.012f, 0.028f, 0.020f,
+                    p.accent, 1.08f, edgeNone, 0.011f, emissive = true,
+                )
+            }
+            WeaponFeedStyle.DRUM_MAG -> {
+                emitTaperedPrism(
+                    magBaseF - 0.046f, jGunRear.r, jGunRear.z - 0.074f - magDrop,
+                    magBaseF + 0.046f, jGunRear.r, jGunRear.z - 0.074f - magDrop,
+                    0.056f, 0.056f, 0.056f, 0.056f,
+                    6, p.secondary, 0.95f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                )
+                emitTaperedPrism(
+                    magBaseF - 0.015f, jGunRear.r, jGunRear.z - 0.074f - magDrop,
+                    magBaseF + 0.015f, jGunRear.r, jGunRear.z - 0.074f - magDrop,
+                    0.058f, 0.058f, 0.058f, 0.058f,
+                    6, p.accent, 1.08f, edgeNone, 0.012f, capStart = false, capEnd = false, emissive = true,
+                )
+            }
+            WeaponFeedStyle.BELT_BOX -> {
+                for (side in -1..1 step 2) {
+                    emitTaperedPrism(
+                        magBaseF - 0.040f, jGunRear.r + side * 0.040f, jGunRear.z - 0.078f - magDrop,
+                        magBaseF + 0.040f, jGunRear.r + side * 0.040f, jGunRear.z - 0.078f - magDrop,
+                        0.036f, 0.030f, 0.036f, 0.030f,
+                        4, p.secondary, 0.96f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+                    )
+                }
+                emitOrientedBoxLocal(
+                    magBaseF, jGunRear.r - 0.042f, jGunRear.z - 0.022f - magDrop * 0.5f,
+                    0.022f, 0.014f, 0.032f, 0.020f, 0.012f,
+                    p.accent, 1.08f, edgeNone, 0.012f, emissive = true,
+                )
+            }
+            WeaponFeedStyle.POWER_CELL -> {
+                emitTaperedPrism(
+                    magBaseF - 0.048f, jGunRear.r, jGunRear.z - 0.068f - magDrop,
+                    magBaseF + 0.048f, jGunRear.r, jGunRear.z - 0.068f - magDrop,
+                    0.034f, 0.034f, 0.034f, 0.034f,
+                    6, p.projectileCore, 1.14f, edgeSubtle, 0.012f, capStart = true, capEnd = true, emissive = true,
+                )
+            }
+            WeaponFeedStyle.TOP_STRIP -> {
+                emitOrientedBoxLocal(
+                    magBaseF, jGunRear.r, jGunRear.z + hullH + 0.038f + magDrop,
+                    0.056f, 0.022f, 0.026f, 0.052f, 0.020f,
+                    p.secondary, 0.96f, edgeCrisp, 0.010f,
+                )
+                emitOrientedBoxLocal(
+                    magBaseF, jGunRear.r, jGunRear.z + hullH + 0.062f + magDrop,
+                    0.046f, 0.014f, 0.010f, 0.044f, 0.012f,
+                    p.accent, 1.12f, edgeNone, 0.012f, emissive = true,
+                )
+            }
+        }
+
+        // 4. Distinct Optic / Sight Style
+        val optF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.28f
+        val optZ = jGunRear.z + hullH + if (sh.feed == WeaponFeedStyle.TOP_STRIP) 0.072f else 0.028f
+        when (sh.optic) {
+            WeaponOpticStyle.IRON_SIGHT -> {
+                emitOrientedBoxLocal(optF - 0.02f, jGunRear.r, optZ, 0.014f, 0.018f, 0.014f, 0.012f, 0.016f, p.metal, 1.02f, edgeNone, 0.012f)
+            }
+            WeaponOpticStyle.HOLO_DOT -> {
+                emitOrientedBoxLocal(optF, jGunRear.r, optZ, 0.044f, 0.026f, 0.022f, 0.040f, 0.024f, p.secondary, 0.98f, edgeSubtle, 0.014f)
+                emitOrientedBoxLocal(optF + 0.038f, jGunRear.r, optZ, 0.008f, 0.016f, 0.012f, 0.007f, 0.014f, p.accent, 1.14f, edgeNone, 0.016f, emissive = true)
+            }
+            WeaponOpticStyle.LONG_SCOPE -> {
+                emitTaperedPrism(
+                    optF - 0.09f, jGunRear.r, optZ + 0.010f,
+                    optF + 0.14f, jGunRear.r, optZ + 0.010f,
+                    0.020f, 0.020f, 0.026f, 0.026f,
+                    6, p.secondary, 0.98f, edgeCrisp, 0.014f, capStart = true, capEnd = true,
+                )
+                emitOrientedBoxLocal(optF + 0.144f, jGunRear.r, optZ + 0.010f, 0.008f, 0.020f, 0.018f, 0.007f, 0.018f, p.projectileGlow, 1.16f, edgeNone, 0.016f, emissive = true)
+            }
+            WeaponOpticStyle.THERMAL_BLOCK -> {
+                emitOrientedBoxLocal(optF + 0.02f, jGunRear.r, optZ + 0.012f, 0.072f, 0.036f, 0.032f, 0.068f, 0.034f, p.secondary, 0.96f, edgeCrisp, 0.014f)
+                emitOrientedBoxLocal(optF + 0.088f, jGunRear.r, optZ + 0.012f, 0.009f, 0.026f, 0.020f, 0.008f, 0.024f, p.accent, 1.16f, edgeNone, 0.016f, emissive = true)
+            }
+            WeaponOpticStyle.DUAL_RANGE -> {
+                for (side in -1..1 step 2) {
+                    emitTaperedPrism(
+                        optF - 0.04f, jGunRear.r + side * 0.022f, optZ + 0.008f,
+                        optF + 0.08f, jGunRear.r + side * 0.022f, optZ + 0.008f,
+                        0.015f, 0.015f, 0.018f, 0.018f,
+                        6, p.secondary, 0.98f, edgeSubtle, 0.013f, capStart = true, capEnd = true,
+                    )
+                }
+                emitOrientedBoxLocal(optF + 0.082f, jGunRear.r, optZ + 0.008f, 0.008f, 0.034f, 0.010f, 0.007f, 0.032f, p.accent, 1.14f, edgeNone, 0.016f, emissive = true)
+            }
+        }
+
+        // 5. Distinct 3D Barrel Assembly across 10 Silhouettes + real barrelCount
+        val bCount = sh.barrelCount.coerceIn(1, 6)
+        when (sh.silhouette) {
+            WeaponSilhouetteStyle.ROTARY_GATLING -> {
+                val rOff = 0.028f * tScale.coerceAtMost(1.2f)
+                for (i in 0 until bCount) {
+                    val ang = i * (2f * PI.toFloat() / bCount) + recoil * 1.45f
+                    val brR = jGunFront.r + cos(ang) * rOff
+                    val brZ = jGunFront.z + sin(ang) * rOff
+                    emitTaperedPrism(
+                        jGunFront.f - 0.02f, brR, brZ,
+                        jGunMuzzle.f, brR, brZ,
+                        0.013f, 0.013f, 0.012f, 0.012f,
+                        6, p.metal, 1.03f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                    )
+                }
+                emitTaperedPrism(
+                    jGunMuzzle.f - 0.06f, jGunMuzzle.r, jGunMuzzle.z,
+                    jGunMuzzle.f - 0.02f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.044f, 0.044f, 0.042f, 0.042f,
+                    6, p.secondary, 0.97f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponSilhouetteStyle.BULLPUP_CARBINE -> {
+                emitTaperedPrism(
+                    jGunFront.f - 0.08f, jGunFront.r, jGunFront.z,
+                    jGunMuzzle.f - 0.02f, jGunMuzzle.r, jGunMuzzle.z,
+                    hullH * 0.68f, hullW * 0.66f, 0.020f, 0.020f,
+                    6, p.metal, 1.04f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponSilhouetteStyle.LONG_RIFLE -> {
+                emitTaperedPrism(
+                    jGunFront.f - 0.04f, jGunFront.r, jGunFront.z,
+                    jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.018f, 0.018f, 0.014f, 0.014f,
+                    6, p.metal, 1.06f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                )
+                emitTaperedPrism(
+                    jGunRear.f + 0.06f, jGunRear.r, jGunRear.z + 0.024f,
+                    jGunMuzzle.f - 0.14f, jGunMuzzle.r, jGunMuzzle.z + 0.018f,
+                    0.010f, 0.026f, 0.008f, 0.022f,
+                    4, p.primary, 1.02f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponSilhouetteStyle.HEAVY_CANNON -> {
+                emitTaperedPrism(
+                    recMidF, recMidR, recMidZ,
+                    jGunMuzzle.f - 0.04f, jGunMuzzle.r, jGunMuzzle.z,
+                    hullH * 0.90f, hullW * 0.80f, hullH * 0.78f, hullW * 0.72f,
+                    4, p.primary, 1.01f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                )
+                val sep = 0.030f
+                for (i in 0 until minOf(bCount, 3)) {
+                    val off = if (bCount == 1) 0f else (i - (minOf(bCount, 3) - 1) * 0.5f) * sep
+                    emitTaperedPrism(
+                        jGunFront.f - 0.02f, jGunFront.r + off, jGunFront.z,
+                        jGunMuzzle.f + 0.01f, jGunMuzzle.r + off, jGunMuzzle.z,
+                        0.024f, 0.024f, 0.024f, 0.024f,
+                        6, p.metal, 1.02f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    )
+                }
+            }
+            WeaponSilhouetteStyle.TWIN_PARALLEL -> {
+                val sep = 0.036f * tScale.coerceAtMost(1.2f)
+                for (bSide in -1..1 step 2) {
+                    val brR = jGunFront.r + bSide * sep
+                    emitTaperedPrism(
+                        jGunFront.f - 0.04f, brR, jGunFront.z,
+                        jGunMuzzle.f, brR, jGunMuzzle.z,
+                        0.019f, 0.019f, 0.017f, 0.017f,
+                        6, p.metal, 1.04f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                    )
+                }
+                emitTaperedPrism(
+                    jGunFront.f + 0.02f, jGunFront.r, jGunFront.z,
+                    jGunMuzzle.f - 0.06f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.010f, 0.016f, 0.010f, 0.014f,
+                    4, p.accent, 1.12f, edgeNone, 0.013f, capStart = false, capEnd = true, emissive = true,
+                )
+            }
+            WeaponSilhouetteStyle.PRISM_EMITTER -> {
+                for (side in -1..1 step 2) {
+                    emitTaperedPrism(
+                        jGunFront.f - 0.04f, jGunFront.r + side * 0.034f, jGunFront.z,
+                        jGunMuzzle.f - 0.02f, jGunMuzzle.r + side * 0.020f, jGunMuzzle.z,
+                        0.018f, 0.014f, 0.012f, 0.010f,
+                        4, p.primary, 1.04f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    )
+                }
+                emitTaperedPrism(
+                    jGunFront.f - 0.03f, jGunFront.r, jGunFront.z,
+                    jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.022f, 0.022f, 0.014f, 0.014f,
+                    6, p.projectileGlow, 1.18f, edgeNone, 0.014f, capStart = true, capEnd = true, emissive = true,
+                )
+            }
+            WeaponSilhouetteStyle.COIL_ACCELERATOR -> {
+                for (zSign in -1..1 step 2) {
+                    emitTaperedPrism(
+                        jGunRear.f + 0.08f, jGunRear.r, jGunRear.z + zSign * 0.032f,
+                        jGunMuzzle.f + 0.01f, jGunMuzzle.r, jGunMuzzle.z + zSign * 0.020f,
+                        0.013f, 0.028f, 0.010f, 0.022f,
+                        4, p.metal, 1.05f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                    )
+                }
+                emitTaperedPrism(
+                    jGunRear.f + 0.08f, jGunRear.r, jGunRear.z,
+                    jGunMuzzle.f - 0.02f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.013f, 0.016f, 0.011f, 0.014f,
+                    6, p.projectileGlow, 1.15f, edgeNone, 0.013f, capStart = true, capEnd = true, emissive = true,
+                )
+                for (k in 1..2) {
+                    val fT = k * 0.34f
+                    val fx = jGunFront.f + (jGunMuzzle.f - jGunFront.f) * fT
+                    val fz = jGunFront.z + (jGunMuzzle.z - jGunFront.z) * fT
+                    emitTaperedPrism(
+                        fx - 0.016f, jGunFront.r, fz,
+                        fx + 0.016f, jGunFront.r, fz,
+                        0.044f, 0.036f, 0.044f, 0.036f,
+                        4, p.primary, 1.02f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+                    )
+                }
+            }
+            WeaponSilhouetteStyle.TRENCH_BLASTER -> {
+                emitTaperedPrism(
+                    jGunFront.f - 0.05f, jGunFront.r, jGunFront.z,
+                    jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.036f, 0.038f, 0.048f, 0.056f,
+                    6, p.metal, 1.03f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                )
+                emitTaperedPrism(
+                    jGunFront.f - 0.02f, jGunFront.r, jGunFront.z - 0.036f,
+                    jGunMuzzle.f - 0.14f, jGunMuzzle.r, jGunMuzzle.z - 0.036f,
+                    0.020f, 0.026f, 0.018f, 0.024f,
+                    4, p.primary, 1.00f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponSilhouetteStyle.DRUM_SWEEPER -> {
+                emitTaperedPrism(
+                    jGunFront.f - 0.04f, jGunFront.r, jGunFront.z,
+                    jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.030f * tScale, 0.032f * tScale, 0.038f * tScale, 0.042f * tScale,
+                    6, p.metal, 1.03f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponSilhouetteStyle.PROTOTYPE_SPINE -> {
+                emitTaperedPrism(
+                    jGunFront.f - 0.06f, jGunFront.r, jGunFront.z,
+                    jGunFront.f + 0.05f, jGunFront.r, jGunFront.z,
+                    0.052f, 0.052f, 0.048f, 0.048f,
+                    6, p.accent, 1.15f, edgeSubtle, 0.014f, capStart = true, capEnd = true, emissive = true,
+                )
+                for (side in -1..1 step 2) {
+                    emitTaperedPrism(
+                        jGunFront.f, jGunFront.r + side * 0.046f, jGunFront.z,
+                        jGunMuzzle.f - 0.03f, jGunMuzzle.r + side * 0.024f, jGunMuzzle.z,
+                        0.020f, 0.016f, 0.014f, 0.012f,
+                        4, p.metal, 1.06f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+                    )
+                }
+                emitTaperedPrism(
+                    jGunFront.f + 0.04f, jGunFront.r, jGunFront.z,
+                    jGunMuzzle.f + 0.02f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.016f, 0.016f, 0.012f, 0.012f,
+                    6, p.projectileCore, 1.16f, edgeNone, 0.014f, capStart = true, capEnd = true, emissive = true,
+                )
+            }
+        }
+
+        // 6. Distinct Muzzle Attachment
+        when (sh.muzzle) {
+            WeaponMuzzleStyle.FLASH_HIDER -> {
+                emitTaperedPrism(
+                    jGunMuzzle.f - 0.03f, jGunMuzzle.r, jGunMuzzle.z,
+                    jGunMuzzle.f + 0.03f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.024f, 0.024f, 0.020f, 0.020f,
+                    6, p.secondary, 0.96f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponMuzzleStyle.COMPENSATOR_FLAT -> {
+                emitOrientedBoxLocal(
+                    jGunMuzzle.f + 0.01f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.036f, 0.046f, 0.024f, 0.034f, 0.044f,
+                    p.secondary, 0.96f, edgeCrisp, 0.012f,
+                )
+            }
+            WeaponMuzzleStyle.SUPPRESSOR_LONG -> {
+                emitTaperedPrism(
+                    jGunMuzzle.f - 0.09f, jGunMuzzle.r, jGunMuzzle.z,
+                    jGunMuzzle.f + 0.06f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.028f, 0.028f, 0.028f, 0.028f,
+                    6, p.secondary, 0.94f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponMuzzleStyle.FLARED_CHOKE -> {
+                emitTaperedPrism(
+                    jGunMuzzle.f - 0.03f, jGunMuzzle.r, jGunMuzzle.z,
+                    jGunMuzzle.f + 0.04f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.036f, 0.040f, 0.056f, 0.062f,
+                    6, p.secondary, 0.96f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+                )
+            }
+            WeaponMuzzleStyle.FOCUS_LENS -> {
+                emitTaperedPrism(
+                    jGunMuzzle.f - 0.02f, jGunMuzzle.r, jGunMuzzle.z,
+                    jGunMuzzle.f + 0.03f, jGunMuzzle.r, jGunMuzzle.z,
+                    0.032f, 0.032f, 0.024f, 0.024f,
+                    6, p.projectileGlow, 1.18f, edgeSubtle, 0.014f, capStart = true, capEnd = true, emissive = true,
+                )
+            }
+            WeaponMuzzleStyle.FORKED_PRONG -> {
+                for (side in -1..1 step 2) {
+                    emitTaperedPrism(
+                        jGunMuzzle.f - 0.02f, jGunMuzzle.r + side * 0.024f, jGunMuzzle.z,
+                        jGunMuzzle.f + 0.06f, jGunMuzzle.r + side * 0.032f, jGunMuzzle.z,
+                        0.010f, 0.010f, 0.006f, 0.006f,
+                        4, p.metal, 1.06f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    )
+                }
+            }
+        }
+        @Suppress("UNUSED_EXPRESSION")
+        recoil
     }
 
     private fun buildPlasmaLanceWeapon(recoil: Float, reloadProgress: Float) {
@@ -2637,13 +3121,17 @@ class CharacterArtwork {
         scale: Float,
         recoil: Float,
         reloadProgress: Float,
-        armAttachment: ArmAttachment,
+        pose: CharacterPose,
+        weapon: MechWeaponModel,
     ) {
-        val accentColor = when (armAttachment) {
-            ArmAttachment.ROTARY_AUTOCANNON -> colOpticAmber
-            ArmAttachment.TWIN_PLASMA_LANCE -> colPlasmaCyan
-            ArmAttachment.HEAVY_SIEGE_GAUNTLET -> colSiegeHazard
-        }
+        val glowColor = weapon.palette.projectileGlow
+        val coreColor = weapon.palette.projectileCore
+        val glowR = (glowColor ushr 16) and 0xFF
+        val glowG = (glowColor ushr 8) and 0xFF
+        val glowB = glowColor and 0xFF
+        val coreR = (coreColor ushr 16) and 0xFF
+        val coreG = (coreColor ushr 8) and 0xFF
+        val coreB = coreColor and 0xFF
 
         // Overhead mechanical reload progress gauge arc
         if (reloadProgress > 0.01f) {
@@ -2654,14 +3142,50 @@ class CharacterArtwork {
             stroke.color = Color.argb(156, 20, 22, 26)
             stroke.strokeWidth = (0.044f * scale).coerceAtLeast(2.0f)
             canvas.drawArc(cache.rectA, 0f, 360f, false, stroke)
-            stroke.color = accentColor
+            stroke.color = glowColor
             stroke.strokeWidth = (0.032f * scale).coerceAtLeast(1.5f)
             canvas.drawArc(cache.rectA, -90f, reloadProgress * 360f, false, stroke)
         }
 
-        // Weapon-specific muzzle flash on manual fire
-        if (recoil > 0.25f) {
-            val f = ((recoil - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        // Archetype-specific muzzle flash & grounded light spill on manual fire
+        val flash = if (pose.fireFlashIntensity > 0f) {
+            pose.fireFlashIntensity.coerceIn(0f, 1f)
+        } else if (recoil > 0.25f) {
+            ((recoil - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        if (flash > 0.01f) {
+            val arch = if (pose.fireFlashIntensity > 0f) pose.fireRecoilArchetype else weapon.archetype
+            val phase = if (pose.fireFlashIntensity > 0f) {
+                pose.fireRecoilPhase.coerceIn(0f, 1f)
+            } else {
+                ((1f - flash) * 0.45f).coerceIn(0f, 1f)
+            }
+            val seed = pose.fireShotSeed
+            val sizeBoost = weapon.muzzleBlastScale.coerceIn(0.70f, 1.85f)
+
+            // Subtle grounded muzzle light spill directly beneath the muzzle (amplified at dusk/night)
+            val muzzleWorldX = originX + fwdX * jGunMuzzle.f + rightX * jGunMuzzle.r
+            val muzzleWorldY = originY + fwdY * jGunMuzzle.f + rightY * jGunMuzzle.r
+            proj.project(muzzleWorldX, muzzleWorldY, 0f, sShadowTip)
+            val spillScale = when (arch) {
+                WeaponArchetype.SCATTER -> 1.28f
+                WeaponArchetype.SNIPER -> 1.18f
+                WeaponArchetype.LASER -> 1.08f
+                WeaponArchetype.MAGAZINE -> 0.98f
+                WeaponArchetype.AUTOMATIC -> 0.86f
+            } * sizeBoost
+            val spillRx = proj.widthToPixels(0.56f * spillScale * (0.72f + flash * 0.36f))
+            val spillRy = proj.depthToPixels(0.38f * spillScale * (0.72f + flash * 0.36f))
+            val nightBoost = 1f + activeNightFactor * 1.15f
+            val spillAlpha = (flash * 48f * nightBoost).toInt().coerceIn(0, 128)
+            if (spillAlpha > 2) {
+                cache.rectA.set(sShadowTip.x - spillRx, sShadowTip.y - spillRy, sShadowTip.x + spillRx, sShadowTip.y + spillRy)
+                fill.color = Color.argb(spillAlpha, glowR, glowG, glowB)
+                canvas.drawOval(cache.rectA, fill)
+            }
+
             projJointScreen(jGunFront, sGunFrontScr)
             projJointScreen(jGunMuzzle, sGunMuzzleScr)
             val dx = sGunMuzzleScr.x - sGunFrontScr.x
@@ -2672,41 +3196,296 @@ class CharacterArtwork {
             val perpX = -dirY
             val perpY = dirX
 
-            val mx = sGunMuzzleScr.x + dirX * (0.040f * scale)
-            val my = sGunMuzzleScr.y + dirY * (0.040f * scale)
-            val sizeBoost = if (armAttachment == ArmAttachment.HEAVY_SIEGE_GAUNTLET) 1.24f else 1.0f
-            val spikeFwd = (0.35f * f + 0.11f) * scale * sizeBoost
-            val spikeSide = (0.19f * f + 0.055f) * scale * sizeBoost
-
-            val path = cache.pathA
-            path.reset()
-            path.moveTo(mx + dirX * spikeFwd, my + dirY * spikeFwd)
-            path.lineTo(mx + perpX * spikeSide * 0.40f + dirX * spikeFwd * 0.20f, my + perpY * spikeSide * 0.40f + dirY * spikeFwd * 0.20f)
-            path.lineTo(mx + perpX * spikeSide, my + perpY * spikeSide)
-            path.lineTo(mx - dirX * spikeSide * 0.30f, my - dirY * spikeSide * 0.30f)
-            path.lineTo(mx - perpX * spikeSide, my - perpY * spikeSide)
-            path.lineTo(mx - perpX * spikeSide * 0.40f + dirX * spikeFwd * 0.20f, my - perpY * spikeSide * 0.40f + dirY * spikeFwd * 0.20f)
-            path.close()
-            fill.color = when (armAttachment) {
-                ArmAttachment.TWIN_PLASMA_LANCE -> Color.argb((f * 224f).toInt(), 42, 224, 245)
-                ArmAttachment.HEAVY_SIEGE_GAUNTLET -> Color.argb((f * 232f).toInt(), 245, 118, 42)
-                ArmAttachment.ROTARY_AUTOCANNON -> Color.argb((f * 220f).toInt(), 255, 164, 52)
-            }
-            canvas.drawPath(path, fill)
-
-            fill.color = when (armAttachment) {
-                ArmAttachment.TWIN_PLASMA_LANCE -> Color.argb((f * 248f).toInt(), 224, 255, 255)
-                else -> Color.argb((f * 246f).toInt(), 255, 248, 212)
-            }
-            canvas.drawCircle(
-                mx + dirX * spikeFwd * 0.24f,
-                my + dirY * spikeFwd * 0.24f,
-                (0.095f * f + 0.030f) * scale * sizeBoost,
-                fill,
+            val mx = sGunMuzzleScr.x + dirX * (0.042f * scale)
+            val my = sGunMuzzleScr.y + dirY * (0.042f * scale)
+            drawMuzzleFlashForArchetype(
+                canvas = canvas,
+                cache = cache,
+                fill = fill,
+                stroke = stroke,
+                arch = arch,
+                trait = weapon.trait,
+                mx = mx,
+                my = my,
+                dirX = dirX,
+                dirY = dirY,
+                perpX = perpX,
+                perpY = perpY,
+                scale = scale,
+                sizeBoost = sizeBoost,
+                flash = flash,
+                phase = phase,
+                seed = seed,
+                glowR = glowR,
+                glowG = glowG,
+                glowB = glowB,
+                coreR = coreR,
+                coreG = coreG,
+                coreB = coreB,
             )
             @Suppress("UNUSED_EXPRESSION")
-            proj; @Suppress("UNUSED_EXPRESSION")
             sGunRearScr
+        }
+    }
+
+    private fun drawMuzzleFlashForArchetype(
+        canvas: Canvas,
+        cache: RenderCache,
+        fill: Paint,
+        stroke: Paint,
+        arch: WeaponArchetype,
+        trait: WeaponTrait,
+        mx: Float,
+        my: Float,
+        dirX: Float,
+        dirY: Float,
+        perpX: Float,
+        perpY: Float,
+        scale: Float,
+        sizeBoost: Float,
+        flash: Float,
+        phase: Float,
+        seed: Int,
+        glowR: Int,
+        glowG: Int,
+        glowB: Int,
+        coreR: Int,
+        coreG: Int,
+        coreB: Int,
+    ) {
+        val path = cache.pathA
+        val flip = if ((seed and 1) == 0) 1f else -1f
+        val spinJitter = ((seed * 37) and 7) * 0.04f - 0.14f
+
+        when (arch) {
+            WeaponArchetype.AUTOMATIC -> {
+                val fwdLen = (0.34f * flash + 0.12f) * scale * sizeBoost
+                val sideLen = (0.20f * flash + 0.07f) * scale * sizeBoost
+                val ventW = sideLen * 0.34f
+
+                path.reset()
+                path.moveTo(mx + dirX * fwdLen * 0.16f, my + dirY * fwdLen * 0.16f)
+                path.lineTo(mx + perpX * sideLen - dirX * ventW * 0.5f, my + perpY * sideLen - dirY * ventW * 0.5f)
+                path.lineTo(mx + perpX * sideLen * 0.62f + dirX * ventW * 0.65f, my + perpY * sideLen * 0.62f + dirY * ventW * 0.65f)
+                path.lineTo(mx + dirX * fwdLen, my + dirY * fwdLen)
+                path.lineTo(mx - perpX * sideLen * 0.62f + dirX * ventW * 0.65f, my - perpY * sideLen * 0.62f + dirY * ventW * 0.65f)
+                path.lineTo(mx - perpX * sideLen - dirX * ventW * 0.5f, my - perpY * sideLen - dirY * ventW * 0.5f)
+                path.close()
+                fill.color = Color.argb((flash * 224f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                canvas.drawPath(path, fill)
+
+                path.reset()
+                path.moveTo(mx + dirX * fwdLen * 0.78f, my + dirY * fwdLen * 0.78f)
+                path.lineTo(mx + perpX * sideLen * 0.30f + dirX * fwdLen * 0.12f, my + perpY * sideLen * 0.30f + dirY * fwdLen * 0.12f)
+                path.lineTo(mx - dirX * sideLen * 0.18f, my - dirY * sideLen * 0.18f)
+                path.lineTo(mx - perpX * sideLen * 0.30f + dirX * fwdLen * 0.12f, my - perpY * sideLen * 0.30f + dirY * fwdLen * 0.12f)
+                path.close()
+                fill.color = Color.argb((flash * 250f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                canvas.drawPath(path, fill)
+
+                val emberCount = if (trait == WeaponTrait.INCENDIARY_SPARKS) 4 else 2
+                val emberR = (0.024f * scale * sizeBoost).coerceAtLeast(1.3f)
+                fill.color = Color.argb((flash * 215f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                for (e in 0 until emberCount) {
+                    val sign = if (e % 2 == 0) 1f else -1f
+                    val dist = fwdLen * (0.48f + e * 0.14f + phase * 0.55f)
+                    val off = sideLen * (0.34f + e * 0.10f) * flip * sign
+                    canvas.drawCircle(mx + dirX * dist + perpX * off, my + dirY * dist + perpY * off, emberR * (1f - e * 0.12f), fill)
+                }
+            }
+
+            WeaponArchetype.LASER -> {
+                val beamLen = (0.72f * flash + 0.22f) * scale * sizeBoost
+                val beamW = (0.056f * flash + 0.018f) * scale * sizeBoost
+                val baseR = (0.12f + (1f - flash) * 0.08f) * scale * sizeBoost
+                val ringDist = (0.08f + phase * 0.22f) * scale * sizeBoost
+
+                stroke.color = Color.argb((flash * 210f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                stroke.strokeWidth = (0.032f * flash * scale * sizeBoost).coerceAtLeast(1.5f)
+                canvas.drawCircle(mx + dirX * ringDist, my + dirY * ringDist, baseR * (1.0f + phase * 0.68f), stroke)
+                if (trait == WeaponTrait.PIERCE_BEAM) {
+                    canvas.drawCircle(mx + dirX * ringDist * 1.9f, my + dirY * ringDist * 1.9f, baseR * (0.72f + phase * 0.45f), stroke)
+                }
+
+                path.reset()
+                path.moveTo(mx + dirX * beamLen, my + dirY * beamLen)
+                path.lineTo(mx + perpX * beamW * 1.45f, my + perpY * beamW * 1.45f)
+                path.lineTo(mx - perpX * beamW * 1.45f, my - perpY * beamW * 1.45f)
+                path.close()
+                fill.color = Color.argb((flash * 195f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                canvas.drawPath(path, fill)
+
+                path.reset()
+                path.moveTo(mx + dirX * beamLen * 0.92f, my + dirY * beamLen * 0.92f)
+                path.lineTo(mx + perpX * beamW * 0.62f, my + perpY * beamW * 0.62f)
+                path.lineTo(mx - perpX * beamW * 0.62f, my - perpY * beamW * 0.62f)
+                path.close()
+                fill.color = Color.argb((flash * 255f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                canvas.drawPath(path, fill)
+
+                stroke.color = Color.argb((flash * 228f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                stroke.strokeWidth = (0.016f * scale * sizeBoost).coerceAtLeast(1.1f)
+                if (trait == WeaponTrait.PRISM_SPLIT) {
+                    for (k in -1..1) {
+                        val raySpread = k * 0.45f
+                        val ex = mx + (dirX + perpX * raySpread) * beamLen * 0.56f
+                        val ey = my + (dirY + perpY * raySpread) * beamLen * 0.56f
+                        canvas.drawLine(mx, my, ex, ey, stroke)
+                    }
+                } else if (trait == WeaponTrait.CRYO_LANCE) {
+                    val cr = (0.14f * flash + 0.05f) * scale * sizeBoost
+                    canvas.drawLine(mx - perpX * cr, my - perpY * cr, mx + perpX * cr, my + perpY * cr, stroke)
+                    canvas.drawLine(mx - dirX * cr * 0.7f - perpX * cr * 0.7f, my - dirY * cr * 0.7f - perpY * cr * 0.7f, mx + dirX * cr * 0.7f + perpX * cr * 0.7f, my + dirY * cr * 0.7f + perpY * cr * 0.7f, stroke)
+                    canvas.drawLine(mx - dirX * cr * 0.7f + perpX * cr * 0.7f, my - dirY * cr * 0.7f + perpY * cr * 0.7f, mx + dirX * cr * 0.7f - perpX * cr * 0.7f, my + dirY * cr * 0.7f - perpY * cr * 0.7f, stroke)
+                } else {
+                    for (i in 0 until 2) {
+                        val s = if (i == 0) 1f else -1f
+                        val arcLen = beamLen * 0.45f
+                        val kink = 0.056f * flip * s * scale * sizeBoost
+                        path.reset()
+                        path.moveTo(mx, my)
+                        path.lineTo(mx + dirX * arcLen * 0.45f + perpX * kink, my + dirY * arcLen * 0.45f + perpY * kink)
+                        path.lineTo(mx + dirX * arcLen + perpX * (kink * 0.4f), my + dirY * arcLen + perpY * (kink * 0.4f))
+                        canvas.drawPath(path, stroke)
+                    }
+                }
+            }
+
+            WeaponArchetype.SNIPER -> {
+                if (trait == WeaponTrait.SUPPRESSED_RECOIL) {
+                    val suppLen = (0.36f * flash + 0.12f) * scale * sizeBoost
+                    val suppW = (0.040f * flash + 0.014f) * scale * sizeBoost
+                    stroke.color = Color.argb((flash * 168f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                    stroke.strokeWidth = (0.022f * scale).coerceAtLeast(1.2f)
+                    canvas.drawCircle(mx + dirX * suppLen * 0.35f, my + dirY * suppLen * 0.35f, suppW * 2.2f, stroke)
+
+                    path.reset()
+                    path.moveTo(mx + dirX * suppLen, my + dirY * suppLen)
+                    path.lineTo(mx + perpX * suppW, my + perpY * suppW)
+                    path.lineTo(mx - perpX * suppW, my - perpY * suppW)
+                    path.close()
+                    fill.color = Color.argb((flash * 225f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                    canvas.drawPath(path, fill)
+                } else {
+                    val needleLen = (0.98f * flash + 0.28f) * scale * sizeBoost
+                    val needleW = (0.044f * flash + 0.014f) * scale * sizeBoost
+                    val glintSpan = (0.32f * flash + 0.10f) * scale * sizeBoost
+
+                    path.reset()
+                    path.moveTo(mx + dirX * needleLen, my + dirY * needleLen)
+                    path.lineTo(mx + perpX * needleW * 1.4f + dirX * needleLen * 0.06f, my + perpY * needleW * 1.4f + dirY * needleLen * 0.06f)
+                    path.lineTo(mx - dirX * needleW * 0.8f, my - dirY * needleW * 0.8f)
+                    path.lineTo(mx - perpX * needleW * 1.4f + dirX * needleLen * 0.06f, my - perpY * needleW * 1.4f + dirY * needleLen * 0.06f)
+                    path.close()
+                    fill.color = Color.argb((flash * 212f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                    canvas.drawPath(path, fill)
+
+                    val discCount = if (trait == WeaponTrait.SHOCK_CORRIDOR) 4 else 3
+                    for (i in 0 until discCount) {
+                        val t = 0.18f + i * 0.22f + phase * 0.15f
+                        val discDist = needleLen * t
+                        val discHalf = (0.08f + i * 0.034f + phase * 0.09f) * scale * sizeBoost * (0.55f + flash * 0.55f)
+                        val discThick = ((0.034f - i * 0.005f) * flash * scale * sizeBoost).coerceAtLeast(1.4f)
+                        val cx = mx + dirX * discDist
+                        val cy = my + dirY * discDist
+                        stroke.color = Color.argb((flash * (232 - i * 34)).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                        stroke.strokeWidth = discThick
+                        canvas.drawLine(cx - perpX * discHalf, cy - perpY * discHalf, cx + perpX * discHalf, cy + perpY * discHalf, stroke)
+                        stroke.color = Color.argb((flash * (248 - i * 28)).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                        stroke.strokeWidth = (discThick * 0.48f).coerceAtLeast(1.0f)
+                        canvas.drawLine(cx - perpX * discHalf * 0.72f, cy - perpY * discHalf * 0.72f, cx + perpX * discHalf * 0.72f, cy + perpY * discHalf * 0.72f, stroke)
+                    }
+
+                    path.reset()
+                    path.moveTo(mx + dirX * needleLen * 0.92f, my + dirY * needleLen * 0.92f)
+                    path.lineTo(mx + perpX * needleW * 0.55f, my + perpY * needleW * 0.55f)
+                    path.lineTo(mx - perpX * needleW * 0.55f, my - perpY * needleW * 0.55f)
+                    path.close()
+                    fill.color = Color.argb((flash * 255f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                    canvas.drawPath(path, fill)
+
+                    stroke.color = Color.argb((flash * 238f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                    stroke.strokeWidth = (0.022f * scale * sizeBoost).coerceAtLeast(1.2f)
+                    canvas.drawLine(mx - perpX * glintSpan, my - perpY * glintSpan, mx + perpX * glintSpan, my + perpY * glintSpan, stroke)
+                    fill.color = Color.argb((flash * 255f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                    canvas.drawCircle(mx, my, (0.068f * flash + 0.020f) * scale * sizeBoost, fill)
+                }
+            }
+
+            WeaponArchetype.MAGAZINE -> {
+                val fwdLen = (0.42f * flash + 0.14f) * scale * sizeBoost
+                val sideLen = (0.28f * flash + 0.09f) * scale * sizeBoost
+                val ringR = (0.09f + phase * 0.18f) * scale * sizeBoost
+
+                stroke.color = Color.argb((flash * 172f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                stroke.strokeWidth = (0.028f * flash * scale * sizeBoost).coerceAtLeast(1.4f)
+                canvas.drawCircle(mx + dirX * fwdLen * 0.22f, my + dirY * fwdLen * 0.22f, ringR, stroke)
+
+                path.reset()
+                path.moveTo(mx + dirX * fwdLen, my + dirY * fwdLen)
+                path.lineTo(mx + dirX * fwdLen * 0.24f + perpX * sideLen * 0.34f, my + dirY * fwdLen * 0.24f + perpY * sideLen * 0.34f)
+                path.lineTo(mx + perpX * sideLen, my + perpY * sideLen)
+                path.lineTo(mx - dirX * sideLen * 0.30f, my - dirY * sideLen * 0.30f)
+                path.lineTo(mx - perpX * sideLen, my - perpY * sideLen)
+                path.lineTo(mx + dirX * fwdLen * 0.24f - perpX * sideLen * 0.34f, my + dirY * fwdLen * 0.24f - perpY * sideLen * 0.34f)
+                path.close()
+                fill.color = Color.argb((flash * 234f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                canvas.drawPath(path, fill)
+
+                fill.color = Color.argb((flash * 255f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                canvas.drawCircle(mx + dirX * fwdLen * 0.24f, my + dirY * fwdLen * 0.24f, (0.095f * flash + 0.032f) * scale * sizeBoost, fill)
+            }
+
+            WeaponArchetype.SCATTER -> {
+                val coneLen = (0.46f * flash + 0.15f) * scale * sizeBoost
+                val coneHalfW = (0.36f * flash + 0.12f) * scale * sizeBoost
+
+                stroke.color = Color.argb((flash * 204f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                stroke.strokeWidth = (0.038f * flash * scale * sizeBoost).coerceAtLeast(1.6f)
+                canvas.drawLine(
+                    mx - perpX * coneHalfW * 0.42f,
+                    my - perpY * coneHalfW * 0.42f,
+                    mx + perpX * coneHalfW * 0.42f,
+                    my + perpY * coneHalfW * 0.42f,
+                    stroke,
+                )
+
+                path.reset()
+                path.moveTo(mx - dirX * coneHalfW * 0.14f, my - dirY * coneHalfW * 0.14f)
+                path.lineTo(mx + dirX * coneLen * 0.80f + perpX * coneHalfW, my + dirY * coneLen * 0.80f + perpY * coneHalfW)
+                path.lineTo(mx + dirX * coneLen, my + dirY * coneLen)
+                path.lineTo(mx + dirX * coneLen * 0.80f - perpX * coneHalfW, my + dirY * coneLen * 0.80f - perpY * coneHalfW)
+                path.close()
+                fill.color = Color.argb((flash * 196f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                canvas.drawPath(path, fill)
+
+                stroke.color = Color.argb((flash * 248f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                stroke.strokeWidth = (0.022f * flash * scale * sizeBoost + 0.008f * scale).coerceAtLeast(1.2f)
+                val rayCount = if (trait == WeaponTrait.PLASMA_NOVA_FAN) 6 else 5
+                for (i in 0 until rayCount) {
+                    val fan = (i - (rayCount - 1) * 0.5f) * 0.44f + spinJitter * 0.45f
+                    val startDist = coneLen * (0.14f + phase * 0.25f)
+                    val endDist = coneLen * (0.94f + phase * 0.56f) * (1f - (if (i == rayCount / 2) 0f else 0.06f))
+                    val sx = mx + dirX * startDist + perpX * (startDist * fan * 0.72f)
+                    val sy = my + dirY * startDist + perpY * (startDist * fan * 0.72f)
+                    val ex = mx + dirX * endDist + perpX * (endDist * fan * 0.72f)
+                    val ey = my + dirY * endDist + perpY * (endDist * fan * 0.72f)
+                    canvas.drawLine(sx, sy, ex, ey, stroke)
+                }
+
+                if (trait == WeaponTrait.DRAGON_BREATH) {
+                    val emberR = (0.032f * scale * sizeBoost).coerceAtLeast(1.6f)
+                    fill.color = Color.argb((flash * 224f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
+                    for (k in -1..1) {
+                        val d = coneLen * (0.72f + phase * 0.55f + kotlin.math.abs(k) * 0.10f)
+                        val o = coneHalfW * k * 0.65f
+                        canvas.drawCircle(mx + dirX * d + perpX * o, my + dirY * d + perpY * o, emberR, fill)
+                    }
+                }
+
+                fill.color = Color.argb((flash * 248f).toInt().coerceIn(0, 255), coreR, coreG, coreB)
+                canvas.drawCircle(mx + dirX * coneLen * 0.16f, my + dirY * coneLen * 0.16f, (0.118f * flash + 0.034f) * scale * sizeBoost, fill)
+            }
         }
     }
 

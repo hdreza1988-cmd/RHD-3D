@@ -30,6 +30,7 @@ import com.example.game.render.RenderStats
 import com.example.game.render.WorldRenderer
 import com.example.game.settings.GameSettings
 import com.example.game.settings.QualityPreset
+import com.example.game.weapon.MechWeaponCatalog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +53,7 @@ enum class GarageTab(val label: String) {
     INVENTORY("INVENTORY"),
     FORGE("FORGE"),
     COSMETICS("STYLE"),
+    GUNS("GUNS"),
 }
 
 /**
@@ -80,6 +82,8 @@ data class GameUiState(
     val previewComparison: EquipmentComparison? = null,
     val confirmedCosmeticId: String = MechCosmeticCatalog.DEFAULT_ID,
     val previewCosmeticId: String? = null,
+    val confirmedWeaponId: String = MechWeaponCatalog.DEFAULT_ID,
+    val previewWeaponId: String? = null,
     val selectedEquipmentSlot: EquipmentSlot = EquipmentSlot.HELMET,
     val allEquipment: List<EquipmentInstance> = emptyList(),
     val filteredEquipment: List<EquipmentInstance> = emptyList(),
@@ -98,8 +102,8 @@ data class GameUiState(
     val equipmentStatusMessage: String? = null,
     val gameVersionName: String = BuildConfig.GAME_VERSION_NAME,
     val gameVersionCode: Int = BuildConfig.GAME_VERSION_CODE,
-    val currentAmmo: Int = 12,
-    val magazineCapacity: Int = 12,
+    val currentAmmo: Int = 24,
+    val magazineCapacity: Int = 24,
     val isReloading: Boolean = false,
     val reloadProgress: Float = 0f,
     val dayPhase: DayPhase = DayPhase.MORNING,
@@ -143,6 +147,7 @@ class GameViewModel : ViewModel() {
             equipment = snap,
             attributes = eval.attributes,
             cosmeticId = equipmentRepository.state.confirmedCosmeticId,
+            weaponId = equipmentRepository.state.confirmedWeaponId,
         )
         return GameUiState(
             playerX = engine.playerX,
@@ -153,6 +158,8 @@ class GameViewModel : ViewModel() {
             previewLoadout = loadout,
             confirmedCosmeticId = equipmentRepository.state.confirmedCosmeticId,
             previewCosmeticId = null,
+            confirmedWeaponId = equipmentRepository.state.confirmedWeaponId,
+            previewWeaponId = null,
             allEquipment = equipmentRepository.state.inventory,
             filteredEquipment = equipmentRepository.queryInventory(InventoryFilter(), InventorySortOption.RARITY_DESC),
             equippedIdsBySlot = equipmentRepository.state.equippedIds,
@@ -197,6 +204,7 @@ class GameViewModel : ViewModel() {
             equipment = snap,
             attributes = eval.attributes,
             cosmeticId = repoState.confirmedCosmeticId,
+            weaponId = repoState.confirmedWeaponId,
         )
         engine.restorePersistedState(restoredLoadout, repoState.hasDiscoveredCairn)
     }
@@ -253,6 +261,7 @@ class GameViewModel : ViewModel() {
                 previewCandidate = null,
                 previewComparison = null,
                 previewCosmeticId = null,
+                previewWeaponId = null,
                 previewLoadout = engine.mechLoadout,
                 isPaused = false,
                 isSettingsOpen = false,
@@ -299,6 +308,7 @@ class GameViewModel : ViewModel() {
                 previewCandidate = null,
                 previewComparison = null,
                 previewCosmeticId = null,
+                previewWeaponId = null,
                 previewLoadout = engine.mechLoadout,
                 isPaused = false,
                 isSettingsOpen = false,
@@ -334,10 +344,13 @@ class GameViewModel : ViewModel() {
         val previewSnap = engine.mechLoadout.equipment.withReplacedSlot(candidate, candidate.slot)
         val previewAttrs = comparison.candidate
         val effectiveCosmetic = _uiState.value.previewCosmeticId ?: engine.mechLoadout.cosmeticId
+        val effectiveWeapon = MechWeaponCatalog.findOrDefault(_uiState.value.previewWeaponId ?: engine.mechLoadout.weaponId)
         val previewRig = engine.mechLoadout.copy(
             equipment = previewSnap,
             attributes = previewAttrs,
             cosmeticId = effectiveCosmetic,
+            weaponId = effectiveWeapon.id,
+            armAttachment = effectiveWeapon.archetype.legacyAttachment,
         )
         _uiState.update {
             it.copy(
@@ -354,10 +367,15 @@ class GameViewModel : ViewModel() {
     fun clearEquipmentPreview() {
         _uiState.update {
             val effectiveCosmetic = it.previewCosmeticId ?: engine.mechLoadout.cosmeticId
+            val effectiveWeapon = MechWeaponCatalog.findOrDefault(it.previewWeaponId ?: engine.mechLoadout.weaponId)
             it.copy(
                 previewCandidate = null,
                 previewComparison = null,
-                previewLoadout = engine.mechLoadout.copy(cosmeticId = effectiveCosmetic),
+                previewLoadout = engine.mechLoadout.copy(
+                    cosmeticId = effectiveCosmetic,
+                    weaponId = effectiveWeapon.id,
+                    armAttachment = effectiveWeapon.archetype.legacyAttachment,
+                ),
             )
         }
     }
@@ -401,6 +419,68 @@ class GameViewModel : ViewModel() {
                         previewCosmeticId = null,
                         mechLoadout = engine.mechLoadout,
                         previewLoadout = current.previewLoadout.copy(cosmeticId = res.value),
+                    )
+                }
+            }
+            is OperationResult.Failure -> {
+                _uiState.update { it.copy(equipmentStatusMessage = res.reason) }
+            }
+        }
+    }
+
+    // --- 30-Model Armory Guns Tab (Free Preview Separate from Confirmed Selection) ---
+
+    fun previewWeapon(weaponId: String) {
+        val valid = MechWeaponCatalog.findById(weaponId) ?: return
+        _uiState.update { current ->
+            current.copy(
+                previewWeaponId = valid.id,
+                previewLoadout = current.previewLoadout.copy(
+                    weaponId = valid.id,
+                    armAttachment = valid.archetype.legacyAttachment,
+                ),
+            )
+        }
+        _frameTick.value = _frameTick.value + 1L
+    }
+
+    fun clearWeaponPreview() {
+        _uiState.update { current ->
+            current.copy(
+                previewWeaponId = null,
+                previewLoadout = current.previewLoadout.copy(
+                    weaponId = engine.mechLoadout.weaponId,
+                    armAttachment = engine.mechLoadout.armAttachment,
+                ),
+            )
+        }
+        _frameTick.value = _frameTick.value + 1L
+    }
+
+    fun confirmWeaponSelection() {
+        val targetId = _uiState.value.previewWeaponId ?: return
+        when (val res = equipmentRepository.updateConfirmedWeapon(targetId)) {
+            is OperationResult.Success -> {
+                syncEngineFromRepository()
+                _frameTick.value = _frameTick.value + 1L
+                val equipped = MechWeaponCatalog.findOrDefault(res.value)
+                refreshEquipmentState(
+                    statusMessage = res.message,
+                    clearPreview = false,
+                )
+                _uiState.update { current ->
+                    current.copy(
+                        confirmedWeaponId = res.value,
+                        previewWeaponId = null,
+                        mechLoadout = engine.mechLoadout,
+                        previewLoadout = current.previewLoadout.copy(
+                            weaponId = res.value,
+                            armAttachment = equipped.archetype.legacyAttachment,
+                        ),
+                        currentAmmo = engine.currentAmmo,
+                        magazineCapacity = engine.magazineCapacity,
+                        isReloading = engine.isReloading,
+                        reloadProgress = engine.reloadProgress,
                     )
                 }
             }
@@ -658,14 +738,22 @@ class GameViewModel : ViewModel() {
         val previewComparison = currentPreviewCand?.let { equipmentRepository.compareCandidate(it) }
         val activeCosmeticPreviewId = _uiState.value.previewCosmeticId
         val effectiveCosmeticId = activeCosmeticPreviewId ?: engine.mechLoadout.cosmeticId
+        val activeWeaponPreviewId = _uiState.value.previewWeaponId
+        val effectiveWeapon = MechWeaponCatalog.findOrDefault(activeWeaponPreviewId ?: engine.mechLoadout.weaponId)
         val previewRig = if (currentPreviewCand != null && previewComparison != null) {
             engine.mechLoadout.copy(
                 equipment = engine.mechLoadout.equipment.withReplacedSlot(currentPreviewCand, currentPreviewCand.slot),
                 attributes = previewComparison.candidate,
                 cosmeticId = effectiveCosmeticId,
+                weaponId = effectiveWeapon.id,
+                armAttachment = effectiveWeapon.archetype.legacyAttachment,
             )
         } else {
-            engine.mechLoadout.copy(cosmeticId = effectiveCosmeticId)
+            engine.mechLoadout.copy(
+                cosmeticId = effectiveCosmeticId,
+                weaponId = effectiveWeapon.id,
+                armAttachment = effectiveWeapon.archetype.legacyAttachment,
+            )
         }
 
         _uiState.update {
@@ -674,6 +762,8 @@ class GameViewModel : ViewModel() {
                 previewLoadout = previewRig,
                 confirmedCosmeticId = repoState.confirmedCosmeticId,
                 previewCosmeticId = activeCosmeticPreviewId,
+                confirmedWeaponId = repoState.confirmedWeaponId,
+                previewWeaponId = activeWeaponPreviewId,
                 previewCandidate = currentPreviewCand,
                 previewComparison = previewComparison,
                 allEquipment = repoState.inventory,
@@ -773,8 +863,9 @@ class GameViewModel : ViewModel() {
     }
 
     fun equipArmAttachment(attachment: ArmAttachment) {
+        val mapped = MechWeaponCatalog.defaultForLegacyAttachment(attachment)
         engine.equipArmAttachment(attachment)
-        equipmentRepository.updateWeaponAndProgression(armAttachment = attachment)
+        equipmentRepository.updateConfirmedWeapon(mapped.id)
         _frameTick.value = _frameTick.value + 1L
         syncHudSnapshot()
         refreshEquipmentState(clearPreview = false)
@@ -838,7 +929,11 @@ class GameViewModel : ViewModel() {
                 facing8 = engine.currentPose.facing8,
                 locomotion = engine.currentPose.locomotion,
                 mechLoadout = engine.mechLoadout,
-                previewLoadout = if (it.previewCandidate == null && it.previewCosmeticId == null) engine.mechLoadout else it.previewLoadout,
+                previewLoadout = if (it.previewCandidate == null && it.previewCosmeticId == null && it.previewWeaponId == null) {
+                    engine.mechLoadout
+                } else {
+                    it.previewLoadout
+                },
                 currentAmmo = engine.currentAmmo,
                 magazineCapacity = engine.magazineCapacity,
                 isReloading = engine.isReloading,

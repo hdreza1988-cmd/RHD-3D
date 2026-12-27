@@ -1,5 +1,6 @@
 package com.example.game.character
 
+import com.example.game.weapon.WeaponArchetype
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -68,6 +69,11 @@ data class CharacterPose(
     val transitionPulse: Float = 0f,
     val isActivatingTransition: Boolean = true,
     val fireRecoil: Float = 0f,
+    val fireRecoilArchetype: WeaponArchetype = WeaponArchetype.AUTOMATIC,
+    val fireRecoilPhase: Float = 0f,
+    val fireRecoilKick: Float = 0f,
+    val fireFlashIntensity: Float = 0f,
+    val fireShotSeed: Int = 0,
     val reloadProgress: Float = 0f,
     // Weight-aware mechanical gait & center-of-mass transfer
     val walkWeight: Float = 0f,
@@ -152,6 +158,10 @@ class CharacterAnimator {
 
     private var fireRecoilTimer: Float = 0f
     private var fireRecoilDuration: Float = 0.20f
+    private var fireRecoilArchetype: WeaponArchetype = WeaponArchetype.AUTOMATIC
+    private var fireRecoilStrength: Float = 1.0f
+    private var fireShotSeed: Int = 0
+    private var fireImpulsePending: Boolean = false
 
     private class LegSample {
         var footF = 0f
@@ -204,6 +214,10 @@ class CharacterAnimator {
         plateLagF = 0f; plateVelF = 0f
         plateLagR = 0f; plateVelR = 0f
         fireRecoilTimer = 0f
+        fireRecoilArchetype = WeaponArchetype.AUTOMATIC
+        fireRecoilStrength = 1.0f
+        fireShotSeed = 0
+        fireImpulsePending = false
         pose = CharacterPose(
             facingAngleRad = facingAngleRad,
             facing8 = FacingDirection8.fromAngleRad(facingAngleRad),
@@ -211,11 +225,19 @@ class CharacterAnimator {
     }
 
     /**
-     * Triggers heavy autocannon recoil & muzzle flash when the player manually fires.
+     * Triggers archetype-specific recoil & muzzle flash when the player manually fires.
      */
-    fun triggerFireRecoil(durationSec: Float = 0.20f) {
+    fun triggerFireRecoil(
+        durationSec: Float = 0.20f,
+        archetype: WeaponArchetype = WeaponArchetype.AUTOMATIC,
+        recoilStrength: Float = 1.0f,
+    ) {
         fireRecoilDuration = durationSec.coerceAtLeast(0.10f)
         fireRecoilTimer = fireRecoilDuration
+        fireRecoilArchetype = archetype
+        fireRecoilStrength = recoilStrength.coerceIn(0.55f, 1.85f)
+        fireShotSeed++
+        fireImpulsePending = true
     }
 
     /**
@@ -320,6 +342,17 @@ class CharacterAnimator {
             fireRecoilTimer = (fireRecoilTimer - safeDt).coerceAtLeast(0f)
         }
         val fireRecoil = (fireRecoilTimer / fireRecoilDuration).coerceIn(0f, 1f)
+        val fireRecoilPhase = if (fireRecoil > 0f) (1f - fireRecoil).coerceIn(0f, 1f) else 1f
+        val fireRecoilKick = if (fireRecoil > 0f) {
+            computeRecoilKick(fireRecoilArchetype, fireRecoilPhase, fireRecoilStrength)
+        } else {
+            0f
+        }
+        val fireFlashIntensity = if (fireRecoil > 0f) {
+            computeFlashIntensity(fireRecoilArchetype, fireRecoilPhase)
+        } else {
+            0f
+        }
 
         // Subtle mechanical reactor idle hum cycle
         breathPhase += safeDt * 1.95f
@@ -404,9 +437,34 @@ class CharacterAnimator {
         val stanceRise = -cos(stridePhase * 2f) * lerp(0.011f, 0.019f, runBlend) * strideEnable
         val idleHum = sin(breathPhase) * lerp(0.006f, 0.002f, walkBlend)
         val massDipScale = 1f + safeMass * 0.24f
-        val bodyBob = (idleHum + stanceRise - impactWave * lerp(0.018f, 0.026f, runBlend) * massDipScale).coerceIn(-0.054f, 0.048f)
+        // Archetype-tuned chassis reaction: lean-back, shoulder twist, hydraulic dip & power-pack impulse
+        val recoilLeanBack = when (fireRecoilArchetype) {
+            WeaponArchetype.AUTOMATIC -> fireRecoilKick * 0.032f
+            WeaponArchetype.LASER -> fireRecoilKick * 0.015f
+            WeaponArchetype.SNIPER -> fireRecoilKick * 0.088f
+            WeaponArchetype.MAGAZINE -> fireRecoilKick * 0.048f
+            WeaponArchetype.SCATTER -> fireRecoilKick * 0.082f
+        }
+        val recoilShoulderTwist = when (fireRecoilArchetype) {
+            WeaponArchetype.AUTOMATIC -> fireRecoilKick * 0.038f
+            WeaponArchetype.LASER -> fireRecoilKick * 0.018f
+            WeaponArchetype.SNIPER -> fireRecoilKick * 0.106f
+            WeaponArchetype.MAGAZINE -> fireRecoilKick * 0.056f
+            WeaponArchetype.SCATTER -> fireRecoilKick * 0.098f
+        }
+        val recoilSquat = when (fireRecoilArchetype) {
+            WeaponArchetype.AUTOMATIC -> fireRecoilKick * 0.005f
+            WeaponArchetype.LASER -> fireRecoilKick * 0.002f
+            WeaponArchetype.SNIPER -> fireRecoilKick * 0.022f
+            WeaponArchetype.MAGAZINE -> fireRecoilKick * 0.011f
+            WeaponArchetype.SCATTER -> fireRecoilKick * 0.028f
+        }
 
-        val pelvisDrop = (requiredDrop + smoothActiveBlend * 0.016f + runBlend * 0.016f + safeMass * 0.010f).coerceIn(0f, 0.095f)
+        val bodyBob = (idleHum + stanceRise - impactWave * lerp(0.018f, 0.026f, runBlend) * massDipScale - recoilSquat * 0.45f)
+            .coerceIn(-0.068f, 0.048f)
+
+        val pelvisDrop = (requiredDrop + smoothActiveBlend * 0.016f + runBlend * 0.016f + safeMass * 0.010f + recoilSquat)
+            .coerceIn(0f, 0.125f)
 
         // Pronounced mechanical weight transfer shifting pelvis & torso over the planted support leg
         val contactDiff = (rightSample.contact - leftSample.contact) // +1 right leg carries mass, -1 left carries mass
@@ -427,12 +485,12 @@ class CharacterAnimator {
         val strideSplit = (rightSample.footF - leftSample.footF)
         val pelvisYaw = (strideSplit * lerp(0.30f, 0.38f, runBlend)).coerceIn(-0.15f, 0.15f)
 
-        // Heavy upper chassis counter-rotates cleanly against pelvis yaw & leans slightly forward under thrust
+        // Heavy upper chassis counter-rotates cleanly against pelvis yaw & recoils right shoulder away on fire
         val turnLead = (smoothAngVel * 0.026f).coerceIn(-0.14f, 0.14f)
-        val torsoTwist = (-pelvisYaw * 0.92f + turnLead + smoothActiveBlend * 0.020f).coerceIn(-0.24f, 0.24f)
+        val torsoTwist = (-pelvisYaw * 0.92f + turnLead + smoothActiveBlend * 0.020f - recoilShoulderTwist).coerceIn(-0.30f, 0.24f)
 
         val baseLean = lerp(0.022f, 0.105f, walkBlend) + runBlend * 0.125f
-        val torsoLean = (baseLean + smoothStopPitch).coerceIn(-0.04f, 0.28f)
+        val torsoLean = (baseLean + smoothStopPitch - recoilLeanBack).coerceIn(-0.14f, 0.28f)
 
         // Weighted hydraulic stabilizer arm swing (restrained mass compared to sprint arms)
         val armPhase = stridePhase - 0.18f
@@ -440,12 +498,25 @@ class CharacterAnimator {
         val leftArmSwing = -sin(armPhase) * armAmp
         val rightArmSwing = sin(armPhase) * armAmp
 
-        // Stiff shock-mounted rear power pack reaction to heavy footfalls & braking
+        // Stiff shock-mounted rear power pack reaction to heavy footfalls, braking & weapon recoil kick
         val subSteps = ((safeDt / MAX_SPRING_SUB_DT).toInt() + 1).coerceIn(1, 6)
         val subDt = safeDt / subSteps
         val targetPackLagF = (-localVx / safeMaxSpeed * 0.010f - localAx / 420f).coerceIn(-0.022f, 0.022f)
         val targetPackSwayR = (smoothAngVel * 0.006f - localAr / 440f - pelvisShiftR * 0.25f).coerceIn(-0.020f, 0.020f)
         if (footstepTriggered) packVelZ += (-0.18f - 0.16f * runBlend)
+        if (fireImpulsePending) {
+            fireImpulsePending = false
+            val kickImpulse = when (fireRecoilArchetype) {
+                WeaponArchetype.AUTOMATIC -> 0.18f
+                WeaponArchetype.LASER -> 0.08f
+                WeaponArchetype.SNIPER -> 0.50f
+                WeaponArchetype.MAGAZINE -> 0.28f
+                WeaponArchetype.SCATTER -> 0.52f
+            } * fireRecoilStrength
+            packVelF -= kickImpulse
+            packVelZ -= kickImpulse * 0.36f
+            plateVelF -= kickImpulse * 0.72f
+        }
 
         val targetPlateLagF = (-localVx / safeMaxSpeed * 0.018f - localAx / 380f).coerceIn(-0.032f, 0.032f)
         val targetPlateLagR = (smoothAngVel * 0.008f - localAr / 380f).coerceIn(-0.028f, 0.028f)
@@ -503,6 +574,11 @@ class CharacterAnimator {
             transitionPulse = transitionPulse,
             isActivatingTransition = isActivatingTransition,
             fireRecoil = fireRecoil,
+            fireRecoilArchetype = fireRecoilArchetype,
+            fireRecoilPhase = fireRecoilPhase,
+            fireRecoilKick = fireRecoilKick,
+            fireFlashIntensity = fireFlashIntensity,
+            fireShotSeed = fireShotSeed,
             reloadProgress = reloadProgress.coerceIn(0f, 1f),
             walkWeight = walkBlend,
             runWeight = runBlend,
@@ -596,6 +672,47 @@ class CharacterAnimator {
     }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+    private fun computeRecoilKick(archetype: WeaponArchetype, phase: Float, strength: Float): Float {
+        val rem = (1f - phase).coerceIn(0f, 1f)
+        val raw = when (archetype) {
+            WeaponArchetype.AUTOMATIC -> {
+                // Crisp rhythmic chug with a subtle secondary harmonic thump
+                val main = rem.pow(1.55f)
+                val pulse = if (phase < 0.38f) sin((phase / 0.38f) * PI.toFloat()) * 0.16f else 0f
+                (main + pulse).coerceIn(0f, 1.1f)
+            }
+            WeaponArchetype.LASER -> {
+                // Clean collimated photon kick: minimal soft push and steady decay
+                val attack = smoothstep(0f, 0.12f, phase)
+                val tail = rem.pow(1.30f)
+                (attack * tail * 0.65f + (1f - attack) * 0.50f).coerceIn(0f, 0.78f)
+            }
+            WeaponArchetype.SNIPER -> {
+                // Sharp high-caliber bolt-slam impulse with crisp damped recovery
+                rem.pow(2.65f) * 1.18f
+            }
+            WeaponArchetype.MAGAZINE -> {
+                // Solid tactical rifle kick with distinct bolt-carrier mid-snap
+                val main = rem.pow(1.45f)
+                val carrier = if (phase < 0.42f) sin((phase / 0.42f) * PI.toFloat()) * 0.22f else 0f
+                (main * 0.88f + carrier).coerceIn(0f, 1.05f)
+            }
+            WeaponArchetype.SCATTER -> {
+                // Heavy shotgun buck with brief plateau and chunky hydraulic settle
+                if (phase < 0.14f) 1.08f else ((1f - (phase - 0.14f) / 0.86f).coerceIn(0f, 1f)).pow(1.52f)
+            }
+        }
+        return (raw * strength).coerceIn(0f, 1.85f)
+    }
+
+    private fun computeFlashIntensity(archetype: WeaponArchetype, phase: Float): Float = when (archetype) {
+        WeaponArchetype.AUTOMATIC -> ((1f - phase / 0.68f).coerceIn(0f, 1f)).pow(1.35f)
+        WeaponArchetype.LASER -> ((1f - phase / 0.80f).coerceIn(0f, 1f)).pow(1.10f)
+        WeaponArchetype.SNIPER -> ((1f - phase / 0.64f).coerceIn(0f, 1f)).pow(1.75f)
+        WeaponArchetype.MAGAZINE -> ((1f - phase / 0.72f).coerceIn(0f, 1f)).pow(1.30f)
+        WeaponArchetype.SCATTER -> ((1f - phase / 0.82f).coerceIn(0f, 1f)).pow(1.08f)
+    }
 
     companion object {
         private const val TWO_PI = (2.0 * PI).toFloat()

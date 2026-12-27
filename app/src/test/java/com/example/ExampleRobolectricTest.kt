@@ -108,14 +108,14 @@ class ExampleRobolectricTest {
 
         // Tapping FIRE manually spawns exactly one projectile bolt and decrements ammo counter
         assertEquals(0, vm.engine.projectiles.activeBoltCount)
-        assertEquals(12, vm.uiState.value.currentAmmo)
+        assertEquals(24, vm.uiState.value.currentAmmo)
         composeTestRule.onNodeWithTag("hud_fire_button").performClick()
         composeTestRule.mainClock.advanceTimeBy(32L)
         composeTestRule.mainClock.advanceTimeByFrame()
         assertEquals(1, vm.engine.projectiles.activeBoltCount)
-        assertEquals(11, vm.uiState.value.currentAmmo)
+        assertEquals(23, vm.uiState.value.currentAmmo)
 
-        // Tapping RLD starts weapon reload and refills magazine back to 12
+        // Tapping RLD starts weapon reload and refills magazine back to 24
         composeTestRule.onNodeWithTag("hud_reload_button").performClick()
         composeTestRule.mainClock.advanceTimeBy(32L)
         composeTestRule.mainClock.advanceTimeByFrame()
@@ -126,7 +126,7 @@ class ExampleRobolectricTest {
         composeTestRule.mainClock.advanceTimeBy(120L)
         composeTestRule.mainClock.advanceTimeByFrame()
         assertEquals(false, vm.uiState.value.isReloading)
-        assertEquals(12, vm.uiState.value.currentAmmo)
+        assertEquals(24, vm.uiState.value.currentAmmo)
 
         // Tap minimap -> opens full basin map
         composeTestRule.onNodeWithTag("minimap_widget").performClick()
@@ -231,7 +231,12 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("modular_garage_panel").assertIsDisplayed()
         composeTestRule.onNodeWithTag("mech_hangar_canvas").assertIsDisplayed()
 
-        // Verify all arm & armor upgrade schematic buttons are immediately visible without scrolling
+        // Open labeled RIG modules view inside the Equipment Browser to swap weapon & armor tiers
+        composeTestRule.onNodeWithTag("equipment_modules_toggle").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+
+        // Verify all arm & armor upgrade schematic buttons are immediately visible
         composeTestRule.onNodeWithTag("garage_arm_rotary_autocannon").assertIsDisplayed()
         composeTestRule.onNodeWithTag("garage_arm_twin_plasma_lance").assertIsDisplayed()
         composeTestRule.onNodeWithTag("garage_arm_heavy_siege_gauntlet").assertIsDisplayed()
@@ -244,7 +249,7 @@ class ExampleRobolectricTest {
         composeTestRule.mainClock.advanceTimeBy(120L)
         composeTestRule.mainClock.advanceTimeByFrame()
         assertEquals(ArmAttachment.TWIN_PLASMA_LANCE, vm.uiState.value.mechLoadout.armAttachment)
-        assertEquals(10, vm.uiState.value.magazineCapacity)
+        assertEquals(14, vm.uiState.value.magazineCapacity)
 
         composeTestRule.onNodeWithTag("garage_armor_reinforced_bulwark").performClick()
         composeTestRule.mainClock.advanceTimeBy(120L)
@@ -270,6 +275,9 @@ class ExampleRobolectricTest {
         composeTestRule.mainClock.advanceTimeBy(500L)
         composeTestRule.mainClock.advanceTimeByFrame()
         assertEquals(GameSessionStage.GARAGE, vm.uiState.value.sessionStage)
+        composeTestRule.onNodeWithTag("equipment_modules_toggle").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.mainClock.advanceTimeByFrame()
 
         composeTestRule.onNodeWithTag("garage_arm_heavy_siege_gauntlet").performClick()
         composeTestRule.mainClock.advanceTimeBy(120L)

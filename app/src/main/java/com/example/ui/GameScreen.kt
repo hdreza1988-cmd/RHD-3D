@@ -143,6 +143,9 @@ fun GameScreen(
                 onPreviewCosmetic = viewModel::previewCosmetic,
                 onClearCosmeticPreview = viewModel::clearCosmeticPreview,
                 onConfirmCosmeticSelection = viewModel::confirmCosmeticSelection,
+                onPreviewWeapon = viewModel::previewWeapon,
+                onClearWeaponPreview = viewModel::clearWeaponPreview,
+                onConfirmWeaponSelection = viewModel::confirmWeaponSelection,
             )
         }
 

@@ -3,6 +3,7 @@ package com.example.game.equipment
 import com.example.game.character.ArmAttachment
 import com.example.game.character.ArmorPlating
 import com.example.game.cosmetic.MechCosmeticCatalog
+import com.example.game.weapon.MechWeaponCatalog
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
@@ -15,6 +16,7 @@ data class EquipmentRepositoryState(
     val hasDiscoveredCairn: Boolean,
     val currencies: Map<String, Int>,
     val confirmedCosmeticId: String = MechCosmeticCatalog.DEFAULT_ID,
+    val confirmedWeaponId: String = MechWeaponCatalog.DEFAULT_ID,
 ) {
     val equippedBySlot: Map<EquipmentSlot, EquipmentInstance?>
         get() {
@@ -69,6 +71,7 @@ class EquipmentRepository(
                 hasDiscoveredCairn = loaded.hasDiscoveredCairn,
                 currencies = loaded.currencies,
                 confirmedCosmeticId = MechCosmeticCatalog.findOrDefault(loaded.confirmedCosmeticId).id,
+                confirmedWeaponId = MechWeaponCatalog.findOrDefault(loaded.confirmedWeaponId).id,
             )
         }
         val starter = createFreeDevelopmentStarterState()
@@ -90,6 +93,7 @@ class EquipmentRepository(
                     hasDiscoveredCairn = loaded.hasDiscoveredCairn,
                     currencies = loaded.currencies,
                     confirmedCosmeticId = MechCosmeticCatalog.findOrDefault(loaded.confirmedCosmeticId).id,
+                    confirmedWeaponId = MechWeaponCatalog.findOrDefault(loaded.confirmedWeaponId).id,
                 )
                 return
             }
@@ -330,6 +334,19 @@ class EquipmentRepository(
         return OperationResult.Success(valid.id, "Applied ${valid.code}")
     }
 
+    fun updateConfirmedWeapon(weaponId: String): OperationResult<String> {
+        val valid = MechWeaponCatalog.findById(weaponId)
+            ?: return OperationResult.Failure("Weapon model not found")
+        if (state.confirmedWeaponId != valid.id || state.armAttachment != valid.archetype.legacyAttachment) {
+            state = state.copy(
+                confirmedWeaponId = valid.id,
+                armAttachment = valid.archetype.legacyAttachment,
+            )
+            persistCurrent()
+        }
+        return OperationResult.Success(valid.id, "Equipped ${valid.code} ${valid.shortName}")
+    }
+
     fun updateWeaponAndProgression(
         armAttachment: ArmAttachment = state.armAttachment,
         legacyArmorTier: ArmorPlating = state.legacyArmorTier,
@@ -367,6 +384,7 @@ class EquipmentRepository(
             hasDiscoveredCairn = s.hasDiscoveredCairn,
             currencies = s.currencies,
             confirmedCosmeticId = MechCosmeticCatalog.findOrDefault(s.confirmedCosmeticId).id,
+            confirmedWeaponId = MechWeaponCatalog.findOrDefault(s.confirmedWeaponId).id,
         )
 
     companion object {

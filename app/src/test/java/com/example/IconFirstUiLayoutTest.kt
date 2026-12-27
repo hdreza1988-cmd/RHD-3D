@@ -59,19 +59,18 @@ class SmallLandscapeUiTest {
         }
     }
 
-    private fun scrollGarageToFind(tag: String, swipeUpFirst: Boolean = true, maxSwipes: Int = 8) {
+    private fun scrollGridToFind(gridTag: String, tag: String, swipeUpFirst: Boolean = true, maxSwipes: Int = 8) {
         if (isNodeDisplayed(tag)) return
         repeat(maxSwipes) {
-            composeTestRule.onNodeWithTag("modular_garage_scroll").performTouchInput {
+            composeTestRule.onNodeWithTag(gridTag).performTouchInput {
                 if (swipeUpFirst) swipeUp() else swipeDown()
             }
             composeTestRule.mainClock.advanceTimeBy(160L)
             composeTestRule.mainClock.advanceTimeByFrame()
             if (isNodeDisplayed(tag)) return
         }
-        // Fallback: try scrolling in the opposite direction
         repeat(maxSwipes) {
-            composeTestRule.onNodeWithTag("modular_garage_scroll").performTouchInput {
+            composeTestRule.onNodeWithTag(gridTag).performTouchInput {
                 if (swipeUpFirst) swipeDown() else swipeUp()
             }
             composeTestRule.mainClock.advanceTimeBy(160L)
@@ -125,28 +124,55 @@ class SmallLandscapeUiTest {
         assertNoOverlap("garage_tab_forge", "lobby_map_button")
         assertNoOverlap("lobby_settings_button", "garage_deploy_button")
 
-        // Craft a free Legendary helmet (which creates & equips), then select starter helmet to inspect detail panel
+        // Verify compact Equipment Browser hierarchy: fixed header, scrollable model grid, pinned detail panel
+        composeTestRule.onNodeWithTag("equipment_browser_root").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("equipment_slot_header").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("equipment_variant_count").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("equipment_model_grid").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("equipment_detail_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("equipped_state_badge").assertIsDisplayed()
+
+        assertNoOverlap("equipment_slot_header", "equipment_model_grid")
+        assertNoOverlap("equipment_model_grid", "equipment_detail_panel")
+        assertNoOverlap("mech_hangar_canvas", "equipment_browser_root")
+
+        // Switch through all 5 slots and verify each slot updates active state and grid models cleanly
+        for (slot in EquipmentSlot.entries) {
+            composeTestRule.onNodeWithTag("slot_tab_${slot.name.lowercase()}").performClick()
+            composeTestRule.mainClock.advanceTimeBy(80L)
+            composeTestRule.mainClock.advanceTimeByFrame()
+            assertEquals(slot, vm.uiState.value.selectedEquipmentSlot)
+            composeTestRule.onNodeWithTag("equipment_slot_header").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("equipment_model_grid").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("equipment_detail_panel").assertIsDisplayed()
+        }
+
+        // Return to HELMET, preview Aegis helmet (must NOT change equipped), verify selection preserved across tab switch
         composeTestRule.onNodeWithTag("slot_tab_helmet").performClick()
         composeTestRule.mainClock.advanceTimeBy(80L)
         composeTestRule.mainClock.advanceTimeByFrame()
-        scrollGarageToFind("craft_free_aegis", swipeUpFirst = true)
-        composeTestRule.onNodeWithTag("craft_free_aegis").assertIsDisplayed().performClick()
-        composeTestRule.mainClock.advanceTimeBy(80L)
-        composeTestRule.mainClock.advanceTimeByFrame()
-        assertTrue(vm.uiState.value.allEquipment.any { it.id == "starter_helmet_vanguard" })
-
-        scrollGarageToFind("inventory_item_starter_helmet_vanguard", swipeUpFirst = false)
-        composeTestRule.onNodeWithTag("inventory_item_starter_helmet_vanguard").assertIsDisplayed().performClick()
+        scrollGridToFind("equipment_model_grid", "inventory_item_free_aegis_helmet", swipeUpFirst = true)
+        composeTestRule.onNodeWithTag("inventory_item_free_aegis_helmet").assertIsDisplayed().performClick()
         composeTestRule.mainClock.advanceTimeBy(80L)
         composeTestRule.mainClock.advanceTimeByFrame()
 
-        scrollGarageToFind("equipment_detail_panel", swipeUpFirst = false)
-        composeTestRule.onNodeWithTag("equipment_detail_panel").assertIsDisplayed()
-        scrollGarageToFind("confirm_equip_button", swipeUpFirst = true)
+        assertEquals("free_aegis_helmet", vm.uiState.value.previewCandidate?.id)
+        assertEquals("starter_helmet_vanguard", vm.uiState.value.equippedIdsBySlot[EquipmentSlot.HELMET])
+        composeTestRule.onNodeWithTag("confirm_equip_button").assertIsDisplayed()
+
+        // Navigate away to Inventory and back to Loadout -> preview selection must remain preserved
+        composeTestRule.onNodeWithTag("garage_tab_inventory").performClick()
+        composeTestRule.mainClock.advanceTimeBy(80L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("garage_tab_loadout").performClick()
+        composeTestRule.mainClock.advanceTimeBy(80L)
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals("free_aegis_helmet", vm.uiState.value.previewCandidate?.id)
         composeTestRule.onNodeWithTag("confirm_equip_button").assertIsDisplayed().performClick()
         composeTestRule.mainClock.advanceTimeBy(80L)
         composeTestRule.mainClock.advanceTimeByFrame()
-        assertEquals("starter_helmet_vanguard", vm.uiState.value.equippedIdsBySlot[EquipmentSlot.HELMET])
+        assertEquals("free_aegis_helmet", vm.uiState.value.equippedIdsBySlot[EquipmentSlot.HELMET])
+        composeTestRule.onNodeWithTag("equipped_state_badge").assertIsDisplayed()
 
         // Switch to Inventory tab and verify icon filters & category tabs display
         composeTestRule.onNodeWithTag("garage_tab_inventory").performClick()
@@ -251,9 +277,14 @@ class TabletLandscapeUiTest {
         val canvasBounds = composeTestRule.onNodeWithTag("mech_hangar_canvas").fetchSemanticsNode().boundsInRoot
         val panelBounds = composeTestRule.onNodeWithTag("modular_garage_panel").fetchSemanticsNode().boundsInRoot
         val helmetSlotBounds = composeTestRule.onNodeWithTag("slot_tab_helmet").fetchSemanticsNode().boundsInRoot
+        val headerBounds = composeTestRule.onNodeWithTag("equipment_slot_header").fetchSemanticsNode().boundsInRoot
+        val gridBounds = composeTestRule.onNodeWithTag("equipment_model_grid").fetchSemanticsNode().boundsInRoot
+        val detailBounds = composeTestRule.onNodeWithTag("equipment_detail_panel").fetchSemanticsNode().boundsInRoot
 
         assertFalse("Slot column must not overlap mech canvas", helmetSlotBounds.overlaps(canvasBounds))
         assertFalse("Mech canvas must not overlap right workspace", canvasBounds.overlaps(panelBounds))
+        assertFalse("Header must not overlap model grid", headerBounds.overlaps(gridBounds))
+        assertFalse("Model grid must not overlap detail panel", gridBounds.overlaps(detailBounds))
         assertTrue("Mech canvas must remain generously sized", canvasBounds.width >= 300f && canvasBounds.height >= 400f)
     }
 }
