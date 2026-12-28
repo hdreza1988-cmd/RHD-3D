@@ -2,6 +2,9 @@
 
 All notable changes to **RHD-3D** are documented here and synchronized with `version.properties`.
 
+## [1.9.0] (Code 17) - 2026-12-28
+- Implement genuine GPU OpenGL ES 3D mech renderer with skeletal kinematics, PBR material shaders, 5-slot equipment meshes, world occlusion, and safe Canvas fallback
+
 ## [1.8.0] (Code 16) - 2026-12-28
 - Rework RHD-3D mech and 5 modular equipment slots with chamfered slab volume, recessed stepped panels, 10-12 sided segmented domes and cylinders, articulated bellows joints, physically grounded multi-material shading, and unified contact shadows
 

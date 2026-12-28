@@ -364,6 +364,7 @@ internal fun ModularGarageView(
                                 onRotateDelta = onRotateDelta,
                                 zoomMultiplier = zoomMultiplier,
                                 fullOutpostView = false,
+                                quality = uiState.settings.qualityPreset,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("mech_hangar_canvas"),

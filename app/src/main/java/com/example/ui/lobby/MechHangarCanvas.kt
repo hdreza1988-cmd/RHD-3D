@@ -4,6 +4,7 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -22,13 +23,14 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import com.example.game.character.CharacterArtwork
 import com.example.game.character.CharacterPose
 import com.example.game.character.FacingDirection8
 import com.example.game.character.LocomotionState
 import com.example.game.character.MechLoadout
+import com.example.game.gpu.MechRenderBridge
 import com.example.game.projection.Projection25D
 import com.example.game.render.RenderCache
+import com.example.game.settings.QualityPreset
 import com.example.ui.theme.TacticalAmber
 import com.example.ui.theme.TacticalCyan
 import kotlin.math.PI
@@ -49,13 +51,18 @@ fun MechHangarCanvas(
     onRotateDelta: (Float) -> Unit,
     zoomMultiplier: Float,
     fullOutpostView: Boolean = true,
+    quality: QualityPreset = QualityPreset.HIGH,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current.density
-    val artwork = remember { CharacterArtwork() }
+    val mechBridge = remember { MechRenderBridge() }
     val projection = remember { Projection25D() }
     val renderCache = remember { RenderCache() }
     val scratchPath = remember { Path() }
+
+    DisposableEffect(mechBridge) {
+        onDispose { mechBridge.release() }
+    }
 
     var breathPhase by remember { mutableFloatStateOf(0f) }
 
@@ -155,12 +162,12 @@ fun MechHangarCanvas(
         val desiredMechHeightPx = (h * targetFrac * zoomMultiplier).coerceIn(68f, h * 0.68f)
         val bayCanvasScale = (desiredMechHeightPx / currentMechHeightPx).coerceIn(0.95f, 3.3f)
 
-        // 5. Render Grounded Shadow + Live Modular 3D Mech with Blinn-Phong PBR lighting
+        // 5. Render Grounded Shadow + Live GPU-Rendered 3D Mech with PBR lighting
         drawIntoCanvas { composeCanvas ->
             val nativeCanvas = composeCanvas.nativeCanvas
             nativeCanvas.save()
             nativeCanvas.scale(bayCanvasScale, bayCanvasScale, pitCx, pitGroundY)
-            artwork.drawShadow(
+            mechBridge.drawShadow(
                 canvas = nativeCanvas,
                 proj = projection,
                 cache = renderCache,
@@ -172,7 +179,7 @@ fun MechHangarCanvas(
                 shadowAlphaScale = 0.88f,
                 loadout = loadout,
             )
-            artwork.drawCharacter(
+            mechBridge.drawMech(
                 canvas = nativeCanvas,
                 proj = projection,
                 cache = renderCache,
@@ -186,6 +193,8 @@ fun MechHangarCanvas(
                 lightTintColor = AndroidColor.rgb(255, 236, 198),
                 nightFactor = 0.04f,
                 loadout = loadout,
+                quality = quality,
+                extraScaleFactor = bayCanvasScale,
             )
             nativeCanvas.restore()
         }

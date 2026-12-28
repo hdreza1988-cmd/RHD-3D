@@ -370,6 +370,66 @@ class CharacterArtwork {
         canvas.restore()
     }
 
+    /**
+     * Draws lightweight ground transition ring, live weapon muzzle blasts, and overhead reload gauge
+     * over a GPU-rendered 3D mech without building any CPU polygon faces.
+     */
+    fun drawEffectsOverlayOnly(
+        canvas: Canvas,
+        proj: Projection25D,
+        cache: RenderCache,
+        worldX: Float,
+        worldY: Float,
+        pose: CharacterPose,
+        nightFactor: Float,
+        loadout: MechLoadout,
+    ) {
+        this.activeNightFactor = nightFactor.coerceIn(0f, 1f)
+        this.originX = worldX
+        this.originY = worldY
+        this.fwdX = cos(pose.facingAngleRad)
+        this.fwdY = sin(pose.facingAngleRad)
+        this.rightX = -this.fwdY
+        this.rightY = this.fwdX
+        this.activeProj = proj
+        this.faceCount = 0
+
+        val scale = proj.scale
+        val effKick = if (pose.fireRecoilKick > 0f) pose.fireRecoilKick else pose.fireRecoil
+        val reload = pose.reloadProgress
+        val reloadBell = if (reload > 0f) sin(reload * PI.toFloat()) else 0f
+        solveSkeleton(
+            pose.bodyBobMeters,
+            pose.torsoLean,
+            pose.torsoTwist,
+            pose.activePoseBlend,
+            effKick,
+            reload,
+            reloadBell,
+            pose,
+            loadout,
+        )
+
+        val fill = cache.fillPaint
+        val stroke = cache.strokePaint
+        val strokeCapBackup = stroke.strokeCap
+        val strokeJoinBackup = stroke.strokeJoin
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeJoin = Paint.Join.ROUND
+
+        val pulse = pose.transitionPulse
+        if (pulse > 0.01f) {
+            drawTransitionGroundRing(canvas, proj, cache, stroke, worldX, worldY, pulse, pose.isActivatingTransition)
+        }
+        drawWeaponEffects(canvas, proj, cache, fill, stroke, scale, effKick, reload, pose, loadout.weaponModel)
+        if (pulse > 0.01f) {
+            drawTransitionRimHighlight(canvas, proj, cache, stroke, scale, pulse, pose.isActivatingTransition, pose.activePoseBlend)
+        }
+
+        stroke.strokeCap = strokeCapBackup
+        stroke.strokeJoin = strokeJoinBackup
+    }
+
     // -------------------------------------------------------------------------
     // Main Mech Entry Point
     // -------------------------------------------------------------------------

@@ -229,6 +229,7 @@ private fun DesertOutpostLobbyView(
             onRotateDelta = onRotateDelta,
             zoomMultiplier = zoomMultiplier,
             fullOutpostView = true,
+            quality = uiState.settings.qualityPreset,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("mech_hangar_canvas"),

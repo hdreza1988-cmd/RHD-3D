@@ -5,9 +5,9 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.RadialGradient
 import android.graphics.Shader
-import com.example.game.character.CharacterArtwork
 import com.example.game.character.CharacterPose
 import com.example.game.character.MechLoadout
+import com.example.game.gpu.MechRenderBridge
 import com.example.game.projection.Projection25D
 import com.example.game.settings.QualityPreset
 import com.example.game.world.DesertWorld
@@ -46,7 +46,7 @@ class WorldRenderer {
     val cache = RenderCache()
     private val groundRenderer = GroundRenderer()
     private val structureRenderer = StructureRenderer()
-    private val characterArtwork = CharacterArtwork()
+    private val mechRenderBridge = MechRenderBridge()
     private val wildlifeRenderer = WildlifeRenderer()
     private val atmosphericPostFx = AtmosphericPostFx()
 
@@ -186,7 +186,7 @@ class WorldRenderer {
             }
         }
 
-        characterArtwork.drawShadow(
+        mechRenderBridge.drawShadow(
             canvas = canvas,
             proj = proj,
             cache = cache,
@@ -218,8 +218,13 @@ class WorldRenderer {
 
         for (entity in drawList) {
             if (!playerDrawn && entity.sortY >= playerY) {
-                characterArtwork.drawCharacter(
-                    canvas, proj, cache, playerX, playerY, playerPose,
+                mechRenderBridge.drawMech(
+                    canvas = canvas,
+                    proj = proj,
+                    cache = cache,
+                    worldX = playerX,
+                    worldY = playerY,
+                    pose = playerPose,
                     silhouetteOnly = false,
                     sunDirX = sunX,
                     sunDirY = sunY,
@@ -227,6 +232,7 @@ class WorldRenderer {
                     lightTintColor = charTint,
                     nightFactor = nightFactor,
                     loadout = mechLoadout,
+                    quality = quality,
                 )
                 playerDrawn = true
             }
@@ -265,8 +271,13 @@ class WorldRenderer {
         }
 
         if (!playerDrawn) {
-            characterArtwork.drawCharacter(
-                canvas, proj, cache, playerX, playerY, playerPose,
+            mechRenderBridge.drawMech(
+                canvas = canvas,
+                proj = proj,
+                cache = cache,
+                worldX = playerX,
+                worldY = playerY,
+                pose = playerPose,
                 silhouetteOnly = false,
                 sunDirX = sunX,
                 sunDirY = sunY,
@@ -274,14 +285,21 @@ class WorldRenderer {
                 lightTintColor = charTint,
                 nightFactor = nightFactor,
                 loadout = mechLoadout,
+                quality = quality,
             )
         }
 
         if (playerOccluded && quality.drawOccludedSilhouette) {
-            characterArtwork.drawCharacter(
-                canvas, proj, cache, playerX, playerY, playerPose,
+            mechRenderBridge.drawMech(
+                canvas = canvas,
+                proj = proj,
+                cache = cache,
+                worldX = playerX,
+                worldY = playerY,
+                pose = playerPose,
                 silhouetteOnly = true,
                 loadout = mechLoadout,
+                quality = quality,
             )
         }
 
@@ -567,5 +585,9 @@ class WorldRenderer {
         canvas.restore()
         fill.shader = null
         fill.alpha = 255
+    }
+
+    fun release() {
+        mechRenderBridge.release()
     }
 }
