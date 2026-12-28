@@ -101,8 +101,17 @@ class CharacterArtwork {
     private val colRarityMythic = Color.parseColor("#FB7185")
 
     private val colSilhouetteTint = Color.argb(136, 232, 168, 52)
-    private val colEdgeSubtle = Color.argb(88, 22, 24, 28)        // Crisp industrial panel seam lines
-    private val colEdgeCrisp = Color.argb(132, 16, 18, 22)        // Heavy tread sole & armored rim borders
+    private val colEdgeSubtle = Color.argb(30, 18, 20, 24)        // Restrained hairline recessed seam only
+    private val colEdgeCrisp = Color.argb(54, 14, 16, 20)         // Subtle mechanical plate border without cartoon ink
+
+    enum class PartMaterial {
+        PAINTED_METAL,
+        EXPOSED_STEEL,
+        RUBBER_GASKET,
+        COMPOSITE_STRUCTURAL,
+        OPTIC_GLASS,
+        EMISSIVE_CORE,
+    }
 
     // Dynamic light direction & tint (updated per draw from DayNightCycle)
     private var sunX = -0.555f
@@ -131,7 +140,7 @@ class CharacterArtwork {
         var edgeWidth = 0f
     }
 
-    private val maxFaces = 4096
+    private val maxFaces = 8192
     private val faces = Array(maxFaces) { PolyFace() }
     private val faceOrder = IntArray(maxFaces)
     private var faceCount = 0
@@ -175,12 +184,18 @@ class CharacterArtwork {
     private val jGunFront = Vec3()
     private val jGunMuzzle = Vec3()
 
-    private val ringAx = FloatArray(10)
-    private val ringAy = FloatArray(10)
-    private val ringAz = FloatArray(10)
-    private val ringBx = FloatArray(10)
-    private val ringBy = FloatArray(10)
-    private val ringBz = FloatArray(10)
+    private val ringAx = FloatArray(16)
+    private val ringAy = FloatArray(16)
+    private val ringAz = FloatArray(16)
+    private val ringBx = FloatArray(16)
+    private val ringBy = FloatArray(16)
+    private val ringBz = FloatArray(16)
+    private val ringCx = FloatArray(16)
+    private val ringCy = FloatArray(16)
+    private val ringCz = FloatArray(16)
+    private val ringDx = FloatArray(16)
+    private val ringDy = FloatArray(16)
+    private val ringDz = FloatArray(16)
     private val tmpBoxX = FloatArray(8)
     private val tmpBoxY = FloatArray(8)
     private val tmpBoxZ = FloatArray(8)
@@ -240,41 +255,42 @@ class CharacterArtwork {
         val rx = proj.widthToPixels(0.55f * armorBroadScale)
         val ry = proj.depthToPixels(0.38f * armorBroadScale)
 
-        // 1. Directional cast shadow reflecting broader industrial mech mass
+        // 1. Cohesive projected directional cast shadow (single continuous tapered silhouette, no detached overlap oval)
         if (drawCastShadow) {
-            val h = 1.98f + loadout.armorPlating.massFactor * 0.14f + pose.bodyBobMeters
-            val tipX = worldX + h * proj.shadowOffsetXPerMeter * 0.86f
-            val tipY = worldY + h * proj.shadowOffsetYPerMeter * 0.86f
+            val hTorso = 1.62f + loadout.armorPlating.massFactor * 0.12f + pose.bodyBobMeters
+            val hTip = 1.98f + loadout.armorPlating.massFactor * 0.14f + pose.bodyBobMeters
+            val midX = worldX + hTorso * proj.shadowOffsetXPerMeter * 0.78f
+            val midY = worldY + hTorso * proj.shadowOffsetYPerMeter * 0.78f
+            val tipX = worldX + hTip * proj.shadowOffsetXPerMeter * 0.84f
+            val tipY = worldY + hTip * proj.shadowOffsetYPerMeter * 0.84f
+            proj.project(midX, midY, 0f, sLeftFootShadow)
             proj.project(tipX, tipY, 0f, sShadowTip)
 
             val dx = sShadowTip.x - sShadowBase.x
             val dy = sShadowTip.y - sShadowBase.y
             val len = hypot(dx, dy).coerceAtLeast(1f)
-            val nx = -dy / len
-            val ny = dx / len
-            val wBase = rx * 0.78f
-            val wTip = rx * 0.64f
+            val ux = dx / len
+            val uy = dy / len
+            val nx = -uy
+            val ny = ux
+            val wBase = rx * 0.64f
+            val wMid = rx * 0.56f
+            val wHead = rx * 0.28f
 
             val path = cache.shadowPath
             path.reset()
             path.moveTo(sShadowBase.x + nx * wBase, sShadowBase.y + ny * wBase)
-            path.lineTo(sShadowTip.x + nx * wTip, sShadowTip.y + ny * wTip)
-            path.lineTo(sShadowTip.x - nx * wTip, sShadowTip.y - ny * wTip)
+            path.lineTo(sLeftFootShadow.x + nx * wMid, sLeftFootShadow.y + ny * wMid)
+            path.lineTo(sShadowTip.x - ux * (wHead * 0.45f) + nx * wHead, sShadowTip.y - uy * (wHead * 0.45f) + ny * wHead)
+            path.lineTo(sShadowTip.x + ux * (wHead * 0.65f), sShadowTip.y + uy * (wHead * 0.65f))
+            path.lineTo(sShadowTip.x - ux * (wHead * 0.45f) - nx * wHead, sShadowTip.y - uy * (wHead * 0.45f) - ny * wHead)
+            path.lineTo(sLeftFootShadow.x - nx * wMid, sLeftFootShadow.y - ny * wMid)
             path.lineTo(sShadowBase.x - nx * wBase, sShadowBase.y - ny * wBase)
             path.close()
 
-            val castAlpha = ((if (drawSoftLayer) 54f else 72f) * shadowAlphaScale).toInt().coerceIn(16, 84)
-            fill.color = Color.argb(castAlpha, 44, 26, 15)
+            val castAlpha = ((if (drawSoftLayer) 42f else 58f) * shadowAlphaScale).toInt().coerceIn(14, 72)
+            fill.color = Color.argb(castAlpha, 38, 22, 13)
             canvas.drawPath(path, fill)
-
-            val capR = rx * 0.66f
-            cache.rectA.set(
-                sShadowTip.x - capR,
-                sShadowTip.y - capR * proj.sinPitch,
-                sShadowTip.x + capR,
-                sShadowTip.y + capR * proj.sinPitch,
-            )
-            canvas.drawOval(cache.rectA, fill)
         }
 
         // 2. Feathered radial ambient occlusion pool under the heavy chassis
@@ -284,22 +300,22 @@ class CharacterArtwork {
                 shader = cache.softShadowRadialShader,
                 cx = sShadowBase.x,
                 cy = sShadowBase.y,
-                rx = rx * 1.42f,
-                ry = ry * 1.38f,
-                alpha = (165f * shadowAlphaScale.coerceIn(0.45f, 1.15f)).toInt().coerceIn(60, 210),
+                rx = rx * 1.38f,
+                ry = ry * 1.32f,
+                alpha = (152f * shadowAlphaScale.coerceIn(0.45f, 1.15f)).toInt().coerceIn(52, 198),
             )
         } else {
-            fill.color = Color.argb(74, 34, 20, 12)
+            fill.color = Color.argb(68, 30, 18, 11)
             cache.rectA.set(
-                sShadowBase.x - rx * 0.90f,
-                sShadowBase.y - ry * 0.88f,
-                sShadowBase.x + rx * 0.90f,
-                sShadowBase.y + ry * 0.88f,
+                sShadowBase.x - rx * 0.88f,
+                sShadowBase.y - ry * 0.84f,
+                sShadowBase.x + rx * 0.88f,
+                sShadowBase.y + ry * 0.84f,
             )
             canvas.drawOval(cache.rectA, fill)
         }
 
-        // 3. Per-foot heavy grounded contact shadows matching exact stride placement & equipped feet shape
+        // 3. Oriented per-foot grounded contact shadows matching exact stride placement & equipped feet silhouette
         val activeBlend = pose.activePoseBlend
         val legSpacing = 0.168f + activeBlend * 0.010f
         val lFootF = pose.leftFootF + 0.036f
@@ -308,38 +324,50 @@ class CharacterArtwork {
         val rFootR = pose.pelvisShiftR * 0.25f + legSpacing
         proj.project(worldX + fwdX * lFootF + rightX * lFootR, worldY + fwdY * lFootF + rightY * lFootR, 0f, sLeftFootShadow)
         proj.project(worldX + fwdX * rFootF + rightX * rFootR, worldY + fwdY * rFootF + rightY * rFootR, 0f, sRightFootShadow)
+        // Compute projected screen-space angle of mech forward axis so elongated boots cast correctly rotated shadows
+        proj.project(worldX + fwdX * (lFootF + 0.15f) + rightX * lFootR, worldY + fwdY * (lFootF + 0.15f) + rightY * lFootR, 0f, sShadowTip)
+        val fdx = sShadowTip.x - sLeftFootShadow.x
+        val fdy = sShadowTip.y - sLeftFootShadow.y
+        val footScreenAngleDeg = kotlin.math.atan2(fdy, fdx) * (180f / PI.toFloat())
 
-        val lSpread = 1f + (1f - pose.leftFootContact) * 0.22f
-        val rSpread = 1f + (1f - pose.rightFootContact) * 0.22f
-        val feetArchScale = when (loadout.equipment.feet?.visualVariant?.archetype) {
+        val lSpread = 1f + (1f - pose.leftFootContact) * 0.20f
+        val rSpread = 1f + (1f - pose.rightFootContact) * 0.20f
+        val feetArch = loadout.equipment.feet?.visualVariant?.archetype
+        val footLenMult = when (feetArch) {
             null -> 0.72f
-            VisualShapeArchetype.AEGIS_SIEGE -> 1.26f
-            VisualShapeArchetype.PHANTOM_RECON -> 0.86f
-            VisualShapeArchetype.SENTINEL_GYRO -> 1.14f
+            VisualShapeArchetype.AEGIS_SIEGE -> 1.18f
+            VisualShapeArchetype.PHANTOM_RECON -> 1.14f
+            VisualShapeArchetype.SENTINEL_GYRO -> 1.05f
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> 1.02f
+        }
+        val footWidMult = when (feetArch) {
+            null -> 0.68f
+            VisualShapeArchetype.AEGIS_SIEGE -> 1.28f
+            VisualShapeArchetype.PHANTOM_RECON -> 0.78f
+            VisualShapeArchetype.SENTINEL_GYRO -> 1.22f
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> 1.00f
         }
-        val footArmorScale = (1f + loadout.armorPlating.massFactor * 0.12f) * feetArchScale
-        val bootRx = proj.widthToPixels(0.194f * footArmorScale)
-        val bootRy = proj.depthToPixels(0.144f * footArmorScale)
-        val lAlpha = ((40f + 68f * pose.leftFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(24, 112)
-        val rAlpha = ((40f + 68f * pose.rightFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(24, 112)
+        val armorScale = 1f + loadout.armorPlating.massFactor * 0.10f
+        val bootRx = proj.widthToPixels(0.195f * armorScale * footLenMult)
+        val bootRy = proj.depthToPixels(0.145f * armorScale * footWidMult)
+        val lAlpha = ((48f + 78f * pose.leftFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(28, 128)
+        val rAlpha = ((48f + 78f * pose.rightFootContact) * shadowAlphaScale.coerceIn(0.45f, 1.1f)).toInt().coerceIn(28, 128)
 
-        fill.color = Color.argb(lAlpha, 28, 16, 10)
-        canvas.drawOval(
-            sLeftFootShadow.x - bootRx * lSpread,
-            sLeftFootShadow.y - bootRy * lSpread,
-            sLeftFootShadow.x + bootRx * lSpread,
-            sLeftFootShadow.y + bootRy * lSpread,
-            fill,
-        )
-        fill.color = Color.argb(rAlpha, 28, 16, 10)
-        canvas.drawOval(
-            sRightFootShadow.x - bootRx * rSpread,
-            sRightFootShadow.y - bootRy * rSpread,
-            sRightFootShadow.x + bootRx * rSpread,
-            sRightFootShadow.y + bootRy * rSpread,
-            fill,
-        )
+        canvas.save()
+        canvas.translate(sLeftFootShadow.x, sLeftFootShadow.y)
+        canvas.rotate(footScreenAngleDeg)
+        fill.color = Color.argb(lAlpha, 24, 14, 9)
+        cache.rectA.set(-bootRx * lSpread, -bootRy * lSpread, bootRx * lSpread, bootRy * lSpread)
+        canvas.drawOval(cache.rectA, fill)
+        canvas.restore()
+
+        canvas.save()
+        canvas.translate(sRightFootShadow.x, sRightFootShadow.y)
+        canvas.rotate(footScreenAngleDeg)
+        fill.color = Color.argb(rAlpha, 24, 14, 9)
+        cache.rectA.set(-bootRx * rSpread, -bootRy * rSpread, bootRx * rSpread, bootRy * rSpread)
+        canvas.drawOval(cache.rectA, fill)
+        canvas.restore()
     }
 
     // -------------------------------------------------------------------------
@@ -421,7 +449,7 @@ class CharacterArtwork {
         buildMechLegsAndFeet(pose, loadout.armorPlating, eq.legs, eq.feet)
         buildMechTorsoAndShoulders(twist, lean, bob, activeBlend, pose, loadout.armorPlating, eq.core, eq.arms)
         buildRearPowerHousing(twist, lean, bob, pose, loadout.armorPlating, eq.core)
-        buildMechArmsAndAttachments(reloadBell, reload, loadout.armAttachment, eq.arms)
+        buildMechArmsAndAttachments(reloadBell, reload, loadout.armAttachment, loadout.armorPlating, eq.arms)
         buildSensorHeadAndRollCage(lean, bob, activeBlend, pose, loadout.armorPlating, eq.helmet)
         buildCosmeticSilhouetteAndPanels(twist, lean, bob, pose, loadout.armorPlating, activeCosmetic)
         buildEquippedRightWeapon(effKick, reload, loadout.weaponModel)
@@ -429,9 +457,13 @@ class CharacterArtwork {
         // 2. Sort visible faces strictly back-to-front by exact orthographic camera depth
         sortFaces()
 
-        // 3. Rasterize sorted armored facets with crisp panel seams & anti-crack fill strokes
+        // 3. Rasterize sorted armored facets with single-pass FILL_AND_STROKE anti-crack seams (halves drawPath overhead)
         val path = cache.pathA
-        val seamStrokeW = (0.010f * scale).coerceIn(0.60f, 1.00f)
+        val seamStrokeW = (0.0065f * scale).coerceIn(0.36f, 0.72f)
+        fill.style = Paint.Style.FILL_AND_STROKE
+        fill.strokeCap = Paint.Cap.ROUND
+        fill.strokeJoin = Paint.Join.ROUND
+        fill.strokeWidth = seamStrokeW
         for (idx in 0 until faceCount) {
             val f = faces[faceOrder[idx]]
             path.reset()
@@ -446,41 +478,29 @@ class CharacterArtwork {
             fill.color = f.fillColor
             canvas.drawPath(path, fill)
 
-            stroke.color = f.fillColor
-            stroke.strokeWidth = seamStrokeW
-            canvas.drawPath(path, stroke)
-
             if (f.edgeWidth > 0f) {
                 stroke.color = f.edgeColor
                 stroke.strokeWidth = f.edgeWidth
                 canvas.drawPath(path, stroke)
             }
         }
+        fill.style = Paint.Style.FILL
 
-        // 4. Subtle radial visor & chest core optic aura (especially striking at twilight/night)
-        val opticBloomAlpha = (24 + (activeNightFactor * 72f).toInt()).coerceIn(18, 96)
-        val visorFacingScale = (0.55f + 0.45f * (-fwdY * 0.5f + 0.5f)).coerceIn(0.35f, 1.0f)
-        val opticShader = cache.getOrCreateGlowShader(colOpticAmber)
-        projJointScreen(jHead, sHeadTop)
-        cache.drawRadialShaderEllipse(
-            canvas = canvas,
-            shader = opticShader,
-            cx = sHeadTop.x + fwdX * 0.08f * scale,
-            cy = sHeadTop.y + fwdY * 0.08f * proj.sinPitch * scale,
-            rx = 0.24f * scale,
-            ry = 0.18f * scale,
-            alpha = (opticBloomAlpha * visorFacingScale).toInt(),
-        )
-        projJointScreen(jChest, sShoulderCenter)
-        cache.drawRadialShaderEllipse(
-            canvas = canvas,
-            shader = cache.getOrCreateGlowShader(colStatusCyan),
-            cx = sShoulderCenter.x + fwdX * 0.10f * scale,
-            cy = sShoulderCenter.y + fwdY * 0.10f * proj.sinPitch * scale,
-            rx = 0.20f * scale,
-            ry = 0.16f * scale,
-            alpha = (opticBloomAlpha * 0.85f).toInt(),
-        )
+        // 4. Minimal recessed optic glint only under deep darkness (no daylight/plastic wash blobs)
+        if (activeNightFactor > 0.45f) {
+            val nightGlowAlpha = ((activeNightFactor - 0.45f) / 0.55f * 32f).toInt().coerceIn(0, 34)
+            val visorFacingScale = (0.45f + 0.55f * (-fwdY * 0.5f + 0.5f)).coerceIn(0.25f, 1.0f)
+            projJointScreen(jHead, sHeadTop)
+            cache.drawRadialShaderEllipse(
+                canvas = canvas,
+                shader = cache.getOrCreateGlowShader(colOpticAmber),
+                cx = sHeadTop.x + fwdX * 0.11f * scale,
+                cy = sHeadTop.y + fwdY * 0.11f * proj.sinPitch * scale,
+                rx = 0.14f * scale,
+                ry = 0.10f * scale,
+                alpha = (nightGlowAlpha * visorFacingScale).toInt(),
+            )
+        }
 
         // 5. Weapon-specific muzzle blast & overhead reload progress arc
         drawWeaponEffects(canvas, proj, cache, fill, stroke, scale, effKick, reload, pose, loadout.weaponModel)
@@ -817,279 +837,286 @@ class CharacterArtwork {
         val legsTier = legsItem?.rarity?.visualTier ?: 0
         val legsRarityCol = rarityTrimColor(legsItem)
 
-        // 1. Heavy charcoal rotary hip actuator drum
-        emitTaperedPrism(
-            hip.f, hip.r - sideSign * 0.055f, hip.z,
-            hip.f, hip.r + sideSign * 0.068f, hip.z,
-            0.078f, 0.078f,
-            0.072f, 0.072f,
-            6, colCharcoal, 0.92f, edgeSubtle, 0.002f, capStart = true, capEnd = true,
+        // 1. Machined rotary hip axle drum + rubber socket bellows bridging hip to femur
+        emitCylinderSegmented(
+            hip.f, hip.r - sideSign * 0.064f, hip.z,
+            hip.f, hip.r + sideSign * 0.070f, hip.z,
+            0.076f, 0.074f,
+            colCharcoal, 0.90f, sides = 12, collarBevel = true, material = PartMaterial.COMPOSITE_STRUCTURAL,
+        )
+        emitCylinderSegmented(
+            hip.f, hip.r - sideSign * 0.072f, hip.z,
+            hip.f, hip.r + sideSign * 0.076f, hip.z,
+            0.038f, 0.038f,
+            colSteel, 1.02f, depthBias = 0.002f, sides = 10, collarBevel = true, material = PartMaterial.EXPOSED_STEEL,
         )
 
-        // 2. Inner brushed-silver hydraulic femur strut + rear actuator rod
-        emitTaperedPrism(
-            hip.f, hip.r, hip.z - 0.01f,
-            knee.f, knee.r, knee.z + 0.01f,
-            0.060f, 0.058f,
-            0.052f, 0.050f,
-            6, colCharcoalDark, 0.90f, edgeNone, 0f, capStart = false, capEnd = false,
-        )
-        emitTaperedPrism(
-            hip.f - 0.048f, hip.r + sideSign * 0.036f, hip.z - 0.03f,
-            knee.f - 0.045f, knee.r + sideSign * 0.032f, knee.z + 0.03f,
-            0.020f, 0.020f,
-            0.016f, 0.016f,
-            4, colSteel, 1.02f, edgeNone, 0.002f, capStart = true, capEnd = true,
-        )
-
-        // 3. Modular Thigh & Knee & Lower Leg Geometry
         val thMidAF = hip.f + (knee.f - hip.f) * 0.14f
         val thMidAR = hip.r + (knee.r - hip.r) * 0.14f
         val thMidAZ = hip.z + (knee.z - hip.z) * 0.14f
-        val thMidBF = hip.f + (knee.f - hip.f) * 0.80f
-        val thMidBR = hip.r + (knee.r - hip.r) * 0.80f
-        val thMidBZ = hip.z + (knee.z - hip.z) * 0.80f
+        val thMidBF = hip.f + (knee.f - hip.f) * 0.82f
+        val thMidBR = hip.r + (knee.r - hip.r) * 0.82f
+        val thMidBZ = hip.z + (knee.z - hip.z) * 0.82f
         val thMidF = (thMidAF + thMidBF) * 0.5f
         val thMidR = (thMidAR + thMidBR) * 0.5f
         val thMidZ = (thMidAZ + thMidBZ) * 0.5f
 
-        val grAF = knee.f + (ankle.f - knee.f) * 0.18f
-        val grAZ = knee.z + (ankle.z - knee.z) * 0.18f
+        val grAF = knee.f + (ankle.f - knee.f) * 0.16f
+        val grAR = knee.r + (ankle.r - knee.r) * 0.16f
+        val grAZ = knee.z + (ankle.z - knee.z) * 0.16f
         val grBF = knee.f + (ankle.f - knee.f) * 0.84f
+        val grBR = knee.r + (ankle.r - knee.r) * 0.84f
         val grBZ = knee.z + (ankle.z - knee.z) * 0.84f
 
-        // Base shin hydraulic core
-        emitTaperedPrism(
+        // 2. Rubber actuator bellows + inner femur & tibia structural cores + rear steel damper pistons
+        emitBellowsJoint(
+            hip.f, hip.r, hip.z - 0.01f,
+            thMidAF + (knee.f - hip.f) * 0.05f, thMidAR, thMidAZ,
+            radius = 0.062f, ribs = 3, ao = 0.84f,
+        )
+        emitCylinderSegmented(
+            hip.f, hip.r, hip.z - 0.01f,
+            knee.f, knee.r, knee.z + 0.01f,
+            0.058f, 0.050f,
+            colCharcoalDark, 0.88f, sides = 10, collarBevel = false, material = PartMaterial.COMPOSITE_STRUCTURAL,
+        )
+        emitCylinderSegmented(
+            hip.f - 0.048f, hip.r + sideSign * 0.036f, hip.z - 0.03f,
+            knee.f - 0.045f, knee.r + sideSign * 0.032f, knee.z + 0.03f,
+            0.019f, 0.016f,
+            colSteelBright, 1.04f, depthBias = 0.002f, sides = 10, collarBevel = true, material = PartMaterial.EXPOSED_STEEL,
+        )
+        emitBellowsJoint(
+            thMidBF, thMidBR, thMidBZ,
+            knee.f, knee.r, knee.z + 0.015f,
+            radius = 0.056f, ribs = 2, ao = 0.84f,
+        )
+        emitCylinderSegmented(
             knee.f, knee.r, knee.z - 0.01f,
             ankle.f, ankle.r, ankle.z + 0.02f,
-            0.054f, 0.052f,
-            0.046f, 0.044f,
-            6, colCharcoalDark, 0.90f, edgeNone, 0f, capStart = false, capEnd = false,
+            0.052f, 0.044f,
+            colCharcoalDark, 0.88f, sides = 10, collarBevel = false, material = PartMaterial.COMPOSITE_STRUCTURAL,
+        )
+        emitBellowsJoint(
+            knee.f, knee.r, knee.z - 0.015f,
+            grAF, grAR, grAZ,
+            radius = 0.054f, ribs = 2, ao = 0.84f,
         )
 
-        // Knee mechanical axle housing
-        emitTaperedPrism(
-            knee.f, knee.r - sideSign * 0.082f, knee.z,
-            knee.f, knee.r + sideSign * 0.082f, knee.z,
+        // 3. Machined twin-clevis knee hinge drum + exposed steel axle pin
+        emitCylinderSegmented(
+            knee.f, knee.r - sideSign * 0.084f, knee.z,
+            knee.f, knee.r + sideSign * 0.084f, knee.z,
             0.068f, 0.068f,
-            0.068f, 0.068f,
-            6, colCharcoal, 0.94f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+            colCharcoal, 0.92f, depthBias = 0.003f, sides = 12, collarBevel = true, material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
-        emitTaperedPrism(
-            knee.f, knee.r - sideSign * 0.090f, knee.z,
-            knee.f, knee.r + sideSign * 0.090f, knee.z,
+        emitCylinderSegmented(
+            knee.f, knee.r - sideSign * 0.094f, knee.z,
+            knee.f, knee.r + sideSign * 0.094f, knee.z,
             0.036f, 0.036f,
-            0.036f, 0.036f,
-            6, colSteelBright, 1.04f, edgeSubtle, 0.006f, capStart = true, capEnd = true,
+            colSteelBright, 1.05f, depthBias = 0.005f, sides = 12, collarBevel = true, material = PartMaterial.EXPOSED_STEEL,
         )
 
         when (legsArch) {
             null -> {
-                // Unequipped bare hydraulic skeleton: exposed silver twin damper tubes only
-                emitTaperedPrism(
+                // Unequipped bare hydraulic skeleton: exposed twin steel damper tubes + structural hip clevis
+                emitCylinderSegmented(
                     hip.f + 0.025f, hip.r, hip.z - 0.05f,
                     knee.f + 0.020f, knee.r, knee.z + 0.04f,
-                    0.018f, 0.018f,
-                    0.015f, 0.015f,
-                    4, colSteel, 1.01f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+                    0.018f, 0.015f,
+                    colSteel, 1.02f, depthBias = 0.003f, sides = 10, collarBevel = true, material = PartMaterial.EXPOSED_STEEL,
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
-                val thScale = 1f + armor.massFactor * 0.18f
+                val thScale = 1f + armor.massFactor * 0.16f
                 emitTaperedPrism(
                     thMidAF, thMidAR, thMidAZ,
                     thMidBF, thMidBR, thMidBZ,
-                    0.116f * thScale, 0.106f * thScale,
-                    0.094f * thScale, 0.088f * thScale,
-                    4, legsPri, 0.99f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+                    0.112f * thScale, 0.104f * thScale,
+                    0.094f * thScale, 0.086f * thScale,
+                    8, legsPri, 0.98f, edgeNone, 0.003f, capStart = true, capEnd = true, material = PartMaterial.PAINTED_METAL,
                 )
-                emitOrientedBoxLocal(
-                    thMidF, thMidR + sideSign * (0.096f + armor.massFactor * 0.022f), thMidZ,
-                    0.056f + armor.massFactor * 0.018f, 0.018f + armor.massFactor * 0.012f, 0.072f + armor.massFactor * 0.022f,
-                    0.050f + armor.massFactor * 0.016f, 0.016f + armor.massFactor * 0.010f,
-                    colCharcoalPanel, 0.97f, edgeCrisp, 0.006f,
+                // Stepped outer thigh armor slab inside dark composite channel
+                emitSteppedArmorPlate(
+                    thMidF, thMidR + sideSign * (0.096f + armor.massFactor * 0.020f), thMidZ,
+                    0.056f + armor.massFactor * 0.016f, 0.018f + armor.massFactor * 0.010f, 0.072f + armor.massFactor * 0.020f,
+                    colCharcoalPanel, colCharcoalDark, ao = 0.95f, depthBias = 0.006f, plateMat = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                // Classic angled knee guard
-                emitOrientedBoxLocal(
-                    knee.f + 0.064f + armor.massFactor * 0.016f, knee.r, knee.z + 0.008f,
-                    0.036f + armor.massFactor * 0.014f, 0.068f + armor.massFactor * 0.018f, 0.064f + armor.massFactor * 0.016f,
-                    0.028f + armor.massFactor * 0.010f, 0.056f + armor.massFactor * 0.014f,
-                    legsHi, 1.03f, edgeCrisp, 0.008f,
+                // Chamfered industrial knee armor block
+                emitChamferedOrientedBox(
+                    knee.f + 0.064f + armor.massFactor * 0.014f, knee.r, knee.z + 0.008f,
+                    0.036f + armor.massFactor * 0.012f, 0.068f + armor.massFactor * 0.016f, 0.062f + armor.massFactor * 0.014f,
+                    0.028f + armor.massFactor * 0.009f, 0.056f + armor.massFactor * 0.012f,
+                    legsHi, 1.03f, edgeSubtle, 0.008f, material = PartMaterial.PAINTED_METAL,
                 )
-                // Classic armored shin greaves
-                val shinScale = 1f + armor.massFactor * 0.22f
+                // Contoured 8-sided composite shin + stepped chamfered painted greave
+                val shinScale = 1f + armor.massFactor * 0.20f
                 emitTaperedPrism(
                     grAF, knee.r, grAZ,
                     grBF, ankle.r, grBZ,
                     0.088f * shinScale, 0.084f * shinScale,
                     0.072f * shinScale, 0.068f * shinScale,
-                    4, colCharcoalPanel, 0.97f, edgeCrisp, 0.003f, capStart = true, capEnd = true,
+                    8, colCharcoalPanel, 0.94f, edgeNone, 0.003f, capStart = true, capEnd = true, material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitOrientedBoxLocal(
+                emitSteppedArmorPlate(
                     (grAF + grBF) * 0.5f + 0.052f, ankle.r, (grAZ + grBZ) * 0.5f + 0.01f,
-                    0.024f, 0.056f, 0.092f,
-                    0.020f, 0.048f,
-                    legsPri, 0.99f, edgeSubtle, 0.006f,
+                    0.024f, 0.058f, 0.094f,
+                    legsPri, colCharcoalDark, ao = 1.00f, depthBias = 0.006f, plateMat = PartMaterial.PAINTED_METAL,
                 )
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
-                // Wide flared thigh tasset skirts + heavy bulk thigh armor
+                // Chamfered heavy thigh armor + stepped outer tasset flank shield
                 emitTaperedPrism(
                     thMidAF, thMidAR, thMidAZ,
                     thMidBF, thMidBR, thMidBZ,
-                    0.138f, 0.132f,
-                    0.118f, 0.114f,
-                    4, legsPri, 0.98f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+                    0.134f, 0.128f,
+                    0.116f, 0.112f,
+                    8, legsPri, 0.97f, edgeNone, 0.004f, capStart = true, capEnd = true, material = PartMaterial.PAINTED_METAL,
                 )
-                emitOrientedBoxLocal(
-                    thMidF + 0.012f, thMidR + sideSign * 0.138f, thMidZ + 0.016f,
+                emitSteppedArmorPlate(
+                    thMidF + 0.012f, thMidR + sideSign * 0.136f, thMidZ + 0.014f,
                     0.072f, 0.024f, 0.106f,
-                    0.062f, 0.018f,
-                    legsHi, 1.02f, edgeCrisp, 0.008f,
+                    legsHi, colCharcoalDark, ao = 1.02f, depthBias = 0.008f, plateMat = PartMaterial.PAINTED_METAL,
                 )
-                // Heavy protruding wedge siege knee ram shield
-                emitFrustumBox(
-                    knee.f + 0.036f, knee.f + 0.128f,
+                // Chamfered heavy wedge siege knee ram shield + hazard center plate
+                emitChamferedBox(
+                    knee.f + 0.036f, knee.f + 0.126f,
                     knee.r - 0.092f, knee.r + 0.092f,
-                    knee.z - 0.078f, knee.z + 0.086f,
+                    knee.z - 0.076f, knee.z + 0.084f,
                     knee.f + 0.046f, knee.f + 0.102f,
                     knee.r - 0.074f, knee.r + 0.074f,
-                    legsPri, 1.03f, edgeCrisp, 0.009f,
+                    legsPri, 1.02f, edgeSubtle, 0.009f, cornerChamfer = 0.022f, bevelZ = 0.024f, material = PartMaterial.PAINTED_METAL,
                 )
-                emitOrientedBoxLocal(
-                    knee.f + 0.126f, knee.r, knee.z + 0.004f,
-                    0.014f, 0.056f, 0.054f,
-                    0.010f, 0.048f,
-                    legsAcc, 1.04f, edgeCrisp, 0.011f,
+                emitSteppedArmorPlate(
+                    knee.f + 0.124f, knee.r, knee.z + 0.004f,
+                    0.012f, 0.056f, 0.052f,
+                    legsAcc, colCharcoalDark, ao = 1.03f, depthBias = 0.011f, plateMat = PartMaterial.PAINTED_METAL,
                 )
-                // Thick armored pillar shin greaves + outer flank armor slabs
+                // Broad beveled pillar greaves + stepped outer bumper slabs
                 emitTaperedPrism(
                     grAF, knee.r, grAZ,
                     grBF, ankle.r, grBZ,
-                    0.112f, 0.108f,
-                    0.102f, 0.098f,
-                    4, legsPri, 0.98f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+                    0.110f, 0.106f,
+                    0.100f, 0.096f,
+                    8, legsPri, 0.97f, edgeNone, 0.004f, capStart = true, capEnd = true, material = PartMaterial.PAINTED_METAL,
                 )
-                emitOrientedBoxLocal(
+                emitSteppedArmorPlate(
                     (grAF + grBF) * 0.5f, ankle.r + sideSign * 0.108f, (grAZ + grBZ) * 0.5f,
-                    0.062f, 0.022f, 0.108f,
-                    0.054f, 0.016f,
-                    legsHi, 1.01f, edgeCrisp, 0.008f,
+                    0.062f, 0.022f, 0.106f,
+                    legsHi, colCharcoalDark, ao = 1.00f, depthBias = 0.008f, plateMat = PartMaterial.PAINTED_METAL,
                 )
             }
             VisualShapeArchetype.PHANTOM_RECON -> {
-                // Cutaway slim thigh cowl exposing twin chrome actuator pistons
+                // Sculpted 10-sided stealth thigh + exposed chrome twin hydraulic damper pistons
                 emitTaperedPrism(
                     thMidAF, thMidAR, thMidAZ,
                     thMidBF, thMidBR, thMidBZ,
-                    0.084f, 0.074f,
-                    0.068f, 0.062f,
-                    6, legsPri, 0.98f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+                    0.082f, 0.074f,
+                    0.066f, 0.060f,
+                    10, legsPri, 0.98f, edgeNone, 0.003f, capStart = true, capEnd = true, material = PartMaterial.PAINTED_METAL,
                 )
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     hip.f + 0.042f, hip.r + sideSign * 0.042f, hip.z - 0.04f,
                     knee.f + 0.036f, knee.r + sideSign * 0.038f, knee.z + 0.04f,
-                    0.018f, 0.018f,
-                    0.015f, 0.015f,
-                    4, colSteelBright, 1.05f, edgeNone, 0.005f, capStart = true, capEnd = true,
+                    0.017f, 0.015f,
+                    colSteelBright, 1.05f, depthBias = 0.005f, sides = 10, collarBevel = true, material = PartMaterial.EXPOSED_STEEL,
                 )
-                // Sharp upward-swept aerodynamic knee blade fin
+                // Multi-faceted swept knee blade fin
                 emitTaperedPrism(
                     knee.f + 0.035f, knee.r, knee.z - 0.018f,
-                    knee.f + 0.132f, knee.r, knee.z + 0.102f,
+                    knee.f + 0.130f, knee.r, knee.z + 0.100f,
                     0.038f, 0.028f,
-                    0.014f, 0.012f,
-                    4, legsPri, 1.04f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                    0.016f, 0.012f,
+                    8, legsPri, 1.03f, edgeNone, 0.010f, capStart = true, capEnd = true, material = PartMaterial.PAINTED_METAL,
                 )
-                // Slim sprint calf strut with swept rear vent fin
                 emitTaperedPrism(
                     grAF, knee.r, grAZ,
                     grBF, ankle.r, grBZ,
                     0.068f, 0.062f,
                     0.052f, 0.048f,
-                    6, legsPri, 0.99f, edgeSubtle, 0.004f, capStart = true, capEnd = true,
+                    10, legsPri, 0.99f, edgeNone, 0.004f, capStart = true, capEnd = true, material = PartMaterial.PAINTED_METAL,
                 )
                 emitTaperedPrism(
                     grAF - 0.038f, knee.r, grAZ + 0.02f,
                     grAF - 0.088f, knee.r, grAZ - 0.09f,
-                    0.022f, 0.014f,
+                    0.020f, 0.014f,
                     0.010f, 0.008f,
-                    4, legsAcc, 1.08f, edgeNone, 0.008f, capStart = true, capEnd = true, emissive = true,
+                    6, legsAcc, 1.06f, edgeNone, 0.008f, capStart = true, capEnd = true, emissive = true,
                 )
             }
             VisualShapeArchetype.SENTINEL_GYRO -> {
-                // Layered chevron thigh armor + outer canister cell
+                // Smooth 10-sided thigh + 10-sided outer energy cell cylinder with steel caps
                 emitTaperedPrism(
                     thMidAF, thMidAR, thMidAZ,
                     thMidBF, thMidBR, thMidBZ,
-                    0.108f, 0.098f,
-                    0.086f, 0.080f,
-                    6, legsPri, 1.00f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+                    0.106f, 0.096f,
+                    0.084f, 0.078f,
+                    10, legsPri, 1.00f, edgeNone, 0.003f, capStart = true, capEnd = true, material = PartMaterial.PAINTED_METAL,
                 )
-                emitTaperedPrism(
-                    thMidF - 0.01f, thMidR + sideSign * 0.098f, thMidZ + 0.05f,
-                    thMidF - 0.01f, thMidR + sideSign * 0.098f, thMidZ - 0.06f,
-                    0.028f, 0.028f,
-                    0.026f, 0.026f,
-                    6, legsAcc, 1.08f, edgeSubtle, 0.007f, capStart = true, capEnd = true, emissive = true,
+                emitCylinderSegmented(
+                    thMidF - 0.01f, thMidR + sideSign * 0.098f, thMidZ + 0.052f,
+                    thMidF - 0.01f, thMidR + sideSign * 0.098f, thMidZ - 0.062f,
+                    0.029f, 0.028f,
+                    colSteel, 1.02f, depthBias = 0.006f, sides = 10, collarBevel = true, material = PartMaterial.EXPOSED_STEEL,
                 )
-                // Double-ringed gimbal knee housing with glowing emerald axle core
-                emitTaperedPrism(
+                emitCylinderSegmented(
+                    thMidF - 0.01f, thMidR + sideSign * 0.098f, thMidZ + 0.032f,
+                    thMidF - 0.01f, thMidR + sideSign * 0.098f, thMidZ - 0.042f,
+                    0.031f, 0.030f,
+                    legsAcc, 1.06f, depthBias = 0.007f, sides = 10, collarBevel = false, material = PartMaterial.EMISSIVE_CORE,
+                )
+                // Double-ringed 12-sided gimbal knee drum + emerald core hub + beveled knee cap
+                emitCylinderSegmented(
                     knee.f, knee.r - sideSign * 0.102f, knee.z,
                     knee.f, knee.r + sideSign * 0.102f, knee.z,
-                    0.024f, 0.024f,
-                    0.024f, 0.024f,
-                    6, legsAcc, 1.10f, edgeNone, 0.008f, capStart = true, capEnd = true, emissive = true,
+                    0.025f, 0.025f,
+                    legsAcc, 1.06f, depthBias = 0.008f, sides = 12, collarBevel = false, material = PartMaterial.EMISSIVE_CORE,
                 )
-                emitTaperedPrism(
-                    knee.f + 0.045f, knee.r, knee.z - 0.03f,
-                    knee.f + 0.088f, knee.r, knee.z + 0.05f,
+                emitBeveledDome(
+                    knee.f + 0.044f, knee.r, knee.z - 0.024f,
+                    knee.f + 0.092f, knee.r, knee.z + 0.042f,
                     0.044f, 0.058f,
-                    0.034f, 0.048f,
-                    6, legsHi, 1.02f, edgeCrisp, 0.009f, capStart = true, capEnd = true,
+                    legsHi, 1.02f, depthBias = 0.009f, sides = 10, material = PartMaterial.PAINTED_METAL,
                 )
-                // Hexagonal shin greave + twin rear shock absorbers
+                // Rounded 10-sided shin greave + twin exposed steel shock absorbers
                 emitTaperedPrism(
                     grAF, knee.r, grAZ,
                     grBF, ankle.r, grBZ,
                     0.084f, 0.080f,
                     0.070f, 0.066f,
-                    6, legsPri, 0.99f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+                    10, legsPri, 0.99f, edgeNone, 0.004f, capStart = true, capEnd = true, material = PartMaterial.PAINTED_METAL,
                 )
                 for (rSign in -1..1 step 2) {
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         knee.f - 0.058f, knee.r + rSign * 0.034f, knee.z - 0.02f,
                         ankle.f - 0.054f, ankle.r + rSign * 0.030f, ankle.z + 0.04f,
-                        0.018f, 0.018f,
-                        0.016f, 0.016f,
-                        4, colSteelBright, 1.03f, edgeNone, 0.005f, capStart = true, capEnd = true,
+                        0.017f, 0.016f,
+                        colSteelBright, 1.03f, depthBias = 0.005f, sides = 10, collarBevel = true, material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
             }
         }
 
-        // Rear silver calf hydraulic piston rod (all except Sentinel which adds twin shocks)
+        // Rear steel calf hydraulic piston (all except Sentinel which already mounts twin shocks)
         if (legsArch != VisualShapeArchetype.SENTINEL_GYRO) {
-            emitTaperedPrism(
+            emitCylinderSegmented(
                 knee.f - 0.058f, knee.r, knee.z - 0.03f,
                 ankle.f - 0.052f, ankle.r, ankle.z + 0.04f,
-                0.020f, 0.020f,
-                0.018f, 0.018f,
-                4, colSteel, 1.02f, edgeNone, 0.003f, capStart = true, capEnd = true,
+                0.020f, 0.018f,
+                colSteelBright, 1.02f, depthBias = 0.003f, sides = 10, collarBevel = true, material = PartMaterial.EXPOSED_STEEL,
             )
         }
 
-        // Higher-rarity visual trim on legs (Rare+ metallic inlay, Legendary+ glowing knee crest)
         if (legsTier >= 3) {
-            emitOrientedBoxLocal(
-                thMidF + 0.068f, thMidR + sideSign * 0.058f, thMidZ,
-                0.016f, 0.018f, 0.055f,
-                0.014f, 0.014f,
-                legsRarityCol, 1.08f, edgeNone, 0.010f, emissive = legsTier >= 5,
+            emitSteppedArmorPlate(
+                thMidF + 0.066f, thMidR + sideSign * 0.058f, thMidZ,
+                0.014f, 0.018f, 0.052f,
+                legsRarityCol, colCharcoalDark, ao = 1.04f, depthBias = 0.010f,
+                plateMat = if (legsTier >= 5) PartMaterial.EMISSIVE_CORE else PartMaterial.EXPOSED_STEEL,
             )
         }
 
-        // 4. Articulated Ankle Drum + Modular Grounded Feet Geometry
+        // 4. Sealed Ankle Rubber Gaiter, Exposed Steel Rotary Hub & Vulcanized Multi-Material Feet
         val feetArch = feetItem?.visualVariant?.archetype
         val feetPri = setPrimaryColor(feetItem, armor)
         val feetHi = setHighlightColor(feetItem, armor)
@@ -1104,132 +1131,132 @@ class CharacterArtwork {
         val heelSoleZ = bootBaseZ + heelLift
         val toeSlopeDelta = toeLift - heelLift
 
-        // Metallic silver rotary ankle joint drum
-        emitTaperedPrism(
-            ankle.f, ankle.r - sideSign * 0.076f, ankle.z + 0.015f,
-            ankle.f, ankle.r + sideSign * 0.076f, ankle.z + 0.015f,
+        emitBellowsJoint(
+            grBF, ankle.r, ankle.z + 0.055f,
+            ankle.f, ankle.r, ankle.z + 0.012f,
+            radius = 0.054f, ribs = 2, ao = 0.85f,
+        )
+        emitCylinderSegmented(
+            ankle.f, ankle.r - sideSign * 0.078f, ankle.z + 0.015f,
+            ankle.f, ankle.r + sideSign * 0.078f, ankle.z + 0.015f,
             0.044f, 0.044f,
-            0.044f, 0.044f,
-            6, colSteel, 1.03f, edgeSubtle, 0.006f, capStart = true, capEnd = true,
+            colSteelBright, 1.03f, depthBias = 0.006f, sides = 12, collarBevel = true, material = PartMaterial.EXPOSED_STEEL,
         )
 
         when (feetArch) {
             null -> {
-                // Bare minimalist steel peg skid
-                emitFrustumBox(
+                emitChamferedBox(
                     ankle.f - 0.075f, ankle.f + 0.115f,
                     ankle.r - 0.056f, ankle.r + 0.056f,
                     heelSoleZ, heelSoleZ + 0.042f,
                     ankle.f - 0.060f, ankle.f + 0.092f,
                     ankle.r - 0.048f, ankle.r + 0.048f,
-                    colSteelDark, 0.94f, edgeCrisp, 0.004f,
-                    topExtraZ = toeSlopeDelta,
+                    colSteelDark, 0.94f, edgeSubtle, 0.004f,
+                    topExtraZ = toeSlopeDelta, material = PartMaterial.EXPOSED_STEEL,
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
                 val heelF = ankle.f - 0.105f
                 val toeF = ankle.f + 0.180f
-                emitFrustumBox(
+                // Matte vulcanized rubber tread sole
+                emitChamferedBox(
                     heelF, toeF,
                     ankle.r - 0.096f, ankle.r + 0.096f,
-                    heelSoleZ, heelSoleZ + 0.054f,
+                    heelSoleZ, heelSoleZ + 0.052f,
                     heelF + 0.006f, toeF - 0.004f,
                     ankle.r - 0.092f, ankle.r + 0.092f,
-                    colCharcoalDark, 0.88f, edgeCrisp, 0.004f,
-                    topExtraZ = toeSlopeDelta,
+                    colCharcoalDark, 0.84f, edgeCrisp, 0.004f,
+                    topExtraZ = toeSlopeDelta, material = PartMaterial.RUBBER_GASKET,
                 )
-                emitFrustumBox(
+                // Machined steel midsole rim
+                emitChamferedBox(
                     heelF + 0.008f, toeF - 0.008f,
                     ankle.r - 0.088f, ankle.r + 0.088f,
-                    heelSoleZ + 0.052f, heelSoleZ + 0.070f,
+                    heelSoleZ + 0.050f, heelSoleZ + 0.070f,
                     heelF + 0.010f, toeF - 0.010f,
                     ankle.r - 0.084f, ankle.r + 0.084f,
-                    colSteelDark, 0.96f, edgeSubtle, 0.005f,
-                    topExtraZ = toeSlopeDelta * 0.90f,
+                    colSteel, 0.98f, edgeNone, 0.005f,
+                    topExtraZ = toeSlopeDelta * 0.90f, material = PartMaterial.EXPOSED_STEEL,
                 )
-                emitFrustumBox(
+                // Chamfered painted armored instep + toe bumper
+                emitChamferedBox(
                     heelF + 0.012f, toeF - 0.045f,
                     ankle.r - 0.078f, ankle.r + 0.078f,
                     heelSoleZ + 0.068f, ankle.z + 0.022f + heelLift * 0.35f,
                     heelF + 0.022f, ankle.f + 0.078f,
                     ankle.r - 0.066f, ankle.r + 0.066f,
-                    feetPri, 0.99f, edgeSubtle, 0.006f,
-                    topExtraZ = toeSlopeDelta * 0.60f,
+                    feetPri, 1.00f, edgeSubtle, 0.006f,
+                    topExtraZ = toeSlopeDelta * 0.60f, material = PartMaterial.PAINTED_METAL,
                 )
-                emitFrustumBox(
+                emitChamferedBox(
                     toeF - 0.058f, toeF + 0.014f,
                     ankle.r - 0.082f, ankle.r + 0.082f,
-                    heelSoleZ + 0.054f + toeSlopeDelta * 0.72f, heelSoleZ + 0.112f + toeSlopeDelta * 0.80f,
+                    heelSoleZ + 0.052f + toeSlopeDelta * 0.72f, heelSoleZ + 0.112f + toeSlopeDelta * 0.80f,
                     toeF - 0.050f, toeF - 0.008f,
                     ankle.r - 0.068f, ankle.r + 0.068f,
-                    colCharcoal, 0.96f, edgeCrisp, 0.007f,
-                    topExtraZ = toeSlopeDelta * 0.25f,
+                    colCharcoalPanel, 0.95f, edgeSubtle, 0.007f,
+                    topExtraZ = toeSlopeDelta * 0.25f, material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitFrustumBox(
+                emitChamferedBox(
                     heelF - 0.022f, heelF + 0.032f,
                     ankle.r - 0.068f, ankle.r + 0.068f,
                     heelSoleZ + 0.024f, heelSoleZ + 0.092f,
                     heelF - 0.012f, heelF + 0.032f,
                     ankle.r - 0.058f, ankle.r + 0.058f,
-                    colCharcoalPanel, 0.94f, edgeSubtle, 0.005f,
+                    colCharcoalPanel, 0.94f, edgeNone, 0.005f, material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
-                // Extra-wide flared siege anchor base + heavy dozer toe cleats + twin rear heel anchors
                 val heelF = ankle.f - 0.135f
                 val toeF = ankle.f + 0.205f
-                emitFrustumBox(
+                emitChamferedBox(
                     heelF, toeF,
                     ankle.r - 0.134f, ankle.r + 0.134f,
-                    heelSoleZ, heelSoleZ + 0.072f,
+                    heelSoleZ, heelSoleZ + 0.070f,
                     heelF + 0.012f, toeF - 0.010f,
                     ankle.r - 0.122f, ankle.r + 0.122f,
-                    colCharcoalDark, 0.88f, edgeCrisp, 0.004f,
-                    topExtraZ = toeSlopeDelta,
+                    colCharcoalDark, 0.84f, edgeCrisp, 0.004f,
+                    topExtraZ = toeSlopeDelta, material = PartMaterial.RUBBER_GASKET,
                 )
-                emitFrustumBox(
+                emitChamferedBox(
                     heelF + 0.016f, toeF - 0.025f,
                     ankle.r - 0.112f, ankle.r + 0.112f,
-                    heelSoleZ + 0.070f, ankle.z + 0.036f + heelLift * 0.35f,
+                    heelSoleZ + 0.068f, ankle.z + 0.036f + heelLift * 0.35f,
                     heelF + 0.026f, ankle.f + 0.096f,
                     ankle.r - 0.092f, ankle.r + 0.092f,
-                    feetPri, 1.00f, edgeCrisp, 0.006f,
-                    topExtraZ = toeSlopeDelta * 0.55f,
+                    feetPri, 1.00f, edgeSubtle, 0.006f,
+                    topExtraZ = toeSlopeDelta * 0.55f, material = PartMaterial.PAINTED_METAL,
                 )
-                // Heavy angled dozer bumper cleat at toe
-                emitFrustumBox(
+                emitChamferedBox(
                     toeF - 0.052f, toeF + 0.032f,
                     ankle.r - 0.126f, ankle.r + 0.126f,
                     heelSoleZ + 0.038f + toeSlopeDelta * 0.72f, heelSoleZ + 0.124f + toeSlopeDelta * 0.85f,
                     toeF - 0.042f, toeF + 0.006f,
                     ankle.r - 0.104f, ankle.r + 0.104f,
-                    feetHi, 1.02f, edgeCrisp, 0.008f,
-                    topExtraZ = toeSlopeDelta * 0.30f,
+                    feetHi, 1.02f, edgeSubtle, 0.008f,
+                    topExtraZ = toeSlopeDelta * 0.30f, material = PartMaterial.EXPOSED_STEEL,
                 )
-                // Rear hydraulic stabilizer anchor
-                emitFrustumBox(
+                emitChamferedBox(
                     heelF - 0.048f, heelF + 0.032f,
                     ankle.r - 0.102f, ankle.r + 0.102f,
                     heelSoleZ + 0.012f, heelSoleZ + 0.106f,
                     heelF - 0.022f, heelF + 0.032f,
                     ankle.r - 0.082f, ankle.r + 0.082f,
-                    feetAcc, 0.98f, edgeCrisp, 0.006f,
+                    feetAcc, 0.98f, edgeSubtle, 0.006f, material = PartMaterial.PAINTED_METAL,
                 )
             }
             VisualShapeArchetype.PHANTOM_RECON -> {
-                // Sleek tapered chassis with split dual articulated toe talons + swept-back heel spur
                 val heelF = ankle.f - 0.090f
                 val toeF = ankle.f + 0.218f
-                emitFrustumBox(
+                emitChamferedBox(
                     heelF, ankle.f + 0.095f,
                     ankle.r - 0.072f, ankle.r + 0.072f,
                     heelSoleZ, heelSoleZ + 0.044f,
                     heelF + 0.010f, ankle.f + 0.082f,
                     ankle.r - 0.064f, ankle.r + 0.064f,
-                    feetPri, 0.96f, edgeCrisp, 0.004f,
-                    topExtraZ = toeSlopeDelta * 0.4f,
+                    feetPri, 0.96f, edgeSubtle, 0.004f,
+                    topExtraZ = toeSlopeDelta * 0.4f, material = PartMaterial.PAINTED_METAL,
                 )
-                // Split twin forward-pointing claw talons with visible center notch
                 for (clawSide in -1..1 step 2) {
                     val cR = ankle.r + clawSide * 0.044f
                     emitTaperedPrism(
@@ -1237,67 +1264,67 @@ class CharacterArtwork {
                         toeF, cR + clawSide * 0.012f, heelSoleZ + 0.018f + toeSlopeDelta,
                         0.032f, 0.024f,
                         0.014f, 0.014f,
-                        4, colSteelBright, 1.03f, edgeCrisp, 0.007f, capStart = true, capEnd = true,
+                        8, colSteelBright, 1.04f, edgeNone, 0.007f, capStart = true, capEnd = true, material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
-                // Swept agile rear heel spur
                 emitTaperedPrism(
                     heelF + 0.020f, ankle.r, heelSoleZ + 0.042f,
                     heelF - 0.078f, ankle.r, heelSoleZ + 0.078f,
-                    0.028f, 0.038f,
+                    0.026f, 0.036f,
                     0.012f, 0.018f,
-                    4, feetAcc, 1.05f, edgeSubtle, 0.007f, capStart = true, capEnd = true, emissive = true,
+                    8, feetAcc, 1.04f, edgeNone, 0.007f, capStart = true, capEnd = true, emissive = true,
                 )
             }
             VisualShapeArchetype.SENTINEL_GYRO -> {
-                // Wide tri-pad stabilizer foot with twin lateral outrigger pads
                 val heelF = ankle.f - 0.115f
                 val toeF = ankle.f + 0.185f
-                emitFrustumBox(
+                emitChamferedBox(
                     heelF, toeF,
                     ankle.r - 0.082f, ankle.r + 0.082f,
-                    heelSoleZ, heelSoleZ + 0.056f,
+                    heelSoleZ, heelSoleZ + 0.054f,
                     heelF + 0.008f, toeF - 0.008f,
                     ankle.r - 0.074f, ankle.r + 0.074f,
-                    colCharcoalDark, 0.90f, edgeCrisp, 0.004f,
-                    topExtraZ = toeSlopeDelta,
+                    colCharcoalDark, 0.85f, edgeCrisp, 0.004f,
+                    topExtraZ = toeSlopeDelta, material = PartMaterial.RUBBER_GASKET,
                 )
-                emitFrustumBox(
+                emitChamferedBox(
                     heelF + 0.015f, toeF - 0.022f,
                     ankle.r - 0.070f, ankle.r + 0.070f,
-                    heelSoleZ + 0.054f, ankle.z + 0.024f + heelLift * 0.35f,
+                    heelSoleZ + 0.052f, ankle.z + 0.024f + heelLift * 0.35f,
                     heelF + 0.022f, ankle.f + 0.082f,
                     ankle.r - 0.060f, ankle.r + 0.060f,
-                    feetPri, 1.00f, edgeCrisp, 0.006f,
-                    topExtraZ = toeSlopeDelta * 0.6f,
+                    feetPri, 1.00f, edgeSubtle, 0.006f,
+                    topExtraZ = toeSlopeDelta * 0.6f, material = PartMaterial.PAINTED_METAL,
                 )
-                // Twin lateral tri-pad stabilizer outriggers left & right of ankle
                 for (padSide in -1..1 step 2) {
-                    emitFrustumBox(
+                    val rInner = ankle.r + padSide * 0.072f
+                    val rOuter = ankle.r + padSide * 0.128f
+                    val rOuterTop = ankle.r + padSide * 0.114f
+                    emitChamferedBox(
                         ankle.f - 0.055f, ankle.f + 0.078f,
-                        ankle.r + padSide * 0.072f, ankle.r + padSide * 0.128f,
+                        minOf(rInner, rOuter), maxOf(rInner, rOuter),
                         heelSoleZ, heelSoleZ + 0.058f,
                         ankle.f - 0.045f, ankle.f + 0.062f,
-                        ankle.r + padSide * 0.072f, ankle.r + padSide * 0.114f,
-                        feetHi, 1.01f, edgeCrisp, 0.007f,
-                        topExtraZ = toeSlopeDelta * 0.35f,
+                        minOf(rInner, rOuterTop), maxOf(rInner, rOuterTop),
+                        feetHi, 1.01f, edgeSubtle, 0.007f,
+                        topExtraZ = toeSlopeDelta * 0.35f, material = PartMaterial.PAINTED_METAL,
                     )
                 }
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     ankle.f + 0.082f, ankle.r, heelSoleZ + 0.074f + toeSlopeDelta * 0.55f,
                     0.014f, 0.046f, 0.012f,
                     0.012f, 0.040f,
-                    feetAcc, 1.08f, edgeNone, 0.009f, emissive = true,
+                    feetAcc, 1.06f, edgeNone, 0.009f, emissive = true,
                 )
             }
         }
 
         if (feetTier >= 4) {
-            emitOrientedBoxLocal(
+            emitChamferedOrientedBox(
                 ankle.f + 0.025f, ankle.r + sideSign * 0.068f, heelSoleZ + 0.066f,
                 0.042f, 0.012f, 0.012f,
                 0.036f, 0.010f,
-                feetRarityCol, 1.08f, edgeNone, 0.009f, emissive = feetTier >= 5,
+                feetRarityCol, 1.06f, edgeNone, 0.009f, emissive = feetTier >= 5,
             )
         }
     }
@@ -1331,39 +1358,49 @@ class CharacterArtwork {
         val coreTier = coreItem?.rarity?.visualTier ?: 0
         val coreRarityCol = rarityTrimColor(coreItem)
 
-        // 1. Armored Charcoal Pelvis Block & Hydraulic Waist Turret Ring
+        // 1. Composite Pelvis Block, Rubber Waist Bellows & Steel Turret Collar
         emitTwistedFrustum(
             0f, pelvisZ - 0.075f, 0.145f, 0.205f, pelvisYaw,
-            jWaist.f, waistZ + 0.02f, 0.125f, 0.180f, twist * 0.45f,
-            colCharcoal, 0.92f, edgeCrisp, 0f,
+            jWaist.f, waistZ + 0.01f, 0.125f, 0.180f, twist * 0.45f,
+            colCharcoal, 0.92f, edgeSubtle, 0f,
             centerR0 = pelvisR, centerR1 = jWaist.r,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
-        emitOrientedBoxLocal(
+        emitChamferedOrientedBox(
             0.142f, pelvisR, pelvisZ - 0.015f,
             0.032f, 0.088f, 0.086f,
             0.028f, 0.096f,
             if (coreItem != null) corePri else colCharcoalDark, 0.97f, edgeSubtle, 0.006f,
+            material = if (coreItem != null) PartMaterial.PAINTED_METAL else PartMaterial.COMPOSITE_STRUCTURAL,
+        )
+        // Rubber articulated waist gaiter + machined steel turret ring
+        emitBellowsJoint(
+            jWaist.f * 0.72f, jWaist.r, waistZ - 0.026f,
+            jWaist.f * 0.92f, jWaist.r, waistZ + 0.022f,
+            radius = 0.150f, ribs = 2, ao = 0.86f, depthBias = 0.001f,
         )
         emitTwistedFrustum(
-            jWaist.f * 0.72f, waistZ - 0.022f, 0.132f, 0.188f, twist * 0.4f,
-            jWaist.f * 0.90f, waistZ + 0.028f, 0.136f, 0.194f, twist * 0.55f,
+            jWaist.f * 0.86f, waistZ + 0.006f, 0.138f, 0.194f, twist * 0.45f,
+            jWaist.f * 0.94f, waistZ + 0.036f, 0.142f, 0.200f, twist * 0.60f,
             colSteelDark, 0.98f, edgeSubtle, 0.004f,
             centerR0 = jWaist.r, centerR1 = jWaist.r,
+            material = PartMaterial.EXPOSED_STEEL,
         )
-        emitOrientedBoxLocal(
-            jWaist.f + 0.146f, jWaist.r, waistZ + 0.005f,
+        emitChamferedOrientedBox(
+            jWaist.f + 0.146f, jWaist.r, waistZ + 0.008f,
             0.020f, 0.058f, 0.034f,
             0.018f, 0.050f,
-            colSteelBright, 1.03f, edgeSubtle, 0.009f,
+            colSteelBright, 1.03f, edgeNone, 0.009f,
+            material = PartMaterial.EXPOSED_STEEL,
         )
         for (side in -1..1 step 2) {
             val sideOff = 0.218f + armor.massFactor * 0.030f
-            emitOrientedBoxLocal(
+            emitSteppedArmorPlate(
                 jPelvis.f - 0.01f, pelvisR + side * sideOff, pelvisZ + 0.042f,
                 0.072f + armor.massFactor * 0.022f, 0.038f + armor.massFactor * 0.016f, 0.068f + armor.massFactor * 0.018f,
-                0.068f + armor.massFactor * 0.018f, 0.034f + armor.massFactor * 0.014f,
-                if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colJuggernautPlate else colCharcoalPanel,
-                0.96f, edgeCrisp, 0.007f,
+                plateColor = if (armor == ArmorPlating.JUGGERNAUT_SIEGE) colJuggernautPlate else colCharcoalPanel,
+                ao = 0.96f, depthBias = 0.007f,
+                plateMat = if (armor == ArmorPlating.JUGGERNAUT_SIEGE) PartMaterial.PAINTED_METAL else PartMaterial.COMPOSITE_STRUCTURAL,
             )
         }
 
@@ -1390,111 +1427,146 @@ class CharacterArtwork {
         emitTwistedFrustum(
             jWaist.f, waistZ + 0.015f, (0.142f + armorFwd * 0.5f).coerceAtLeast(0.10f), (0.192f + armorWid * 0.5f).coerceAtLeast(0.14f), twist * 0.45f,
             jChest.f, chestZ + 0.110f, chestHalfF, chestHalfR, twist,
-            colCharcoal, 0.96f, edgeCrisp, 0.002f,
+            colCharcoal, 0.96f, edgeSubtle, 0.002f,
             centerR0 = jWaist.r, centerR1 = chestR,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
 
         when (coreArch) {
             null -> {
                 // Exposed bare spine & hydraulic chest crossbars when Core is unequipped
-                emitOrientedBoxLocal(
+                emitCylinderSegmented(
+                    rotF(0.02f, 0f), rotR(0.02f, 0f), waistZ + 0.02f,
+                    rotF(0.02f, 0f), rotR(0.02f, 0f), chestZ + 0.12f,
+                    0.072f, 0.082f, colSteelDark, ao = 0.96f, depthBias = 0.005f,
+                    sides = 10, material = PartMaterial.EXPOSED_STEEL,
+                )
+                emitChamferedOrientedBox(
                     rotF(chestHalfF + 0.010f, 0f), rotR(chestHalfF + 0.010f, 0f), chestZ + 0.015f,
                     0.016f, 0.088f, 0.072f,
                     0.014f, 0.078f,
-                    colSteelDark, 0.96f, edgeCrisp, 0.008f,
+                    colSteelDark, 0.96f, edgeSubtle, 0.008f,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
                 emitTwistedFrustum(
                     jChest.f + 0.025f, waistZ + 0.065f, 0.144f + armorFwd * 0.7f, 0.212f + armorWid * 0.7f, twist * 0.65f,
                     jChest.f + 0.022f, chestZ + 0.098f, chestHalfF + 0.012f, chestHalfR + 0.008f, twist,
-                    corePri, 1.01f, edgeCrisp, 0.005f,
+                    corePri, 1.01f, edgeSubtle, 0.005f,
                     centerR0 = chestR, centerR1 = chestR,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 emitTwistedFrustum(
                     jChest.f + 0.012f, chestZ + 0.072f, chestHalfF, chestHalfR, twist,
                     jNeckBase.f, chestZ + 0.148f + armor.massFactor * 0.018f, 0.146f + armorFwd * 0.5f, 0.205f + armorWid * 0.5f, twist * 0.95f,
                     coreHi, 1.03f, edgeSubtle, 0.007f,
                     centerR0 = chestR, centerR1 = jNeckBase.r,
+                    material = PartMaterial.PAINTED_METAL,
                 )
+                // Raised upper pectoral armor plates framing sternum vent
+                for (side in -1..1 step 2) {
+                    emitSteppedArmorPlate(
+                        rotF(chestHalfF + 0.016f, side * 0.128f), rotR(chestHalfF + 0.016f, side * 0.128f), chestZ + 0.048f,
+                        0.018f, 0.068f, 0.056f,
+                        plateColor = coreHi, ao = 1.02f, depthBias = 0.010f,
+                    )
+                }
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
-                // Heavy citadel hull + angled V-prow bulkhead + twin vertical ram ribs + armored gorget
+                // Heavy citadel hull + stepped V-prow bulkhead + twin exposed steel ram ribs + armored gorget
                 emitTwistedFrustum(
                     jChest.f + 0.030f, waistZ + 0.055f, chestHalfF * 0.85f, chestHalfR * 0.86f, twist * 0.65f,
                     jChest.f + 0.032f, chestZ + 0.105f, chestHalfF + 0.024f, chestHalfR + 0.018f, twist,
-                    corePri, 1.00f, edgeCrisp, 0.005f,
+                    corePri, 1.00f, edgeSubtle, 0.005f,
                     centerR0 = chestR, centerR1 = chestR,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                emitOrientedBoxLocal(
+                emitSteppedArmorPlate(
                     rotF(chestHalfF + 0.034f, 0f), rotR(chestHalfF + 0.034f, 0f), chestZ + 0.005f,
                     0.042f, 0.210f, 0.128f,
-                    0.028f, 0.180f,
-                    coreHi, 1.03f, edgeCrisp, 0.011f,
+                    plateColor = coreHi, ao = 1.03f, depthBias = 0.011f,
                 )
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
-                        rotF(chestHalfF + 0.058f, side * 0.118f), rotR(chestHalfF + 0.058f, side * 0.118f), chestZ + 0.012f,
+                    emitChamferedOrientedBox(
+                        rotF(chestHalfF + 0.062f, side * 0.118f), rotR(chestHalfF + 0.062f, side * 0.118f), chestZ + 0.012f,
                         0.022f, 0.042f, 0.118f,
                         0.018f, 0.036f,
-                        colSteelBright, 1.04f, edgeCrisp, 0.014f,
+                        colSteelBright, 1.04f, edgeSubtle, 0.014f,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     rotF(0.182f, 0f), rotR(0.182f, 0f), chestZ + 0.165f,
                     0.034f, 0.172f, 0.052f,
                     0.026f, 0.156f,
-                    coreAcc, 1.03f, edgeCrisp, 0.013f,
+                    coreAcc, 1.03f, edgeSubtle, 0.013f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
             }
             VisualShapeArchetype.PHANTOM_RECON -> {
-                // Sculpted aero-chevron stealth cowl + side intake wings
+                // Sculpted aero-chevron stealth cowl + faceted nose ridge + recessed intake channels
                 emitTwistedFrustum(
                     jChest.f + 0.035f, waistZ + 0.070f, 0.115f, 0.178f, twist * 0.65f,
                     jChest.f + 0.040f, chestZ + 0.100f, chestHalfF + 0.028f, chestHalfR + 0.006f, twist,
-                    corePri, 1.02f, edgeCrisp, 0.005f,
+                    corePri, 1.02f, edgeSubtle, 0.005f,
                     centerR0 = chestR, centerR1 = chestR,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                // Pointed stealth prow nose ridge
-                emitFrustumBox(
-                    rotF(chestHalfF - 0.01f, 0f), rotF(chestHalfF + 0.076f, 0f),
+                emitChamferedBox(
+                    rotF(chestHalfF - 0.01f, 0f), rotF(chestHalfF + 0.078f, 0f),
                     rotR(chestHalfF, 0f) - 0.095f, rotR(chestHalfF, 0f) + 0.095f,
                     chestZ - 0.065f, chestZ + 0.088f,
                     rotF(chestHalfF - 0.01f, 0f), rotF(chestHalfF + 0.046f, 0f),
                     rotR(chestHalfF, 0f) - 0.062f, rotR(chestHalfF, 0f) + 0.062f,
-                    coreHi, 1.04f, edgeCrisp, 0.011f,
+                    coreHi, 1.04f, edgeSubtle, 0.011f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
-                        rotF(0.085f, side * 0.215f), rotR(0.085f, side * 0.215f), chestZ + 0.045f,
-                        0.068f, 0.024f, 0.048f,
-                        0.056f, 0.018f,
-                        coreAcc, 1.08f, edgeSubtle, 0.012f, emissive = true,
+                    emitChamferedOrientedBox(
+                        rotF(0.082f, side * 0.212f), rotR(0.082f, side * 0.212f), chestZ + 0.045f,
+                        0.072f, 0.026f, 0.052f,
+                        0.062f, 0.020f,
+                        colCharcoalDark, 0.90f, edgeNone, 0.010f,
+                        material = PartMaterial.COMPOSITE_STRUCTURAL,
+                    )
+                    emitChamferedOrientedBox(
+                        rotF(0.088f, side * 0.220f), rotR(0.088f, side * 0.220f), chestZ + 0.045f,
+                        0.058f, 0.016f, 0.036f,
+                        0.048f, 0.012f,
+                        coreAcc, 1.06f, edgeNone, 0.012f, emissive = true,
                     )
                 }
             }
             VisualShapeArchetype.SENTINEL_GYRO -> {
-                // Hexagonal stabilizer chest shield framing central glowing Gyro Reactor Core
+                // Stabilizer chest shield + 12-sided circular reactor collar + emerald core disc
                 emitTwistedFrustum(
                     jChest.f + 0.026f, waistZ + 0.065f, chestHalfF * 0.80f, chestHalfR * 0.85f, twist * 0.65f,
                     jChest.f + 0.024f, chestZ + 0.106f, chestHalfF + 0.016f, chestHalfR + 0.012f, twist,
-                    corePri, 1.01f, edgeCrisp, 0.005f,
+                    corePri, 1.01f, edgeSubtle, 0.005f,
                     centerR0 = chestR, centerR1 = chestR,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                // Prominent circular reactor housing + glowing emerald core disc on sternum
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     rotF(chestHalfF - 0.01f, 0f), rotR(chestHalfF - 0.01f, 0f), chestZ + 0.018f,
-                    rotF(chestHalfF + 0.048f, 0f), rotR(chestHalfF + 0.048f, 0f), chestZ + 0.018f,
-                    0.076f, 0.076f,
-                    0.064f, 0.064f,
-                    6, colCharcoalDark, 0.96f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    rotF(chestHalfF + 0.046f, 0f), rotR(chestHalfF + 0.046f, 0f), chestZ + 0.018f,
+                    0.080f, 0.068f,
+                    colCharcoalDark, ao = 0.94f, depthBias = 0.012f, sides = 12,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitTaperedPrism(
-                    rotF(chestHalfF + 0.040f, 0f), rotR(chestHalfF + 0.040f, 0f), chestZ + 0.018f,
-                    rotF(chestHalfF + 0.056f, 0f), rotR(chestHalfF + 0.056f, 0f), chestZ + 0.018f,
-                    0.042f, 0.042f,
-                    0.040f, 0.040f,
-                    6, coreAcc, 1.12f, edgeNone, 0.016f, capStart = false, capEnd = true, emissive = true,
+                emitCylinderSegmented(
+                    rotF(chestHalfF + 0.036f, 0f), rotR(chestHalfF + 0.036f, 0f), chestZ + 0.018f,
+                    rotF(chestHalfF + 0.054f, 0f), rotR(chestHalfF + 0.054f, 0f), chestZ + 0.018f,
+                    0.054f, 0.048f,
+                    colSteelBright, ao = 1.04f, depthBias = 0.014f, sides = 12, collarBevel = false,
+                    material = PartMaterial.EXPOSED_STEEL,
+                )
+                emitCylinderSegmented(
+                    rotF(chestHalfF + 0.046f, 0f), rotR(chestHalfF + 0.046f, 0f), chestZ + 0.018f,
+                    rotF(chestHalfF + 0.060f, 0f), rotR(chestHalfF + 0.060f, 0f), chestZ + 0.018f,
+                    0.038f, 0.036f,
+                    coreAcc, ao = 1.08f, depthBias = 0.016f, sides = 12, collarBevel = false,
+                    capStart = false, capEnd = true, material = PartMaterial.EMISSIVE_CORE,
                 )
             }
         }
@@ -1503,73 +1575,76 @@ class CharacterArtwork {
         when (armor) {
             ArmorPlating.STANDARD_CHASSIS -> Unit
             ArmorPlating.REINFORCED_BULWARK -> {
-                emitOrientedBoxLocal(
+                emitSteppedArmorPlate(
                     rotF(0.214f + archFwdBonus, 0f), rotR(0.214f + archFwdBonus, 0f), chestZ + 0.015f,
                     0.028f, 0.168f, 0.092f,
-                    0.022f, 0.148f,
-                    coreHi, 1.05f, edgeCrisp, 0.012f,
+                    plateColor = coreHi, ao = 1.04f, depthBias = 0.012f,
                 )
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
-                        rotF(0.236f + archFwdBonus, side * 0.104f), rotR(0.236f + archFwdBonus, side * 0.104f), chestZ + 0.030f,
+                    emitChamferedOrientedBox(
+                        rotF(0.242f + archFwdBonus, side * 0.104f), rotR(0.242f + archFwdBonus, side * 0.104f), chestZ + 0.030f,
                         0.012f, 0.056f, 0.068f,
                         0.010f, 0.050f,
-                        colSteelBright, 1.04f, edgeCrisp, 0.014f,
+                        colSteelBright, 1.04f, edgeSubtle, 0.014f,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
             }
             ArmorPlating.JUGGERNAUT_SIEGE -> {
-                emitOrientedBoxLocal(
+                emitSteppedArmorPlate(
                     rotF(0.226f + archFwdBonus, 0f), rotR(0.226f + archFwdBonus, 0f), chestZ - 0.015f,
                     0.038f, 0.215f, 0.122f,
-                    0.030f, 0.188f,
-                    colCharcoal, 0.96f, edgeCrisp, 0.011f,
+                    plateColor = colCharcoal, ao = 0.96f, depthBias = 0.011f,
+                    plateMat = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
-                        rotF(0.246f + archFwdBonus, side * 0.115f), rotR(0.246f + archFwdBonus, side * 0.115f), chestZ + 0.010f,
+                    emitChamferedOrientedBox(
+                        rotF(0.252f + archFwdBonus, side * 0.115f), rotR(0.252f + archFwdBonus, side * 0.115f), chestZ + 0.010f,
                         0.022f, 0.044f, 0.106f,
                         0.018f, 0.038f,
-                        colSteel, 1.04f, edgeCrisp, 0.014f,
+                        colSteel, 1.04f, edgeSubtle, 0.014f,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
             }
         }
 
-        // Front Sternum Industrial Vent Grille (for Vanguard/null) + Rarity Chest Crest
+        // Front Sternum Recessed Vent Grille (for Vanguard/null/Aegis) + Rarity Chest Crest
         if (coreArch != VisualShapeArchetype.SENTINEL_GYRO && coreArch != VisualShapeArchetype.PHANTOM_RECON) {
-            val frontOff = 0.202f + armorFwd
-            emitOrientedBoxLocal(
+            val frontOff = 0.204f + armorFwd
+            emitChamferedOrientedBox(
                 rotF(frontOff, 0f), rotR(frontOff, 0f), chestZ + 0.005f,
                 0.022f, 0.118f, 0.104f,
                 0.018f, 0.106f,
-                colCharcoalDark, 0.94f, edgeCrisp, 0.015f,
+                colCharcoalDark, 0.88f, edgeSubtle, 0.015f,
+                material = PartMaterial.COMPOSITE_STRUCTURAL,
             )
             for (slat in -1..1) {
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     rotF(frontOff + 0.018f, 0f), rotR(frontOff + 0.018f, 0f), chestZ + 0.005f + slat * 0.032f,
                     0.008f, 0.092f, 0.010f,
                     0.006f, 0.088f,
                     colSteel, 1.02f, edgeNone, 0.016f,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
             }
         }
         if (coreTier >= 4) {
-            emitOrientedBoxLocal(
+            emitChamferedOrientedBox(
                 rotF(chestHalfF + 0.028f, 0f), rotR(chestHalfF + 0.028f, 0f), chestZ + 0.116f,
                 0.014f, 0.112f, 0.016f,
                 0.012f, 0.098f,
                 coreRarityCol, 1.08f, edgeNone, 0.017f, emissive = true,
             )
         }
-        emitOrientedBoxLocal(
+        emitChamferedOrientedBox(
             rotF(0.214f + armorFwd, 0.072f), rotR(0.214f + armorFwd, 0.072f), chestZ + 0.068f,
             0.008f, 0.020f, 0.010f,
             0.006f, 0.018f,
-            coreAcc, 1.08f, edgeNone, 0.017f, emissive = true,
+            coreAcc, 1.06f, edgeNone, 0.017f, emissive = true,
         )
 
-        // 3. Broad Angular Shoulders driven by ARMS Equipment Slot (+ ArmorPlating scale)
+        // 3. Broad Volumetric Shoulders driven by ARMS Equipment Slot (+ ArmorPlating scale)
         val armsArch = armsItem?.visualVariant?.archetype
         val armsPri = setPrimaryColor(armsItem, armor)
         val armsHi = setHighlightColor(armsItem, armor)
@@ -1589,13 +1664,13 @@ class CharacterArtwork {
 
             when (armsArch) {
                 null -> {
-                    // Minimal exposed steel shoulder yoke
-                    emitTaperedPrism(
+                    // Exposed steel shoulder yoke cylinder
+                    emitCylinderSegmented(
                         shBaseF, shBaseR, chestZ + 0.045f,
                         shOuterF, shOuterR - side * 0.045f, chestZ - 0.010f,
-                        0.072f, 0.068f,
-                        0.062f, 0.058f,
-                        6, colCharcoalDark, 0.94f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+                        0.070f, 0.060f,
+                        colCharcoalDark, ao = 0.94f, depthBias = 0.004f, sides = 10,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
                 VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
@@ -1604,7 +1679,8 @@ class CharacterArtwork {
                         shOuterF, shOuterR - side * 0.032f, chestZ - 0.005f,
                         0.132f + armor.massFactor * 0.032f, 0.104f + armor.massFactor * 0.024f,
                         0.106f + armor.massFactor * 0.028f, 0.086f + armor.massFactor * 0.022f,
-                        4, colCharcoal, 0.96f, edgeCrisp, 0.005f, capStart = true, capEnd = true,
+                        8, colCharcoal, 0.96f, edgeSubtle, 0.005f, capStart = true, capEnd = true,
+                        material = PartMaterial.COMPOSITE_STRUCTURAL,
                     )
                     val cowlOuterR = 0.415f + armor.massFactor * 0.095f
                     val cowlTopZ = chestZ + 0.148f + armor.massFactor * 0.068f
@@ -1613,18 +1689,18 @@ class CharacterArtwork {
                         rotF(swingAdj * 0.45f, side * cowlOuterR), rotR(swingAdj * 0.45f, side * cowlOuterR) + pose.clothLagR * 0.14f, chestZ + 0.005f - armor.massFactor * 0.018f,
                         0.144f + armor.massFactor * 0.044f, 0.072f + armor.massFactor * 0.026f,
                         0.122f + armor.massFactor * 0.038f, 0.062f + armor.massFactor * 0.020f,
-                        4, armsPri, 1.02f, edgeCrisp, 0.008f, capStart = true, capEnd = true,
+                        8, armsPri, 1.02f, edgeSubtle, 0.008f, capStart = true, capEnd = true,
+                        material = PartMaterial.PAINTED_METAL,
                     )
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         rotF(0.055f, side * 0.235f), rotR(0.055f, side * 0.235f), chestZ + 0.184f + armor.massFactor * 0.056f,
                         rotF(-0.055f, side * 0.235f), rotR(-0.055f, side * 0.235f), chestZ + 0.184f + armor.massFactor * 0.056f,
-                        0.014f, 0.014f,
-                        0.014f, 0.014f,
-                        4, colSteel, 1.05f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                        0.016f, 0.016f,
+                        colSteel, ao = 1.05f, depthBias = 0.012f, sides = 10, material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
                 VisualShapeArchetype.AEGIS_SIEGE -> {
-                    // Towering multi-tiered siege pauldrons with vertical outer bumper pods
+                    // Towering multi-tiered siege pauldrons with stepped bumper pods
                     val cowlOuterR = 0.495f + armor.massFactor * 0.075f
                     val cowlTopZ = chestZ + 0.228f + armor.massFactor * 0.042f
                     emitTaperedPrism(
@@ -1632,58 +1708,57 @@ class CharacterArtwork {
                         rotF(swingAdj * 0.35f, side * cowlOuterR), rotR(swingAdj * 0.35f, side * cowlOuterR), chestZ - 0.035f,
                         0.175f, 0.132f,
                         0.148f, 0.112f,
-                        4, armsPri, 1.01f, edgeCrisp, 0.006f, capStart = true, capEnd = true,
+                        8, armsPri, 1.01f, edgeSubtle, 0.006f, capStart = true, capEnd = true,
+                        material = PartMaterial.PAINTED_METAL,
                     )
-                    // Raised crest shield cap
-                    emitOrientedBoxLocal(
+                    emitSteppedArmorPlate(
                         rotF(0.006f, side * 0.355f), rotR(0.006f, side * 0.355f), cowlTopZ,
                         0.156f, 0.088f, 0.048f,
-                        0.128f, 0.072f,
-                        armsHi, 1.04f, edgeCrisp, 0.010f,
+                        plateColor = armsHi, ao = 1.04f, depthBias = 0.010f,
                     )
-                    // Outer heavy vertical bastion bumper pod
-                    emitOrientedBoxLocal(
+                    emitSteppedArmorPlate(
                         shOuterF, shOuterR + side * 0.078f, chestZ - 0.012f,
                         0.116f, 0.032f, 0.128f,
-                        0.098f, 0.024f,
-                        armsAcc, 1.02f, edgeCrisp, 0.012f,
+                        plateColor = armsAcc, ao = 1.02f, depthBias = 0.012f,
                     )
                 }
                 VisualShapeArchetype.PHANTOM_RECON -> {
-                    // Swept upward aerodynamic blade shoulder fins
+                    // Swept upward faceted blade shoulder fins + recessed cyan intake
                     emitTaperedPrism(
                         shBaseF, shBaseR, chestZ + 0.045f,
                         rotF(-0.045f + swingAdj * 0.4f, side * 0.465f), rotR(-0.045f + swingAdj * 0.4f, side * 0.465f), chestZ + 0.215f,
                         0.105f, 0.052f,
                         0.052f, 0.026f,
-                        4, armsPri, 1.03f, edgeCrisp, 0.008f, capStart = true, capEnd = true,
+                        8, armsPri, 1.03f, edgeSubtle, 0.008f, capStart = true, capEnd = true,
+                        material = PartMaterial.PAINTED_METAL,
                     )
-                    emitOrientedBoxLocal(
+                    emitChamferedOrientedBox(
                         rotF(0.015f, side * 0.365f), rotR(0.015f, side * 0.365f), chestZ + 0.105f,
                         0.085f, 0.016f, 0.022f,
                         0.070f, 0.012f,
-                        armsAcc, 1.09f, edgeNone, 0.011f, emissive = true,
+                        armsAcc, 1.06f, edgeNone, 0.011f, emissive = true,
                     )
                 }
                 VisualShapeArchetype.SENTINEL_GYRO -> {
-                    // Domed octagonal shoulder caps with glowing emerald diagnostic ring
-                    emitOctaRingFrustum(
-                        shBaseF, chestZ - 0.035f, 0.132f, 0.124f,
-                        rotF(swingAdj * 0.3f, side * 0.365f), chestZ + 0.155f, 0.110f, 0.105f,
-                        armsPri, 1.02f, capBottom = true, capTop = true,
-                        centerR = rotR(0f, side * 0.330f),
+                    // Smooth 12-sided rounded shoulder dome + steel stabilizer collar
+                    emitBeveledDome(
+                        shBaseF, rotR(0f, side * 0.330f), chestZ - 0.035f,
+                        rotF(swingAdj * 0.3f, side * 0.365f), rotR(swingAdj * 0.3f, side * 0.365f), chestZ + 0.165f,
+                        0.136f, 0.128f,
+                        armsPri, ao = 1.02f, depthBias = 0.008f, sides = 12,
+                        material = PartMaterial.PAINTED_METAL,
                     )
-                    emitOrientedBoxLocal(
-                        shOuterF, shOuterR + side * 0.018f, chestZ + 0.068f,
+                    emitChamferedOrientedBox(
+                        shOuterF, shOuterR + side * 0.022f, chestZ + 0.068f,
                         0.042f, 0.014f, 0.072f,
                         0.036f, 0.012f,
-                        armsAcc, 1.08f, edgeNone, 0.012f, emissive = true,
+                        armsAcc, 1.06f, edgeNone, 0.012f, emissive = true,
                     )
                 }
             }
 
             if (armsTier >= 4) {
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     shOuterF, shOuterR + side * 0.026f, chestZ + 0.082f,
                     0.038f, 0.012f, 0.022f,
                     0.032f, 0.010f,
@@ -1719,76 +1794,89 @@ class CharacterArtwork {
         val coreHi = setHighlightColor(coreItem, armor)
         val coreAcc = setAccentColor(coreItem)
 
+        // Spine mounting bridge physically anchoring power pack to rear torso hull
+        emitChamferedBox(
+            baseF - 0.035f, jChest.f + 0.02f,
+            swayR - 0.105f, swayR + 0.105f,
+            packBotZ + 0.04f, packTopZ - 0.05f,
+            baseF - 0.025f, jChest.f + 0.02f,
+            swayTopR - 0.095f, swayTopR + 0.095f,
+            colSteelDark, 0.90f, edgeNone, 0f,
+            material = PartMaterial.EXPOSED_STEEL,
+        )
+
         when (coreArch) {
             null -> {
-                // Compact bare backup cell
-                emitFrustumBox(
+                emitChamferedBox(
                     baseF - 0.115f, baseF,
                     swayR - 0.125f, swayR + 0.125f,
                     packBotZ + 0.08f, packTopZ - 0.08f,
                     baseF - 0.095f, baseF,
                     swayTopR - 0.110f, swayTopR + 0.110f,
-                    colCharcoalDark, 0.92f, edgeCrisp, 0.002f,
+                    colCharcoalDark, 0.92f, edgeSubtle, 0.002f,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
-                emitFrustumBox(
+                emitChamferedBox(
                     packBackF, baseF,
                     swayR - 0.205f, swayR + 0.205f,
                     packBotZ, packTopZ,
                     packBackF + 0.032f, baseF,
                     swayTopR - 0.188f, swayTopR + 0.188f,
-                    colCharcoal, 0.96f, edgeCrisp, 0.002f,
+                    colCharcoal, 0.96f, edgeSubtle, 0.002f,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitFrustumBox(
+                emitChamferedBox(
                     packBackF + 0.006f, baseF + 0.010f,
                     swayTopR - 0.194f, swayTopR + 0.194f,
                     packTopZ - 0.105f, packTopZ + 0.038f,
                     packBackF + 0.044f, baseF + 0.010f,
                     swayTopR - 0.158f, swayTopR + 0.158f,
                     corePri, 1.02f, edgeSubtle, 0.006f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 for (side in -1..1 step 2) {
                     val sr = swayR + side * 0.148f
                     val sTopR = swayTopR + side * 0.140f
                     val sf = packBackF + 0.055f
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         sf, sr, packBotZ + 0.12f,
                         sf + 0.016f, sTopR, packTopZ + 0.115f,
-                        0.036f, 0.036f,
-                        0.032f, 0.032f,
-                        6, colSteel, 1.01f, edgeSubtle, 0.007f, capStart = true, capEnd = true,
+                        0.036f, 0.032f,
+                        colSteel, ao = 1.01f, depthBias = 0.007f, sides = 12,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
-                // Broad citadel power pack + twin side armored thruster pods + heavy raised dorsal hood
-                emitFrustumBox(
+                // Broad citadel power pack + twin stepped thruster pods
+                emitChamferedBox(
                     packBackF - 0.065f, baseF,
                     swayR - 0.245f, swayR + 0.245f,
                     packBotZ - 0.02f, packTopZ + 0.088f,
                     packBackF - 0.015f, baseF,
                     swayTopR - 0.215f, swayTopR + 0.215f,
-                    corePri, 0.99f, edgeCrisp, 0.004f,
+                    corePri, 0.99f, edgeSubtle, 0.004f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
+                    emitSteppedArmorPlate(
                         packBackF - 0.035f, swayR + side * 0.265f, (packBotZ + packTopZ) * 0.50f,
                         0.086f, 0.044f, 0.185f,
-                        0.072f, 0.034f,
-                        coreHi, 1.02f, edgeCrisp, 0.009f,
+                        plateColor = coreHi, ao = 1.02f, depthBias = 0.009f,
                     )
                 }
             }
             VisualShapeArchetype.PHANTOM_RECON -> {
-                // Swept twin aerodynamic wing thrusters angled outward + glowing cyan exhaust nozzles
-                emitFrustumBox(
+                emitChamferedBox(
                     packBackF + 0.035f, baseF,
                     swayR - 0.155f, swayR + 0.155f,
                     packBotZ + 0.04f, packTopZ - 0.02f,
                     packBackF + 0.055f, baseF,
                     swayTopR - 0.135f, swayTopR + 0.135f,
-                    corePri, 0.99f, edgeCrisp, 0.003f,
+                    corePri, 0.99f, edgeSubtle, 0.003f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 for (side in -1..1 step 2) {
                     emitTaperedPrism(
@@ -1796,53 +1884,61 @@ class CharacterArtwork {
                         packBackF - 0.135f, swayTopR + side * 0.305f, packTopZ + 0.145f,
                         0.068f, 0.028f,
                         0.036f, 0.016f,
-                        4, coreHi, 1.02f, edgeCrisp, 0.008f, capStart = true, capEnd = true,
+                        8, coreHi, 1.02f, edgeSubtle, 0.008f, capStart = true, capEnd = true,
+                        material = PartMaterial.PAINTED_METAL,
                     )
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         packBackF - 0.02f, swayR + side * 0.14f, packBotZ + 0.14f,
                         packBackF - 0.095f, swayR + side * 0.17f, packBotZ + 0.08f,
-                        0.034f, 0.034f,
-                        0.026f, 0.026f,
-                        6, coreAcc, 1.12f, edgeNone, 0.010f, capStart = true, capEnd = true, emissive = true,
+                        0.036f, 0.028f,
+                        colSteelDark, ao = 0.98f, depthBias = 0.008f, sides = 10,
+                        material = PartMaterial.EXPOSED_STEEL,
+                    )
+                    emitCylinderSegmented(
+                        packBackF - 0.06f, swayR + side * 0.155f, packBotZ + 0.11f,
+                        packBackF - 0.102f, swayR + side * 0.172f, packBotZ + 0.074f,
+                        0.024f, 0.020f,
+                        coreAcc, ao = 1.08f, depthBias = 0.010f, sides = 10, collarBevel = false,
+                        material = PartMaterial.EMISSIVE_CORE,
                     )
                 }
             }
             VisualShapeArchetype.SENTINEL_GYRO -> {
-                // Twin tall cylindrical battery/gyro capacitor canisters flanking central telemetry spine
-                emitFrustumBox(
+                emitChamferedBox(
                     packBackF + 0.025f, baseF,
                     swayR - 0.135f, swayR + 0.135f,
                     packBotZ + 0.02f, packTopZ + 0.02f,
                     packBackF + 0.045f, baseF,
                     swayTopR - 0.125f, swayTopR + 0.125f,
-                    colCharcoal, 0.96f, edgeCrisp, 0.003f,
+                    colCharcoal, 0.96f, edgeSubtle, 0.003f,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
                 for (side in -1..1 step 2) {
                     val cr = swayR + side * 0.165f
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         packBackF + 0.015f, cr, packBotZ + 0.04f,
-                        packBackF + 0.015f, cr, packTopZ + 0.125f,
-                        0.068f, 0.068f,
-                        0.064f, 0.064f,
-                        8, corePri, 1.01f, edgeCrisp, 0.006f, capStart = true, capEnd = true,
+                        packBackF + 0.015f, cr, packTopZ + 0.115f,
+                        0.068f, 0.064f,
+                        corePri, ao = 1.01f, depthBias = 0.006f, sides = 12,
+                        material = PartMaterial.PAINTED_METAL,
                     )
-                    emitTaperedPrism(
-                        packBackF + 0.015f, cr, packTopZ + 0.105f,
-                        packBackF + 0.015f, cr, packTopZ + 0.135f,
-                        0.066f, 0.066f,
-                        0.062f, 0.062f,
-                        8, coreAcc, 1.10f, edgeNone, 0.009f, capStart = false, capEnd = true, emissive = true,
+                    emitBeveledDome(
+                        packBackF + 0.015f, cr, packTopZ + 0.108f,
+                        packBackF + 0.015f, cr, packTopZ + 0.145f,
+                        0.060f, 0.060f,
+                        coreAcc, ao = 1.08f, depthBias = 0.009f, sides = 12,
+                        material = PartMaterial.EMISSIVE_CORE,
                     )
                 }
             }
         }
 
         if (coreItem != null) {
-            emitOrientedBoxLocal(
+            emitChamferedOrientedBox(
                 packBackF - 0.014f, swayTopR, packTopZ - 0.165f,
                 0.012f, 0.082f, 0.020f,
                 0.010f, 0.074f,
-                coreAcc, 1.09f, edgeSubtle, 0.010f, emissive = true,
+                coreAcc, 1.06f, edgeNone, 0.010f, emissive = true,
             )
         }
         @Suppress("UNUSED_EXPRESSION")
@@ -1853,6 +1949,7 @@ class CharacterArtwork {
         reloadBell: Float,
         reloadProgress: Float,
         armAttachment: ArmAttachment,
+        armor: ArmorPlating,
         armsItem: EquipmentInstance?,
     ) {
         buildMechArm(jLShoulder, jLElbow, jLHand, sideSign = -1f, isLeft = true, reloadBell = reloadBell, armAttachment = armAttachment, armsItem = armsItem)
@@ -1860,7 +1957,7 @@ class CharacterArtwork {
         if (armAttachment == ArmAttachment.TWIN_PLASMA_LANCE) {
             buildLeftPlasmaPod(reloadProgress)
         } else if (armAttachment == ArmAttachment.HEAVY_SIEGE_GAUNTLET) {
-            buildLeftSiegeBunkerShield()
+            buildLeftSiegeBunkerShield(armor, armsItem)
         }
     }
 
@@ -1885,28 +1982,34 @@ class CharacterArtwork {
         val armsHi = setHighlightColor(armsItem, ArmorPlating.STANDARD_CHASSIS)
         val armsAcc = setAccentColor(armsItem)
 
-        // 1. Shoulder Ball Joint
-        emitOctaRingFrustum(
-            shoulder.f, shoulder.z - 0.066f, 0.072f, 0.072f,
-            shoulder.f, shoulder.z + 0.056f, 0.072f, 0.072f,
-            colCharcoal, 0.92f, capBottom = true, capTop = true,
-            centerR = shoulder.r,
+        // 1. Rounded Shoulder Ball Joint + Rubber Bellows Coupling
+        emitBeveledDome(
+            shoulder.f, shoulder.r, shoulder.z - 0.066f,
+            shoulder.f, shoulder.r, shoulder.z + 0.056f,
+            0.072f, 0.072f,
+            colCharcoal, ao = 0.92f, depthBias = 0f, sides = 12,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
+        )
+        emitBellowsJoint(
+            shoulder.f, shoulder.r, shoulder.z,
+            shoulder.f + uf * 0.072f, shoulder.r + ur * 0.072f, shoulder.z + uz * 0.072f,
+            radius = 0.056f, ribs = 2, ao = 0.86f, depthBias = 0f,
         )
 
-        // 2. Mechanical Upper Arm
-        emitTaperedPrism(
+        // 2. Mechanical Upper Arm + Segmented Bicep Damper
+        emitCylinderSegmented(
             shoulder.f, shoulder.r, shoulder.z,
             elbow.f, elbow.r, elbow.z,
-            0.054f, 0.052f,
-            0.046f, 0.044f,
-            6, colCharcoalDark, 0.92f, edgeNone, 0f, capStart = false, capEnd = false,
+            0.054f, 0.046f,
+            colCharcoalDark, ao = 0.90f, depthBias = 0f, sides = 10, collarBevel = false,
+            capStart = false, capEnd = false, material = PartMaterial.RUBBER_GASKET,
         )
-        emitTaperedPrism(
+        emitCylinderSegmented(
             shoulder.f - 0.036f, shoulder.r + sideSign * 0.046f, shoulder.z,
             elbow.f - 0.036f, elbow.r + sideSign * 0.042f, elbow.z + 0.02f,
-            0.018f, 0.018f,
-            0.016f, 0.016f,
-            4, colSteel, 1.03f, edgeNone, 0.002f, capStart = true, capEnd = true,
+            0.018f, 0.016f,
+            colSteel, ao = 1.03f, depthBias = 0.002f, sides = 10,
+            material = PartMaterial.EXPOSED_STEEL,
         )
         if (armsArch != null) {
             val bicepRad = when (armsArch) {
@@ -1919,13 +2022,14 @@ class CharacterArtwork {
                 elbow.f - uf * 0.042f, elbow.r - ur * 0.042f, elbow.z - uz * 0.042f,
                 bicepRad, bicepRad * 0.95f,
                 bicepRad * 0.88f, bicepRad * 0.84f,
-                if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) 6 else 4,
+                if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) 12 else 8,
                 if (armsArch == VisualShapeArchetype.AEGIS_SIEGE) armsPri else colCharcoalPanel,
                 0.98f, edgeSubtle, 0.003f, capStart = true, capEnd = true,
+                material = if (armsArch == VisualShapeArchetype.AEGIS_SIEGE) PartMaterial.PAINTED_METAL else PartMaterial.COMPOSITE_STRUCTURAL,
             )
         }
 
-        // 3. Articulated Mechanical Elbow Hinge Drum
+        // 3. Articulated Mechanical Elbow Hinge Drum (12-sided + machined steel pin)
         val fDirF = hand.f - elbow.f
         val fDirR = hand.r - elbow.r
         val fDirZ = hand.z - elbow.z
@@ -1933,33 +2037,30 @@ class CharacterArtwork {
         val ff = fDirF / fLen; val fr = fDirR / fLen; val fz = fDirZ / fLen
 
         val elbowSpread = if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) 0.088f else 0.068f
-        emitTaperedPrism(
+        emitCylinderSegmented(
             elbow.f, elbow.r - sideSign * elbowSpread, elbow.z,
             elbow.f, elbow.r + sideSign * elbowSpread, elbow.z,
             0.062f, 0.062f,
-            0.062f, 0.062f,
-            6, colCharcoal, 0.94f, edgeCrisp, 0.004f, capStart = true, capEnd = true,
+            colCharcoal, ao = 0.94f, depthBias = 0.004f, sides = 12,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
-        emitTaperedPrism(
-            elbow.f, elbow.r - sideSign * (elbowSpread + 0.010f), elbow.z,
-            elbow.f, elbow.r + sideSign * (elbowSpread + 0.010f), elbow.z,
+        emitCylinderSegmented(
+            elbow.f, elbow.r - sideSign * (elbowSpread + 0.012f), elbow.z,
+            elbow.f, elbow.r + sideSign * (elbowSpread + 0.012f), elbow.z,
             0.032f, 0.032f,
-            0.032f, 0.032f,
-            6, if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) armsAcc else colSteelBright,
-            1.04f, edgeNone, 0.006f, capStart = true, capEnd = true,
-            emissive = armsArch == VisualShapeArchetype.SENTINEL_GYRO,
+            if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) armsAcc else colSteelBright,
+            ao = 1.04f, depthBias = 0.006f, sides = 12, collarBevel = false,
+            material = if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) PartMaterial.EMISSIVE_CORE else PartMaterial.EXPOSED_STEEL,
         )
 
-        // 4. Modular Forearm Guard & Shields
+        // 4. Modular Forearm Guard & Wrist Coupling
         val bracerStartF = elbow.f + ff * (fLen * 0.20f)
         val bracerStartR = elbow.r + fr * (fLen * 0.20f)
         val bracerStartZ = elbow.z + fz * (fLen * 0.20f)
-        emitTaperedPrism(
+        emitBellowsJoint(
             elbow.f, elbow.r, elbow.z,
             bracerStartF, bracerStartR, bracerStartZ,
-            0.050f, 0.048f,
-            0.050f, 0.048f,
-            6, colSteelDark, 0.95f, edgeNone, 0f, capStart = true, capEnd = true,
+            radius = 0.052f, ribs = 2, ao = 0.88f, depthBias = 0.001f,
         )
         val bracerColor = when {
             armAttachment == ArmAttachment.TWIN_PLASMA_LANCE -> colPlasmaHousing
@@ -1974,69 +2075,73 @@ class CharacterArtwork {
             VisualShapeArchetype.SENTINEL_GYRO -> 0.078f
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> 0.074f
         }
+        val bracerMat = when {
+            armsArch == null -> PartMaterial.COMPOSITE_STRUCTURAL
+            armAttachment == ArmAttachment.TWIN_PLASMA_LANCE -> PartMaterial.COMPOSITE_STRUCTURAL
+            else -> PartMaterial.PAINTED_METAL
+        }
         emitTaperedPrism(
             bracerStartF, bracerStartR, bracerStartZ,
             hand.f - ff * 0.025f, hand.r - fr * 0.025f, hand.z - fz * 0.025f,
             bracerRad, bracerRad * 0.96f,
             bracerRad * 0.84f, bracerRad * 0.78f,
-            if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) 6 else 4,
-            bracerColor, 1.00f, edgeCrisp, 0.005f, capStart = true, capEnd = true,
+            if (armsArch == VisualShapeArchetype.SENTINEL_GYRO) 12 else 8,
+            bracerColor, 1.00f, edgeSubtle, 0.005f, capStart = true, capEnd = true,
+            material = bracerMat,
         )
 
-        // Extra archetype-specific forearm geometry
         when (armsArch) {
             VisualShapeArchetype.AEGIS_SIEGE -> {
-                // Thick outer gauntlet buckler plate
-                emitOrientedBoxLocal(
+                emitSteppedArmorPlate(
                     (bracerStartF + hand.f) * 0.5f, (bracerStartR + hand.r) * 0.5f + sideSign * 0.088f, (bracerStartZ + hand.z) * 0.5f,
                     0.076f, 0.024f, 0.092f,
-                    0.064f, 0.018f,
-                    armsHi, 1.03f, edgeCrisp, 0.010f,
+                    plateColor = armsHi, ao = 1.03f, depthBias = 0.010f,
                 )
             }
             VisualShapeArchetype.PHANTOM_RECON -> {
-                // Sleek swept forearm blade cowl
                 emitTaperedPrism(
                     bracerStartF + ff * 0.02f, bracerStartR + sideSign * 0.055f, bracerStartZ + 0.02f,
                     hand.f + ff * 0.085f, hand.r + sideSign * 0.055f, hand.z - 0.01f,
                     0.028f, 0.014f,
                     0.012f, 0.008f,
-                    4, armsAcc, 1.08f, edgeSubtle, 0.010f, capStart = true, capEnd = true, emissive = true,
+                    6, armsAcc, 1.06f, edgeSubtle, 0.010f, capStart = true, capEnd = true, emissive = true,
                 )
             }
             else -> Unit
         }
 
-        emitTaperedPrism(
-            hand.f - ff * 0.042f, hand.r - fr * 0.042f, hand.z - fz * 0.042f,
+        emitCylinderSegmented(
+            hand.f - ff * 0.044f, hand.r - fr * 0.044f, hand.z - fz * 0.044f,
             hand.f - ff * 0.012f, hand.r - fr * 0.012f, hand.z - fz * 0.012f,
-            0.056f, 0.054f,
-            0.056f, 0.054f,
-            6, colSteel, 1.03f, edgeSubtle, 0.007f, capStart = false, capEnd = true,
+            0.056f, 0.056f,
+            colSteel, ao = 1.03f, depthBias = 0.007f, sides = 10, collarBevel = false,
+            capStart = false, capEnd = true, material = PartMaterial.EXPOSED_STEEL,
         )
         if (isLeft && reloadBell < 0.25f) {
-            emitOrientedBoxLocal(
+            emitChamferedOrientedBox(
                 bracerStartF + ff * 0.09f, bracerStartR + fr * 0.09f - 0.058f, bracerStartZ + fz * 0.09f + 0.022f,
                 0.024f, 0.010f, 0.016f,
                 0.020f, 0.008f,
                 if (armAttachment == ArmAttachment.TWIN_PLASMA_LANCE) colPlasmaCyan else armsAcc,
-                1.08f, edgeNone, 0.011f, emissive = true,
+                1.06f, edgeNone, 0.011f, emissive = true,
             )
         }
 
-        // 5. Mechanical Hand with Segmented Fingers & Opposing Thumb
+        // 5. Mechanical Hand with Rubber Palm Pad, Steel Knuckle Bar & Segmented Fingers
         emitTaperedPrism(
             hand.f - ff * 0.014f, hand.r - fr * 0.014f, hand.z - fz * 0.014f,
             hand.f + ff * 0.044f, hand.r + fr * 0.044f, hand.z + fz * 0.044f,
             0.052f, 0.046f,
             0.054f, 0.044f,
-            4, colCharcoalPanel, 0.97f, edgeCrisp, 0.007f, capStart = true, capEnd = true,
+            8, colCharcoalPanel, 0.96f, edgeSubtle, 0.007f, capStart = true, capEnd = true,
+            material = PartMaterial.RUBBER_GASKET,
         )
-        emitOrientedBoxLocal(
+        emitChamferedOrientedBox(
             hand.f + ff * 0.044f, hand.r + fr * 0.044f, hand.z + fz * 0.044f,
             0.014f, 0.046f, 0.020f,
             0.012f, 0.044f,
             colSteelBright, 1.04f, edgeSubtle, 0.010f,
+            material = PartMaterial.EXPOSED_STEEL,
         )
         val fingerCount = if (armsArch == VisualShapeArchetype.PHANTOM_RECON) 2 else 3
         for (idx in 0 until fingerCount) {
@@ -2046,27 +2151,27 @@ class CharacterArtwork {
             val baseR = hand.r + fr * 0.050f + (ff * fingerLat * 0.45f + (1f - abs(ff)) * fingerLat * 0.55f)
             val baseZ = hand.z + fz * 0.050f - 0.016f
             val fingerLenScale = if (armsArch == VisualShapeArchetype.PHANTOM_RECON) 1.35f else 1.0f
-            emitTaperedPrism(
+            emitCylinderSegmented(
                 baseF, baseR, baseZ,
                 baseF + ff * 0.036f * fingerLenScale, baseR + fr * 0.036f * fingerLenScale, baseZ + fz * 0.028f - 0.018f,
-                0.011f, 0.011f,
-                0.010f, 0.010f,
-                4, colCharcoalDark, 0.94f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                0.011f, 0.010f,
+                colCharcoalDark, ao = 0.94f, depthBias = 0.011f, sides = 8, collarBevel = false,
+                material = PartMaterial.COMPOSITE_STRUCTURAL,
             )
-            emitTaperedPrism(
+            emitCylinderSegmented(
                 baseF + ff * 0.036f * fingerLenScale, baseR + fr * 0.036f * fingerLenScale, baseZ + fz * 0.028f - 0.018f,
                 baseF + ff * 0.046f * fingerLenScale, baseR + fr * 0.046f * fingerLenScale - sideSign * 0.014f, baseZ + fz * 0.024f - 0.044f,
-                0.009f, 0.009f,
-                0.008f, 0.008f,
-                4, colSteel, 1.00f, edgeNone, 0.012f, capStart = true, capEnd = true,
+                0.009f, 0.008f,
+                colSteel, ao = 1.00f, depthBias = 0.012f, sides = 8, collarBevel = false,
+                material = PartMaterial.EXPOSED_STEEL,
             )
         }
-        emitTaperedPrism(
+        emitCylinderSegmented(
             hand.f + ff * 0.018f, hand.r + fr * 0.018f - sideSign * 0.044f, hand.z + fz * 0.018f + 0.016f,
             hand.f + ff * 0.052f, hand.r + fr * 0.052f - sideSign * 0.058f, hand.z + fz * 0.052f - 0.006f,
-            0.012f, 0.012f,
-            0.009f, 0.009f,
-            4, colSteelDark, 0.98f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            0.012f, 0.009f,
+            colSteelDark, ao = 0.98f, depthBias = 0.011f, sides = 8, collarBevel = false,
+            material = PartMaterial.EXPOSED_STEEL,
         )
     }
 
@@ -2091,26 +2196,27 @@ class CharacterArtwork {
             podTipF, podTipR, podTipZ,
             0.058f, 0.048f,
             0.048f, 0.038f,
-            4, colPlasmaHousing, 1.00f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+            8, colPlasmaHousing, 1.00f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
         val coreDrop = if (reloadProgress > 0f) sin(reloadProgress * PI.toFloat()) * 0.04f else 0f
-        emitTaperedPrism(
+        emitCylinderSegmented(
             podBaseF + ff * 0.04f, podBaseR - 0.030f, podBaseZ - coreDrop + 0.008f,
             podTipF - ff * 0.02f, podTipR - 0.030f, podTipZ - coreDrop + 0.008f,
-            0.020f, 0.020f,
-            0.018f, 0.018f,
-            4, colPlasmaCyan, 1.12f, edgeNone, 0.014f, capStart = true, capEnd = true, emissive = true,
+            0.020f, 0.018f,
+            colPlasmaCyan, ao = 1.08f, depthBias = 0.014f, sides = 10, collarBevel = false,
+            material = PartMaterial.EMISSIVE_CORE,
         )
-        emitTaperedPrism(
+        emitCylinderSegmented(
             podTipF, podTipR, podTipZ,
             podTipF + ff * 0.115f, podTipR + fr * 0.05f, podTipZ + fz * 0.115f,
-            0.024f, 0.024f,
-            0.016f, 0.016f,
-            6, colSteelBright, 1.04f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+            0.024f, 0.016f,
+            colSteelBright, ao = 1.04f, depthBias = 0.012f, sides = 10,
+            material = PartMaterial.EXPOSED_STEEL,
         )
     }
 
-    private fun buildLeftSiegeBunkerShield() {
+    private fun buildLeftSiegeBunkerShield(armor: ArmorPlating, armsItem: EquipmentInstance?) {
         val dirF = jLHand.f - jLElbow.f
         val dirR = jLHand.r - jLElbow.r
         val dirZ = jLHand.z - jLElbow.z
@@ -2119,41 +2225,51 @@ class CharacterArtwork {
         val fr = dirR / dLen
         val fz = dirZ / dLen
 
-        val cx = (jLElbow.f + jLHand.f) * 0.5f + ff * 0.05f
-        val cy = (jLElbow.r + jLHand.r) * 0.5f - 0.108f
-        val cz = (jLElbow.z + jLHand.z) * 0.5f + 0.032f
+        val shieldHi = setHighlightColor(armsItem, armor)
+        val shieldAcc = setAccentColor(armsItem)
 
-        emitOrientedBoxLocal(
-            cx, cy + 0.014f, cz,
-            0.165f, 0.028f, 0.215f,
-            0.145f, 0.022f,
-            colCharcoal, 0.96f, edgeCrisp, 0.011f,
+        val armR = (jLElbow.r + jLHand.r) * 0.5f
+        val cx = (jLElbow.f + jLHand.f) * 0.5f + ff * 0.045f
+        val cy = armR - 0.146f
+        val cz = (jLElbow.z + jLHand.z) * 0.5f + 0.028f
+
+        // Twin EXPOSED_STEEL mounting arms anchoring bunker shield to left forearm
+        for (zOff in -1..1 step 2) {
+            emitCylinderSegmented(
+                cx - 0.015f, armR - 0.042f, cz + zOff * 0.056f,
+                cx - 0.015f, cy + 0.018f, cz + zOff * 0.056f,
+                0.018f, 0.016f,
+                colSteel, ao = 0.96f, depthBias = 0.010f, sides = 8,
+                material = PartMaterial.EXPOSED_STEEL,
+            )
+        }
+
+        emitSteppedArmorPlate(
+            cx, cy, cz,
+            0.148f, 0.024f, 0.194f,
+            plateColor = shieldHi, ao = 1.03f, depthBias = 0.014f,
         )
-        emitOrientedBoxLocal(
-            cx + 0.014f, cy - 0.014f, cz,
-            0.146f, 0.020f, 0.192f,
-            0.122f, 0.016f,
-            colMechYellowHi, 1.03f, edgeCrisp, 0.013f,
-        )
-        emitOrientedBoxLocal(
-            cx + 0.020f, cy - 0.032f, cz - 0.088f,
-            0.122f, 0.010f, 0.034f,
+        emitChamferedOrientedBox(
+            cx + 0.010f, cy - 0.026f, cz - 0.088f,
+            0.122f, 0.010f, 0.032f,
             0.112f, 0.008f,
-            colSiegeHazard, 1.04f, edgeCrisp, 0.015f,
+            shieldAcc, 1.04f, edgeSubtle, 0.016f,
+            material = PartMaterial.PAINTED_METAL,
         )
-        emitOrientedBoxLocal(
-            cx + 0.020f, cy - 0.032f, cz + 0.088f,
-            0.106f, 0.010f, 0.026f,
-            0.096f, 0.008f,
-            colSteelBright, 1.04f, edgeSubtle, 0.015f,
+        emitChamferedOrientedBox(
+            cx + 0.010f, cy - 0.026f, cz + 0.088f,
+            0.108f, 0.010f, 0.026f,
+            0.098f, 0.008f,
+            colSteelBright, 1.04f, edgeSubtle, 0.016f,
+            material = PartMaterial.EXPOSED_STEEL,
         )
         for (zOff in -1..1 step 2) {
-            emitTaperedPrism(
-                cx + 0.09f, cy - 0.020f, cz + zOff * 0.064f,
-                jLHand.f + ff * 0.24f, jLHand.r - 0.105f, jLHand.z + fz * 0.12f + zOff * 0.056f,
-                0.028f, 0.024f,
-                0.012f, 0.012f,
-                4, colSteelBright, 1.05f, edgeCrisp, 0.014f, capStart = true, capEnd = true,
+            emitCylinderSegmented(
+                cx + 0.08f, cy - 0.022f, cz + zOff * 0.064f,
+                jLHand.f + ff * 0.24f, cy - 0.006f, jLHand.z + fz * 0.12f + zOff * 0.056f,
+                0.024f, 0.012f,
+                colSteelBright, ao = 1.05f, depthBias = 0.016f, sides = 10,
+                material = PartMaterial.EXPOSED_STEEL,
             )
         }
     }
@@ -2178,238 +2294,283 @@ class CharacterArtwork {
         val helmTier = helmetItem?.rarity?.visualTier ?: 0
         val helmRarityCol = rarityTrimColor(helmetItem)
 
-        // 1. Thick Charcoal Neck Gimbal Mount
-        emitTaperedPrism(
-            jNeckBase.f, jNeckBase.r, jNeckBase.z - 0.01f,
-            hf - 0.01f, hr, hz - 0.07f,
-            0.078f, 0.076f,
-            0.072f, 0.070f,
-            6, colCharcoalDark, 0.91f, edgeSubtle, 0.002f, capStart = false, capEnd = true,
+        // 1. Articulated Rubber Neck Bellows & Steel Turret Flange
+        emitBellowsJoint(
+            jNeckBase.f, jNeckBase.r, jNeckBase.z - 0.012f,
+            hf - 0.01f, hr, hz - 0.065f,
+            radius = 0.076f, ribs = 2, ao = 0.86f, depthBias = 0.001f,
+        )
+        emitCylinderSegmented(
+            jNeckBase.f, jNeckBase.r, jNeckBase.z - 0.012f,
+            jNeckBase.f, jNeckBase.r, jNeckBase.z + 0.022f,
+            0.092f, 0.086f, colSteelDark, ao = 0.98f, depthBias = 0.003f, sides = 12, collarBevel = false,
+            material = PartMaterial.EXPOSED_STEEL,
         )
 
         when (helmArch) {
             null -> {
-                // Unarmored bare sensor gimbal cube with single tiny optic lens
-                emitFrustumBox(
+                emitChamferedBox(
                     hf - 0.078f, hf + 0.084f,
                     hr - 0.074f, hr + 0.074f,
                     hz - 0.072f, hz + 0.036f,
                     hf - 0.072f, hf + 0.078f,
                     hr - 0.068f, hr + 0.068f,
-                    colSteelDark, 0.95f, edgeCrisp, 0.005f,
+                    colSteelDark, 0.95f, edgeSubtle, 0.005f,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitOrientedBoxLocal(
-                    hf + 0.086f, hr, hz - 0.005f,
-                    0.010f, 0.022f, 0.016f,
-                    0.008f, 0.018f,
-                    colOpticAmber, 1.08f, edgeNone, 0.012f, emissive = true,
+                emitChamferedOrientedBox(
+                    hf + 0.082f, hr, hz - 0.005f,
+                    0.010f, 0.030f, 0.020f,
+                    0.008f, 0.026f,
+                    colCharcoalDark, 0.86f, edgeNone, 0.010f,
+                    material = PartMaterial.OPTIC_GLASS,
+                )
+                emitChamferedOrientedBox(
+                    hf + 0.088f, hr, hz - 0.005f,
+                    0.008f, 0.020f, 0.014f,
+                    0.007f, 0.016f,
+                    colOpticAmber, 1.06f, edgeNone, 0.012f, emissive = true,
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
                 val headWid = 0.118f + armor.massFactor * 0.018f
-                emitFrustumBox(
+                emitChamferedBox(
                     hf - 0.118f, hf + 0.128f,
                     hr - headWid, hr + headWid,
                     hz - 0.088f, hz + 0.042f,
                     hf - 0.110f, hf + 0.116f,
                     hr - (headWid - 0.010f), hr + (headWid - 0.010f),
-                    colCharcoal, 0.96f, edgeCrisp, 0.005f,
+                    colCharcoal, 0.96f, edgeSubtle, 0.005f,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitFrustumBox(
+                emitChamferedBox(
                     hf - 0.114f + leanTilt, hf + 0.118f + leanTilt + armor.massFactor * 0.022f,
                     hr - (headWid - 0.004f), hr + (headWid - 0.004f),
                     hz + 0.036f, hz + 0.098f + armor.massFactor * 0.020f,
                     hf - 0.096f + leanTilt, hf + 0.090f + leanTilt,
                     hr - 0.088f, hr + 0.088f,
-                    helmPri, 1.02f, edgeCrisp, 0.008f,
+                    helmPri, 1.02f, edgeSubtle, 0.008f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                emitFrustumBox(
+                emitChamferedBox(
                     hf + 0.096f, hf + 0.136f,
                     hr - 0.096f, hr + 0.096f,
                     hz - 0.024f, hz + 0.030f,
                     hf + 0.096f, hf + 0.132f,
                     hr - 0.090f, hr + 0.090f,
-                    colCharcoalDark, 0.90f, edgeCrisp, 0.009f,
+                    colCharcoalDark, 0.88f, edgeSubtle, 0.009f,
+                    material = PartMaterial.OPTIC_GLASS,
                 )
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     hf + 0.134f, hr - 0.022f, hz + 0.002f,
                     0.008f, 0.048f, 0.014f,
                     0.006f, 0.042f,
-                    helmAcc, 1.08f, edgeNone, 0.014f, emissive = true,
+                    helmAcc, 1.06f, edgeNone, 0.014f, emissive = true,
                 )
-                // Steel Roll-Cage Arch & Comms Mast
+                // Tubular 10-sided Exposed Steel Roll-Cage Arch
                 val cageSpan = 0.146f + armor.massFactor * 0.022f
                 val cageTopZ = hz + 0.146f + armor.massFactor * 0.022f
                 for (side in -1..1 step 2) {
                     val sr = hr + side * cageSpan
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         hf - 0.02f, sr, jNeckBase.z - 0.01f,
                         hf + 0.01f, sr, hz + 0.105f + armor.massFactor * 0.016f,
-                        0.016f, 0.016f,
-                        0.015f, 0.015f,
-                        4, colSteel, 1.02f, edgeSubtle, 0.008f, capStart = false, capEnd = true,
+                        0.016f, 0.015f,
+                        colSteel, ao = 1.02f, depthBias = 0.008f, sides = 10, collarBevel = false,
+                        capStart = false, capEnd = true, material = PartMaterial.EXPOSED_STEEL,
                     )
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         hf + 0.01f, sr, hz + 0.105f + armor.massFactor * 0.016f,
                         hf - 0.03f, hr + side * 0.068f, cageTopZ,
                         0.015f, 0.015f,
-                        0.015f, 0.015f,
-                        4, colSteelBright, 1.04f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+                        colSteelBright, ao = 1.04f, depthBias = 0.010f, sides = 10, collarBevel = false,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     hf - 0.03f, hr - 0.072f, cageTopZ,
                     hf - 0.03f, hr + 0.072f, cageTopZ,
                     0.015f, 0.015f,
-                    0.015f, 0.015f,
-                    4, colSteel, 1.04f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                    colSteel, ao = 1.04f, depthBias = 0.011f, sides = 10, collarBevel = false,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
-                // Broad fortified siege block + overhanging brow slab + cheek bolsters + tri-optic slit
                 val headWid = 0.154f
-                emitFrustumBox(
+                emitChamferedBox(
                     hf - 0.132f, hf + 0.146f,
                     hr - headWid, hr + headWid,
                     hz - 0.092f, hz + 0.048f,
                     hf - 0.120f, hf + 0.138f,
                     hr - (headWid - 0.012f), hr + (headWid - 0.012f),
-                    helmPri, 0.99f, edgeCrisp, 0.006f,
+                    helmPri, 0.99f, edgeSubtle, 0.006f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                // Overhanging armored brow visor hood
-                emitFrustumBox(
+                emitChamferedBox(
                     hf - 0.126f + leanTilt, hf + 0.178f + leanTilt,
                     hr - (headWid + 0.018f), hr + (headWid + 0.018f),
                     hz + 0.040f, hz + 0.128f,
                     hf - 0.106f + leanTilt, hf + 0.148f + leanTilt,
                     hr - 0.125f, hr + 0.125f,
-                    helmHi, 1.03f, edgeCrisp, 0.009f,
+                    helmHi, 1.03f, edgeSubtle, 0.009f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
+                    emitSteppedArmorPlate(
                         hf + 0.045f, hr + side * (headWid + 0.018f), hz - 0.012f,
                         0.096f, 0.026f, 0.056f,
-                        0.084f, 0.020f,
-                        colCharcoal, 0.96f, edgeCrisp, 0.010f,
+                        plateColor = colCharcoal, ao = 0.96f, depthBias = 0.010f,
+                        plateMat = PartMaterial.COMPOSITE_STRUCTURAL,
                     )
                 }
-                // Recessed visor slit + tri-lens amber optics
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     hf + 0.144f, hr, hz + 0.004f,
                     0.012f, 0.114f, 0.018f,
                     0.010f, 0.106f,
-                    colCharcoalDark, 0.90f, edgeCrisp, 0.012f,
+                    colCharcoalDark, 0.88f, edgeSubtle, 0.012f,
+                    material = PartMaterial.OPTIC_GLASS,
                 )
                 for (oIdx in -1..1) {
-                    emitOrientedBoxLocal(
+                    emitChamferedOrientedBox(
                         hf + 0.152f, hr + oIdx * 0.044f, hz + 0.004f,
                         0.007f, 0.018f, 0.012f,
                         0.006f, 0.016f,
-                        helmAcc, 1.09f, edgeNone, 0.015f, emissive = true,
+                        helmAcc, 1.06f, edgeNone, 0.015f, emissive = true,
                     )
                 }
             }
             VisualShapeArchetype.PHANTOM_RECON -> {
-                // Slept aerodynamic wedge nose cowl + panoramic cyan visor + twin swept dorsal V-blades
-                emitFrustumBox(
+                emitChamferedBox(
                     hf - 0.135f, hf + 0.195f,
                     hr - 0.104f, hr + 0.104f,
                     hz - 0.072f, hz + 0.028f,
                     hf - 0.105f, hf + 0.150f,
                     hr - 0.078f, hr + 0.078f,
-                    helmPri, 1.01f, edgeCrisp, 0.006f,
+                    helmPri, 1.01f, edgeSubtle, 0.006f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                emitFrustumBox(
+                emitChamferedBox(
                     hf - 0.110f + leanTilt, hf + 0.165f + leanTilt,
                     hr - 0.088f, hr + 0.088f,
                     hz + 0.024f, hz + 0.086f,
                     hf - 0.095f + leanTilt, hf + 0.102f + leanTilt,
                     hr - 0.046f, hr + 0.046f,
-                    helmHi, 1.03f, edgeCrisp, 0.008f,
+                    helmHi, 1.03f, edgeSubtle, 0.008f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                // Wraparound glowing cyan recon optic band
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     hf + 0.155f, hr, hz - 0.008f,
                     0.024f, 0.088f, 0.014f,
                     0.020f, 0.078f,
-                    helmAcc, 1.12f, edgeNone, 0.015f, emissive = true,
+                    helmAcc, 1.08f, edgeNone, 0.015f, emissive = true,
                 )
-                // Twin swept-back dorsal V-fin blades ("rabbit ear" stealth antennae)
                 for (side in -1..1 step 2) {
+                    emitCylinderSegmented(
+                        hf - 0.03f, hr + side * 0.068f, hz + 0.056f,
+                        hf - 0.045f, hr + side * 0.072f, hz + 0.082f,
+                        0.018f, 0.016f, colSteel, ao = 1.02f, depthBias = 0.010f, sides = 8,
+                        material = PartMaterial.EXPOSED_STEEL,
+                    )
                     emitTaperedPrism(
                         hf - 0.04f, hr + side * 0.068f, hz + 0.068f,
                         hf - 0.165f + pose.scarfFlutter * 0.25f, hr + side * 0.128f, hz + 0.245f,
                         0.024f, 0.010f,
                         0.010f, 0.006f,
-                        4, helmAcc, 1.07f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                        6, helmAcc, 1.06f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                        material = PartMaterial.PAINTED_METAL,
                     )
                 }
             }
             VisualShapeArchetype.SENTINEL_GYRO -> {
-                // Tall octagonal sensor dome turret + raised circular halo radar ring + quad emerald optics
-                emitOctaRingFrustum(
-                    hf, hz - 0.082f, 0.124f, 0.124f,
-                    hf, hz + 0.095f, 0.102f, 0.102f,
-                    helmPri, 1.01f, capBottom = true, capTop = true,
-                    centerR = hr,
+                // Smooth 12-sided rounded sensor turret dome + cupola + curved 5-segment halo arc
+                emitBeveledDome(
+                    hf, hr, hz - 0.082f,
+                    hf, hr, hz + 0.118f,
+                    0.126f, 0.126f,
+                    helmPri, ao = 1.01f, depthBias = 0.006f, sides = 12,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                emitOctaRingFrustum(
-                    hf, hz + 0.088f, 0.078f, 0.078f,
-                    hf, hz + 0.148f, 0.052f, 0.052f,
-                    helmHi, 1.04f, capBottom = true, capTop = true,
-                    centerR = hr,
+                emitBeveledDome(
+                    hf, hr, hz + 0.088f,
+                    hf, hr, hz + 0.156f,
+                    0.078f, 0.078f,
+                    helmHi, ao = 1.04f, depthBias = 0.009f, sides = 12,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                // Raised halo ring bar mounted on rear twin pillars
-                val haloZ = hz + 0.185f
+                val haloBaseZ = hz + 0.108f
+                val haloR = 0.142f
+                val haloF = hf - 0.038f
                 for (side in -1..1 step 2) {
-                    emitTaperedPrism(
-                        hf - 0.065f, hr + side * 0.108f, hz + 0.045f,
-                        hf - 0.065f, hr + side * 0.132f, haloZ,
-                        0.014f, 0.014f,
-                        0.012f, 0.012f,
-                        4, colSteel, 1.03f, edgeSubtle, 0.009f, capStart = true, capEnd = true,
+                    emitCylinderSegmented(
+                        haloF, hr + side * 0.112f, hz + 0.038f,
+                        haloF, hr + side * haloR, haloBaseZ,
+                        0.014f, 0.012f,
+                        colSteel, ao = 1.02f, depthBias = 0.008f, sides = 10, collarBevel = false,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
-                emitTaperedPrism(
-                    hf - 0.065f, hr - 0.136f, haloZ,
-                    hf - 0.065f, hr + 0.136f, haloZ,
-                    0.016f, 0.016f,
-                    0.016f, 0.016f,
-                    6, helmAcc, 1.09f, edgeSubtle, 0.012f, capStart = true, capEnd = true, emissive = true,
-                )
-                // Quad telemetry optics across turret front
+                // Tight continuous 8-segment steel gyro halo over cupola + 3 emerald optic nodes
+                val haloSegs = 8
+                for (s in 0 until haloSegs) {
+                    val a0 = ((s - 0.08f).coerceAtLeast(0f) / haloSegs) * PI.toFloat()
+                    val a1 = ((s + 1.08f).coerceAtMost(haloSegs.toFloat()) / haloSegs) * PI.toFloat()
+                    val r0 = hr - cos(a0) * haloR
+                    val z0 = haloBaseZ + sin(a0) * 0.070f
+                    val r1 = hr - cos(a1) * haloR
+                    val z1 = haloBaseZ + sin(a1) * 0.070f
+                    emitCylinderSegmented(
+                        haloF, r0, z0,
+                        haloF, r1, z1,
+                        0.012f, 0.012f,
+                        colSteelBright, ao = 1.03f, depthBias = 0.011f, sides = 10, collarBevel = false,
+                        capStart = s == 0, capEnd = s == haloSegs - 1,
+                        material = PartMaterial.EXPOSED_STEEL,
+                    )
+                }
+                for (side in -1..1) {
+                    val ang = when (side) {
+                        -1 -> 0.35f
+                        1 -> PI.toFloat() - 0.35f
+                        else -> PI.toFloat() * 0.5f
+                    }
+                    emitChamferedOrientedBox(
+                        haloF, hr - cos(ang) * haloR, haloBaseZ + sin(ang) * 0.070f,
+                        0.016f, 0.016f, 0.018f,
+                        0.012f, 0.012f,
+                        helmAcc, 1.08f, edgeNone, 0.014f, emissive = true,
+                    )
+                }
                 for (oIdx in -1..1) {
-                    emitOrientedBoxLocal(
+                    emitChamferedOrientedBox(
                         hf + 0.118f, hr + oIdx * 0.036f, hz + 0.012f,
                         0.008f, 0.014f, 0.018f,
                         0.006f, 0.012f,
-                        helmAcc, 1.10f, edgeNone, 0.015f, emissive = true,
+                        helmAcc, 1.06f, edgeNone, 0.015f, emissive = true,
                     )
                 }
             }
         }
 
-        // Higher-rarity cranial crown trim + asymmetrical comms mast
         if (helmTier >= 4 && helmArch != null) {
-            emitOrientedBoxLocal(
+            emitChamferedOrientedBox(
                 hf + 0.02f, hr, hz + 0.112f,
                 0.045f, 0.072f, 0.014f,
                 0.036f, 0.058f,
-                helmRarityCol, 1.10f, edgeNone, 0.015f, emissive = true,
+                helmRarityCol, 1.08f, edgeNone, 0.015f, emissive = true,
             )
         }
 
         val antBaseF = jChest.f - 0.11f
         val antBaseR = jChest.r - (0.20f + armor.massFactor * 0.035f)
         val antTopZ = hz + 0.235f + armor.massFactor * 0.030f
-        emitTaperedPrism(
+        emitCylinderSegmented(
             antBaseF, antBaseR, jChest.z + 0.10f,
             antBaseF - 0.025f + pose.scarfFlutter * 0.25f, antBaseR - 0.012f, antTopZ,
-            0.012f, 0.012f,
-            0.006f, 0.006f,
-            4, colSteelDark, 1.00f, edgeNone, 0.009f, capStart = true, capEnd = true,
+            0.012f, 0.006f,
+            colSteelDark, ao = 1.00f, depthBias = 0.009f, sides = 8,
+            material = PartMaterial.EXPOSED_STEEL,
         )
-        emitOrientedBoxLocal(
+        emitChamferedOrientedBox(
             antBaseF - 0.025f + pose.scarfFlutter * 0.25f, antBaseR - 0.012f, antTopZ + 0.010f,
             0.008f, 0.008f, 0.010f,
             0.007f, 0.007f,
@@ -2451,13 +2612,15 @@ class CharacterArtwork {
                     jGunStock.f, jGunStock.r, jGunStock.z + 0.012f,
                     jGunRear.f, jGunRear.r, jGunRear.z + 0.010f,
                     0.012f, hullW * 0.58f, 0.014f, hullW * 0.62f,
-                    4, p.metal, 1.02f, edgeCrisp, 0.009f, capStart = true, capEnd = true,
+                    8, p.metal, 1.02f, edgeSubtle, 0.009f, capStart = true, capEnd = true,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
                 emitTaperedPrism(
                     jGunStock.f, jGunStock.r, jGunStock.z - 0.024f,
                     jGunRear.f, jGunRear.r, jGunRear.z - 0.014f,
                     0.010f, hullW * 0.52f, 0.012f, hullW * 0.58f,
-                    4, p.secondary, 0.94f, edgeSubtle, 0.009f, capStart = true, capEnd = true,
+                    8, p.secondary, 0.94f, edgeSubtle, 0.009f, capStart = true, capEnd = true,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
             }
             WeaponStockStyle.HEAVY_PAD -> {
@@ -2465,7 +2628,8 @@ class CharacterArtwork {
                     jGunStock.f - 0.02f, jGunStock.r, jGunStock.z - 0.008f,
                     jGunRear.f, jGunRear.r, jGunRear.z,
                     hullH * 1.05f, hullW * 1.02f, hullH * 0.98f, hullW * 0.90f,
-                    4, p.secondary, 0.96f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                    8, p.secondary, 0.96f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+                    material = PartMaterial.RUBBER_GASKET,
                 )
             }
             WeaponStockStyle.FOLDED_COMPACT -> {
@@ -2473,7 +2637,8 @@ class CharacterArtwork {
                     jGunStock.f + 0.09f, jGunStock.r, jGunStock.z - 0.004f,
                     jGunRear.f, jGunRear.r, jGunRear.z,
                     hullH * 0.68f, hullW * 0.78f, hullH * 0.85f, hullW * 0.82f,
-                    4, p.metal, 0.99f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                    8, p.metal, 0.99f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
             }
             WeaponStockStyle.FINNED_TAIL -> {
@@ -2481,13 +2646,14 @@ class CharacterArtwork {
                     jGunStock.f - 0.03f, jGunStock.r, jGunStock.z + 0.014f,
                     jGunRear.f, jGunRear.r, jGunRear.z,
                     hullH * 0.52f, hullW * 0.92f, hullH * 0.92f, hullW * 0.82f,
-                    4, p.primary, 1.02f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                    8, p.primary, 1.02f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 emitTaperedPrism(
                     jGunStock.f - 0.04f, jGunStock.r, jGunStock.z + 0.038f,
                     jGunRear.f - 0.06f, jGunRear.r, jGunRear.z + 0.022f,
                     0.012f, 0.016f, 0.014f, 0.018f,
-                    4, p.accent, 1.10f, edgeNone, 0.011f, capStart = true, capEnd = true, emissive = true,
+                    6, p.accent, 1.06f, edgeNone, 0.011f, capStart = true, capEnd = true, emissive = true,
                 )
             }
             WeaponStockStyle.COUNTERWEIGHT -> {
@@ -2495,7 +2661,8 @@ class CharacterArtwork {
                     jGunStock.f - 0.04f, jGunStock.r, jGunStock.z - 0.016f,
                     jGunRear.f, jGunRear.r, jGunRear.z,
                     hullH * 1.18f, hullW * 1.16f, hullH * 0.96f, hullW * 0.88f,
-                    6, p.secondary, 0.95f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                    8, p.secondary, 0.95f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
             }
         }
@@ -2504,7 +2671,8 @@ class CharacterArtwork {
             jGunRear.f + 0.02f, jGunRear.r, jGunRear.z - 0.02f,
             jRHand.f, jRHand.r, jRHand.z - 0.038f,
             0.026f, 0.020f, 0.022f, 0.018f,
-            4, p.secondary, 0.92f, edgeNone, 0.008f, capStart = false, capEnd = true,
+            8, p.secondary, 0.92f, edgeNone, 0.008f, capStart = false, capEnd = true,
+            material = PartMaterial.RUBBER_GASKET,
         )
 
         // 2. Main receiver hull + armored cowling (bullpup shifts hull rearward)
@@ -2513,13 +2681,15 @@ class CharacterArtwork {
             recStartF, jGunRear.r, jGunRear.z,
             recMidF, recMidR, recMidZ,
             hullH, hullW, hullH, hullW * 0.94f,
-            4, p.secondary, 0.99f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+            8, p.secondary, 0.99f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
         emitTaperedPrism(
             recStartF + 0.03f, jGunRear.r, jGunRear.z + 0.012f,
             jGunFront.f - 0.02f, jGunFront.r, jGunFront.z + 0.010f,
             hullH * 0.96f, hullW * 0.68f, hullH * 0.86f, hullW * 0.60f,
-            4, p.primary, 1.03f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+            8, p.primary, 1.03f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+            material = PartMaterial.PAINTED_METAL,
         )
 
         // 3. Distinct Loading Mechanism / Feed Style
@@ -2530,15 +2700,16 @@ class CharacterArtwork {
         }
         when (sh.feed) {
             WeaponFeedStyle.BOX_MAG -> {
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     magBaseF, jGunRear.r, jGunRear.z - 0.072f - magDrop,
                     0.044f, 0.026f, 0.056f, 0.040f, 0.024f,
-                    p.secondary, 0.96f, edgeCrisp, 0.010f,
+                    p.secondary, 0.96f, edgeSubtle, 0.010f,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     magBaseF, jGunRear.r, jGunRear.z - 0.122f - magDrop,
                     0.042f, 0.024f, 0.012f, 0.040f, 0.022f,
-                    p.accent, 1.08f, edgeNone, 0.011f, emissive = true,
+                    p.accent, 1.06f, edgeNone, 0.011f, emissive = true,
                 )
             }
             WeaponFeedStyle.CURVED_MAG -> {
@@ -2546,26 +2717,29 @@ class CharacterArtwork {
                     magBaseF - 0.01f, jGunRear.r, jGunRear.z - 0.024f - magDrop,
                     magBaseF + 0.048f, jGunRear.r, jGunRear.z - 0.130f - magDrop,
                     0.032f, 0.022f, 0.028f, 0.020f,
-                    4, p.secondary, 0.96f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                    8, p.secondary, 0.96f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     magBaseF + 0.048f, jGunRear.r, jGunRear.z - 0.132f - magDrop,
                     0.032f, 0.022f, 0.012f, 0.028f, 0.020f,
-                    p.accent, 1.08f, edgeNone, 0.011f, emissive = true,
+                    p.accent, 1.06f, edgeNone, 0.011f, emissive = true,
                 )
             }
             WeaponFeedStyle.DRUM_MAG -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     magBaseF - 0.046f, jGunRear.r, jGunRear.z - 0.074f - magDrop,
                     magBaseF + 0.046f, jGunRear.r, jGunRear.z - 0.074f - magDrop,
-                    0.056f, 0.056f, 0.056f, 0.056f,
-                    6, p.secondary, 0.95f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+                    0.056f, 0.056f,
+                    p.secondary, ao = 0.95f, depthBias = 0.010f, sides = 10,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     magBaseF - 0.015f, jGunRear.r, jGunRear.z - 0.074f - magDrop,
                     magBaseF + 0.015f, jGunRear.r, jGunRear.z - 0.074f - magDrop,
-                    0.058f, 0.058f, 0.058f, 0.058f,
-                    6, p.accent, 1.08f, edgeNone, 0.012f, capStart = false, capEnd = false, emissive = true,
+                    0.058f, 0.058f,
+                    p.accent, ao = 1.06f, depthBias = 0.012f, sides = 10, collarBevel = false,
+                    capStart = false, capEnd = false, material = PartMaterial.EMISSIVE_CORE,
                 )
             }
             WeaponFeedStyle.BELT_BOX -> {
@@ -2574,33 +2748,36 @@ class CharacterArtwork {
                         magBaseF - 0.040f, jGunRear.r + side * 0.040f, jGunRear.z - 0.078f - magDrop,
                         magBaseF + 0.040f, jGunRear.r + side * 0.040f, jGunRear.z - 0.078f - magDrop,
                         0.036f, 0.030f, 0.036f, 0.030f,
-                        4, p.secondary, 0.96f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+                        8, p.secondary, 0.96f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                        material = PartMaterial.COMPOSITE_STRUCTURAL,
                     )
                 }
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     magBaseF, jGunRear.r - 0.042f, jGunRear.z - 0.022f - magDrop * 0.5f,
                     0.022f, 0.014f, 0.032f, 0.020f, 0.012f,
-                    p.accent, 1.08f, edgeNone, 0.012f, emissive = true,
+                    p.accent, 1.06f, edgeNone, 0.012f, emissive = true,
                 )
             }
             WeaponFeedStyle.POWER_CELL -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     magBaseF - 0.048f, jGunRear.r, jGunRear.z - 0.068f - magDrop,
                     magBaseF + 0.048f, jGunRear.r, jGunRear.z - 0.068f - magDrop,
-                    0.034f, 0.034f, 0.034f, 0.034f,
-                    6, p.projectileCore, 1.14f, edgeSubtle, 0.012f, capStart = true, capEnd = true, emissive = true,
+                    0.034f, 0.034f,
+                    p.projectileCore, ao = 1.08f, depthBias = 0.012f, sides = 10,
+                    material = PartMaterial.EMISSIVE_CORE,
                 )
             }
             WeaponFeedStyle.TOP_STRIP -> {
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     magBaseF, jGunRear.r, jGunRear.z + hullH + 0.038f + magDrop,
                     0.056f, 0.022f, 0.026f, 0.052f, 0.020f,
-                    p.secondary, 0.96f, edgeCrisp, 0.010f,
+                    p.secondary, 0.96f, edgeSubtle, 0.010f,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     magBaseF, jGunRear.r, jGunRear.z + hullH + 0.062f + magDrop,
                     0.046f, 0.014f, 0.010f, 0.044f, 0.012f,
-                    p.accent, 1.12f, edgeNone, 0.012f, emissive = true,
+                    p.accent, 1.08f, edgeNone, 0.012f, emissive = true,
                 )
             }
         }
@@ -2610,35 +2787,37 @@ class CharacterArtwork {
         val optZ = jGunRear.z + hullH + if (sh.feed == WeaponFeedStyle.TOP_STRIP) 0.072f else 0.028f
         when (sh.optic) {
             WeaponOpticStyle.IRON_SIGHT -> {
-                emitOrientedBoxLocal(optF - 0.02f, jGunRear.r, optZ, 0.014f, 0.018f, 0.014f, 0.012f, 0.016f, p.metal, 1.02f, edgeNone, 0.012f)
+                emitChamferedOrientedBox(optF - 0.02f, jGunRear.r, optZ, 0.014f, 0.018f, 0.014f, 0.012f, 0.016f, p.metal, 1.02f, edgeNone, 0.012f, material = PartMaterial.EXPOSED_STEEL)
             }
             WeaponOpticStyle.HOLO_DOT -> {
-                emitOrientedBoxLocal(optF, jGunRear.r, optZ, 0.044f, 0.026f, 0.022f, 0.040f, 0.024f, p.secondary, 0.98f, edgeSubtle, 0.014f)
-                emitOrientedBoxLocal(optF + 0.038f, jGunRear.r, optZ, 0.008f, 0.016f, 0.012f, 0.007f, 0.014f, p.accent, 1.14f, edgeNone, 0.016f, emissive = true)
+                emitChamferedOrientedBox(optF, jGunRear.r, optZ, 0.044f, 0.026f, 0.022f, 0.040f, 0.024f, p.secondary, 0.98f, edgeSubtle, 0.014f, material = PartMaterial.COMPOSITE_STRUCTURAL)
+                emitChamferedOrientedBox(optF + 0.038f, jGunRear.r, optZ, 0.008f, 0.016f, 0.012f, 0.007f, 0.014f, p.accent, 1.08f, edgeNone, 0.016f, emissive = true)
             }
             WeaponOpticStyle.LONG_SCOPE -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     optF - 0.09f, jGunRear.r, optZ + 0.010f,
                     optF + 0.14f, jGunRear.r, optZ + 0.010f,
-                    0.020f, 0.020f, 0.026f, 0.026f,
-                    6, p.secondary, 0.98f, edgeCrisp, 0.014f, capStart = true, capEnd = true,
+                    0.020f, 0.026f,
+                    p.secondary, ao = 0.98f, depthBias = 0.014f, sides = 10,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitOrientedBoxLocal(optF + 0.144f, jGunRear.r, optZ + 0.010f, 0.008f, 0.020f, 0.018f, 0.007f, 0.018f, p.projectileGlow, 1.16f, edgeNone, 0.016f, emissive = true)
+                emitChamferedOrientedBox(optF + 0.144f, jGunRear.r, optZ + 0.010f, 0.008f, 0.020f, 0.018f, 0.007f, 0.018f, p.projectileGlow, 1.08f, edgeNone, 0.016f, emissive = true)
             }
             WeaponOpticStyle.THERMAL_BLOCK -> {
-                emitOrientedBoxLocal(optF + 0.02f, jGunRear.r, optZ + 0.012f, 0.072f, 0.036f, 0.032f, 0.068f, 0.034f, p.secondary, 0.96f, edgeCrisp, 0.014f)
-                emitOrientedBoxLocal(optF + 0.088f, jGunRear.r, optZ + 0.012f, 0.009f, 0.026f, 0.020f, 0.008f, 0.024f, p.accent, 1.16f, edgeNone, 0.016f, emissive = true)
+                emitChamferedOrientedBox(optF + 0.02f, jGunRear.r, optZ + 0.012f, 0.072f, 0.036f, 0.032f, 0.068f, 0.034f, p.secondary, 0.96f, edgeSubtle, 0.014f, material = PartMaterial.COMPOSITE_STRUCTURAL)
+                emitChamferedOrientedBox(optF + 0.088f, jGunRear.r, optZ + 0.012f, 0.009f, 0.026f, 0.020f, 0.008f, 0.024f, p.accent, 1.08f, edgeNone, 0.016f, emissive = true)
             }
             WeaponOpticStyle.DUAL_RANGE -> {
                 for (side in -1..1 step 2) {
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         optF - 0.04f, jGunRear.r + side * 0.022f, optZ + 0.008f,
                         optF + 0.08f, jGunRear.r + side * 0.022f, optZ + 0.008f,
-                        0.015f, 0.015f, 0.018f, 0.018f,
-                        6, p.secondary, 0.98f, edgeSubtle, 0.013f, capStart = true, capEnd = true,
+                        0.015f, 0.018f,
+                        p.secondary, ao = 0.98f, depthBias = 0.013f, sides = 10,
+                        material = PartMaterial.COMPOSITE_STRUCTURAL,
                     )
                 }
-                emitOrientedBoxLocal(optF + 0.082f, jGunRear.r, optZ + 0.008f, 0.008f, 0.034f, 0.010f, 0.007f, 0.032f, p.accent, 1.14f, edgeNone, 0.016f, emissive = true)
+                emitChamferedOrientedBox(optF + 0.082f, jGunRear.r, optZ + 0.008f, 0.008f, 0.034f, 0.010f, 0.007f, 0.032f, p.accent, 1.08f, edgeNone, 0.016f, emissive = true)
             }
         }
 
@@ -2651,40 +2830,45 @@ class CharacterArtwork {
                     val ang = i * (2f * PI.toFloat() / bCount) + recoil * 1.45f
                     val brR = jGunFront.r + cos(ang) * rOff
                     val brZ = jGunFront.z + sin(ang) * rOff
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         jGunFront.f - 0.02f, brR, brZ,
                         jGunMuzzle.f, brR, brZ,
-                        0.013f, 0.013f, 0.012f, 0.012f,
-                        6, p.metal, 1.03f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                        0.013f, 0.012f,
+                        p.metal, ao = 1.03f, depthBias = 0.011f, sides = 8, collarBevel = false,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunMuzzle.f - 0.06f, jGunMuzzle.r, jGunMuzzle.z,
                     jGunMuzzle.f - 0.02f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.044f, 0.044f, 0.042f, 0.042f,
-                    6, p.secondary, 0.97f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+                    0.044f, 0.042f,
+                    p.secondary, ao = 0.97f, depthBias = 0.013f, sides = 10,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
             }
             WeaponSilhouetteStyle.BULLPUP_CARBINE -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunFront.f - 0.08f, jGunFront.r, jGunFront.z,
                     jGunMuzzle.f - 0.02f, jGunMuzzle.r, jGunMuzzle.z,
-                    hullH * 0.68f, hullW * 0.66f, 0.020f, 0.020f,
-                    6, p.metal, 1.04f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    hullH * 0.68f, 0.020f,
+                    p.metal, ao = 1.04f, depthBias = 0.012f, sides = 10,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
             }
             WeaponSilhouetteStyle.LONG_RIFLE -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunFront.f - 0.04f, jGunFront.r, jGunFront.z,
                     jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.018f, 0.018f, 0.014f, 0.014f,
-                    6, p.metal, 1.06f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                    0.018f, 0.014f,
+                    p.metal, ao = 1.06f, depthBias = 0.011f, sides = 10,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
                 emitTaperedPrism(
                     jGunRear.f + 0.06f, jGunRear.r, jGunRear.z + 0.024f,
                     jGunMuzzle.f - 0.14f, jGunMuzzle.r, jGunMuzzle.z + 0.018f,
                     0.010f, 0.026f, 0.008f, 0.022f,
-                    4, p.primary, 1.02f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    8, p.primary, 1.02f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                    material = PartMaterial.PAINTED_METAL,
                 )
             }
             WeaponSilhouetteStyle.HEAVY_CANNON -> {
@@ -2692,16 +2876,18 @@ class CharacterArtwork {
                     recMidF, recMidR, recMidZ,
                     jGunMuzzle.f - 0.04f, jGunMuzzle.r, jGunMuzzle.z,
                     hullH * 0.90f, hullW * 0.80f, hullH * 0.78f, hullW * 0.72f,
-                    4, p.primary, 1.01f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    8, p.primary, 1.01f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 val sep = 0.030f
                 for (i in 0 until minOf(bCount, 3)) {
                     val off = if (bCount == 1) 0f else (i - (minOf(bCount, 3) - 1) * 0.5f) * sep
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         jGunFront.f - 0.02f, jGunFront.r + off, jGunFront.z,
                         jGunMuzzle.f + 0.01f, jGunMuzzle.r + off, jGunMuzzle.z,
-                        0.024f, 0.024f, 0.024f, 0.024f,
-                        6, p.metal, 1.02f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                        0.024f, 0.024f,
+                        p.metal, ao = 1.02f, depthBias = 0.012f, sides = 10,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
             }
@@ -2709,18 +2895,19 @@ class CharacterArtwork {
                 val sep = 0.036f * tScale.coerceAtMost(1.2f)
                 for (bSide in -1..1 step 2) {
                     val brR = jGunFront.r + bSide * sep
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         jGunFront.f - 0.04f, brR, jGunFront.z,
                         jGunMuzzle.f, brR, jGunMuzzle.z,
-                        0.019f, 0.019f, 0.017f, 0.017f,
-                        6, p.metal, 1.04f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                        0.019f, 0.017f,
+                        p.metal, ao = 1.04f, depthBias = 0.012f, sides = 10,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
                 emitTaperedPrism(
                     jGunFront.f + 0.02f, jGunFront.r, jGunFront.z,
                     jGunMuzzle.f - 0.06f, jGunMuzzle.r, jGunMuzzle.z,
                     0.010f, 0.016f, 0.010f, 0.014f,
-                    4, p.accent, 1.12f, edgeNone, 0.013f, capStart = false, capEnd = true, emissive = true,
+                    6, p.accent, 1.08f, edgeNone, 0.013f, capStart = false, capEnd = true, emissive = true,
                 )
             }
             WeaponSilhouetteStyle.PRISM_EMITTER -> {
@@ -2729,14 +2916,16 @@ class CharacterArtwork {
                         jGunFront.f - 0.04f, jGunFront.r + side * 0.034f, jGunFront.z,
                         jGunMuzzle.f - 0.02f, jGunMuzzle.r + side * 0.020f, jGunMuzzle.z,
                         0.018f, 0.014f, 0.012f, 0.010f,
-                        4, p.primary, 1.04f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                        8, p.primary, 1.04f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                        material = PartMaterial.PAINTED_METAL,
                     )
                 }
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunFront.f - 0.03f, jGunFront.r, jGunFront.z,
                     jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.022f, 0.022f, 0.014f, 0.014f,
-                    6, p.projectileGlow, 1.18f, edgeNone, 0.014f, capStart = true, capEnd = true, emissive = true,
+                    0.022f, 0.014f,
+                    p.projectileGlow, ao = 1.10f, depthBias = 0.014f, sides = 10, collarBevel = false,
+                    material = PartMaterial.EMISSIVE_CORE,
                 )
             }
             WeaponSilhouetteStyle.COIL_ACCELERATOR -> {
@@ -2745,14 +2934,16 @@ class CharacterArtwork {
                         jGunRear.f + 0.08f, jGunRear.r, jGunRear.z + zSign * 0.032f,
                         jGunMuzzle.f + 0.01f, jGunMuzzle.r, jGunMuzzle.z + zSign * 0.020f,
                         0.013f, 0.028f, 0.010f, 0.022f,
-                        4, p.metal, 1.05f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                        8, p.metal, 1.05f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunRear.f + 0.08f, jGunRear.r, jGunRear.z,
                     jGunMuzzle.f - 0.02f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.013f, 0.016f, 0.011f, 0.014f,
-                    6, p.projectileGlow, 1.15f, edgeNone, 0.013f, capStart = true, capEnd = true, emissive = true,
+                    0.013f, 0.011f,
+                    p.projectileGlow, ao = 1.09f, depthBias = 0.013f, sides = 10, collarBevel = false,
+                    material = PartMaterial.EMISSIVE_CORE,
                 )
                 for (k in 1..2) {
                     val fT = k * 0.34f
@@ -2762,52 +2953,59 @@ class CharacterArtwork {
                         fx - 0.016f, jGunFront.r, fz,
                         fx + 0.016f, jGunFront.r, fz,
                         0.044f, 0.036f, 0.044f, 0.036f,
-                        4, p.primary, 1.02f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+                        8, p.primary, 1.02f, edgeSubtle, 0.013f, capStart = true, capEnd = true,
+                        material = PartMaterial.PAINTED_METAL,
                     )
                 }
             }
             WeaponSilhouetteStyle.TRENCH_BLASTER -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunFront.f - 0.05f, jGunFront.r, jGunFront.z,
                     jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.036f, 0.038f, 0.048f, 0.056f,
-                    6, p.metal, 1.03f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    0.038f, 0.052f,
+                    p.metal, ao = 1.03f, depthBias = 0.012f, sides = 10,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
                 emitTaperedPrism(
                     jGunFront.f - 0.02f, jGunFront.r, jGunFront.z - 0.036f,
                     jGunMuzzle.f - 0.14f, jGunMuzzle.r, jGunMuzzle.z - 0.036f,
                     0.020f, 0.026f, 0.018f, 0.024f,
-                    4, p.primary, 1.00f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+                    8, p.primary, 1.00f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+                    material = PartMaterial.PAINTED_METAL,
                 )
             }
             WeaponSilhouetteStyle.DRUM_SWEEPER -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunFront.f - 0.04f, jGunFront.r, jGunFront.z,
                     jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.030f * tScale, 0.032f * tScale, 0.038f * tScale, 0.042f * tScale,
-                    6, p.metal, 1.03f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    0.031f * tScale, 0.040f * tScale,
+                    p.metal, ao = 1.03f, depthBias = 0.012f, sides = 10,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
             }
             WeaponSilhouetteStyle.PROTOTYPE_SPINE -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunFront.f - 0.06f, jGunFront.r, jGunFront.z,
                     jGunFront.f + 0.05f, jGunFront.r, jGunFront.z,
-                    0.052f, 0.052f, 0.048f, 0.048f,
-                    6, p.accent, 1.15f, edgeSubtle, 0.014f, capStart = true, capEnd = true, emissive = true,
+                    0.052f, 0.048f,
+                    p.accent, ao = 1.09f, depthBias = 0.014f, sides = 10, collarBevel = false,
+                    material = PartMaterial.EMISSIVE_CORE,
                 )
                 for (side in -1..1 step 2) {
                     emitTaperedPrism(
                         jGunFront.f, jGunFront.r + side * 0.046f, jGunFront.z,
                         jGunMuzzle.f - 0.03f, jGunMuzzle.r + side * 0.024f, jGunMuzzle.z,
                         0.020f, 0.016f, 0.014f, 0.012f,
-                        4, p.metal, 1.06f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+                        8, p.metal, 1.06f, edgeSubtle, 0.013f, capStart = true, capEnd = true,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunFront.f + 0.04f, jGunFront.r, jGunFront.z,
                     jGunMuzzle.f + 0.02f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.016f, 0.016f, 0.012f, 0.012f,
-                    6, p.projectileCore, 1.16f, edgeNone, 0.014f, capStart = true, capEnd = true, emissive = true,
+                    0.016f, 0.012f,
+                    p.projectileCore, ao = 1.10f, depthBias = 0.014f, sides = 10, collarBevel = false,
+                    material = PartMaterial.EMISSIVE_CORE,
                 )
             }
         }
@@ -2815,42 +3013,47 @@ class CharacterArtwork {
         // 6. Distinct Muzzle Attachment
         when (sh.muzzle) {
             WeaponMuzzleStyle.FLASH_HIDER -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunMuzzle.f - 0.03f, jGunMuzzle.r, jGunMuzzle.z,
                     jGunMuzzle.f + 0.03f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.024f, 0.024f, 0.020f, 0.020f,
-                    6, p.secondary, 0.96f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    0.024f, 0.020f,
+                    p.secondary, ao = 0.96f, depthBias = 0.012f, sides = 10,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
             }
             WeaponMuzzleStyle.COMPENSATOR_FLAT -> {
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     jGunMuzzle.f + 0.01f, jGunMuzzle.r, jGunMuzzle.z,
                     0.036f, 0.046f, 0.024f, 0.034f, 0.044f,
-                    p.secondary, 0.96f, edgeCrisp, 0.012f,
+                    p.secondary, 0.96f, edgeSubtle, 0.012f,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
             }
             WeaponMuzzleStyle.SUPPRESSOR_LONG -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunMuzzle.f - 0.09f, jGunMuzzle.r, jGunMuzzle.z,
                     jGunMuzzle.f + 0.06f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.028f, 0.028f, 0.028f, 0.028f,
-                    6, p.secondary, 0.94f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                    0.028f, 0.028f,
+                    p.secondary, ao = 0.94f, depthBias = 0.012f, sides = 12,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
             }
             WeaponMuzzleStyle.FLARED_CHOKE -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunMuzzle.f - 0.03f, jGunMuzzle.r, jGunMuzzle.z,
                     jGunMuzzle.f + 0.04f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.036f, 0.040f, 0.056f, 0.062f,
-                    6, p.secondary, 0.96f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+                    0.038f, 0.058f,
+                    p.secondary, ao = 0.96f, depthBias = 0.013f, sides = 12,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
             }
             WeaponMuzzleStyle.FOCUS_LENS -> {
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     jGunMuzzle.f - 0.02f, jGunMuzzle.r, jGunMuzzle.z,
                     jGunMuzzle.f + 0.03f, jGunMuzzle.r, jGunMuzzle.z,
-                    0.032f, 0.032f, 0.024f, 0.024f,
-                    6, p.projectileGlow, 1.18f, edgeSubtle, 0.014f, capStart = true, capEnd = true, emissive = true,
+                    0.032f, 0.024f,
+                    p.projectileGlow, ao = 1.10f, depthBias = 0.014f, sides = 10, collarBevel = false,
+                    material = PartMaterial.EMISSIVE_CORE,
                 )
             }
             WeaponMuzzleStyle.FORKED_PRONG -> {
@@ -2859,7 +3062,8 @@ class CharacterArtwork {
                         jGunMuzzle.f - 0.02f, jGunMuzzle.r + side * 0.024f, jGunMuzzle.z,
                         jGunMuzzle.f + 0.06f, jGunMuzzle.r + side * 0.032f, jGunMuzzle.z,
                         0.010f, 0.010f, 0.006f, 0.006f,
-                        4, p.metal, 1.06f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+                        6, p.metal, 1.06f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
             }
@@ -2874,57 +3078,54 @@ class CharacterArtwork {
         val recMidR = jGunRear.r + (jGunFront.r - jGunRear.r) * 0.56f
         val recMidZ = jGunRear.z + (jGunFront.z - jGunRear.z) * 0.56f
 
-        // Rear battery pack & grip
         emitTaperedPrism(
             jGunStock.f, jGunStock.r, jGunStock.z - 0.008f,
             jGunRear.f, jGunRear.r, jGunRear.z,
             0.032f, 0.048f,
             0.036f, 0.044f,
-            4, colPlasmaHousing, 0.98f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+            8, colPlasmaHousing, 0.98f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
         emitTaperedPrism(
             jGunRear.f + 0.02f, jGunRear.r, jGunRear.z - 0.02f,
             jRHand.f, jRHand.r, jRHand.z - 0.038f,
             0.026f, 0.020f,
             0.022f, 0.018f,
-            4, colCharcoalDark, 0.93f, edgeNone, 0.008f, capStart = false, capEnd = true,
+            8, colCharcoalDark, 0.93f, edgeNone, 0.008f, capStart = false, capEnd = true,
+            material = PartMaterial.RUBBER_GASKET,
         )
-
-        // Sleek dark-slate plasma receiver + bright glowing electric-cyan accelerator core channel
         emitTaperedPrism(
             jGunRear.f, jGunRear.r, jGunRear.z,
             recMidF, recMidR, recMidZ,
             0.038f, 0.050f,
             0.038f, 0.048f,
-            4, colPlasmaHousing, 1.00f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+            8, colPlasmaHousing, 1.00f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
-        // Twin upper/lower silver magnetic accelerator rails
         for (zSign in -1..1 step 2) {
             emitTaperedPrism(
                 jGunRear.f + 0.06f, jGunRear.r, jGunRear.z + zSign * 0.032f,
                 jGunMuzzle.f - 0.02f, jGunMuzzle.r, jGunMuzzle.z + zSign * 0.026f,
                 0.014f, 0.026f,
                 0.012f, 0.022f,
-                4, colSteelBright, 1.04f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                8, colSteelBright, 1.04f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                material = PartMaterial.EXPOSED_STEEL,
             )
         }
-        // Exposed glowing cyan energy core running between rails
-        emitTaperedPrism(
+        emitCylinderSegmented(
             jGunRear.f + 0.08f, jGunRear.r, jGunRear.z,
             jGunMuzzle.f - 0.04f, jGunMuzzle.r, jGunMuzzle.z,
-            0.014f, 0.018f,
-            0.012f, 0.016f,
-            6, colPlasmaCyan, 1.12f, edgeNone, 0.013f, capStart = true, capEnd = true, emissive = true,
+            0.016f, 0.014f,
+            colPlasmaCyan, ao = 1.08f, depthBias = 0.013f, sides = 10, collarBevel = false,
+            material = PartMaterial.EMISSIVE_CORE,
         )
-
-        // Detachable glowing cyan plasma cell canister
         val cellF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.42f
-        emitTaperedPrism(
+        emitCylinderSegmented(
             cellF - 0.042f, jGunRear.r, jGunRear.z - 0.068f - cellDrop,
             cellF + 0.042f, jGunRear.r, jGunRear.z - 0.068f - cellDrop,
             0.034f, 0.034f,
-            0.034f, 0.034f,
-            6, colPlasmaCore, 1.10f, edgeSubtle, 0.012f, capStart = true, capEnd = true, emissive = true,
+            colPlasmaCore, ao = 1.08f, depthBias = 0.012f, sides = 10, collarBevel = false,
+            material = PartMaterial.EMISSIVE_CORE,
         )
         @Suppress("UNUSED_EXPRESSION")
         recoil
@@ -2936,68 +3137,65 @@ class CharacterArtwork {
         val recMidR = jGunRear.r + (jGunFront.r - jGunRear.r) * 0.56f
         val recMidZ = jGunRear.z + (jGunFront.z - jGunRear.z) * 0.56f
 
-        // Heavy armored counterweight stock & grip
         emitTaperedPrism(
             jGunStock.f, jGunStock.r, jGunStock.z - 0.012f,
             jGunRear.f, jGunRear.r, jGunRear.z,
             0.036f, 0.068f,
             0.040f, 0.058f,
-            4, colCharcoal, 0.96f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+            8, colCharcoal, 0.96f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
         emitTaperedPrism(
             jGunRear.f + 0.02f, jGunRear.r, jGunRear.z - 0.02f,
             jRHand.f, jRHand.r, jRHand.z - 0.038f,
             0.028f, 0.022f,
             0.024f, 0.020f,
-            4, colCharcoalDark, 0.93f, edgeNone, 0.008f, capStart = false, capEnd = true,
+            8, colCharcoalDark, 0.93f, edgeNone, 0.008f, capStart = false, capEnd = true,
+            material = PartMaterial.RUBBER_GASKET,
         )
-
-        // Wide heavy siege receiver hull + caution-orange armor cowl
         emitTaperedPrism(
             jGunRear.f, jGunRear.r, jGunRear.z,
             recMidF, recMidR, recMidZ,
             0.044f, 0.072f,
             0.042f, 0.068f,
-            4, colCharcoalPanel, 0.99f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+            8, colCharcoalPanel, 0.99f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
         emitTaperedPrism(
             jGunRear.f + 0.03f, jGunRear.r, jGunRear.z + 0.016f,
             jGunFront.f - 0.02f, jGunFront.r, jGunFront.z + 0.014f,
             0.044f, 0.048f,
             0.038f, 0.042f,
-            4, colSiegeHazard, 1.02f, edgeCrisp, 0.012f, capStart = true, capEnd = true,
+            8, colSiegeHazard, 1.02f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+            material = PartMaterial.PAINTED_METAL,
         )
-
-        // Twin wide side-by-side ammo drum magazines
         val magF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.44f
         for (drumSide in -1..1 step 2) {
             val drR = jGunRear.r + drumSide * 0.048f
             val drZ = jGunRear.z - 0.088f - magDrop
-            emitTaperedPrism(
+            emitCylinderSegmented(
                 magF - 0.042f, drR, drZ,
                 magF + 0.042f, drR, drZ,
                 0.038f, 0.038f,
-                0.038f, 0.038f,
-                6, colCharcoalDark, 0.95f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+                colCharcoalDark, ao = 0.95f, depthBias = 0.011f, sides = 10,
+                material = PartMaterial.COMPOSITE_STRUCTURAL,
             )
         }
-
-        // Twin heavy parallel brushed-silver barrels & dual slotted muzzle brakes!
         for (bSide in -1..1 step 2) {
             val brR = jGunFront.r + bSide * 0.044f
-            emitTaperedPrism(
+            emitCylinderSegmented(
                 jGunFront.f - 0.04f, brR, jGunFront.z,
                 jGunMuzzle.f, brR, jGunMuzzle.z,
-                0.024f, 0.024f,
-                0.022f, 0.022f,
-                6, colSteel, 1.03f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+                0.024f, 0.022f,
+                colSteel, ao = 1.03f, depthBias = 0.012f, sides = 10,
+                material = PartMaterial.EXPOSED_STEEL,
             )
-            emitTaperedPrism(
+            emitCylinderSegmented(
                 jGunMuzzle.f - 0.054f, brR, jGunMuzzle.z,
                 jGunMuzzle.f + 0.022f, brR, jGunMuzzle.z,
-                0.034f, 0.034f,
-                0.032f, 0.032f,
-                6, colCharcoalDark, 0.95f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+                0.034f, 0.032f,
+                colCharcoalDark, ao = 0.95f, depthBias = 0.013f, sides = 10,
+                material = PartMaterial.EXPOSED_STEEL,
             )
         }
         @Suppress("UNUSED_EXPRESSION")
@@ -3005,29 +3203,25 @@ class CharacterArtwork {
     }
 
     private fun buildMechAutocannon(recoil: Float, reloadProgress: Float) {
-        // Heavy Industrial Mech Autocannon: charcoal structural receiver, yellow cowling plates,
-        // brushed silver perforated barrel shroud, detachable drum ammo canister, and box optic
         val magDrop = if (reloadProgress > 0f) sin(reloadProgress * PI.toFloat()) * 0.15f else 0f
 
-        // 1. Rear counterweight buffer block
         emitTaperedPrism(
             jGunStock.f, jGunStock.r, jGunStock.z - 0.012f,
             jGunRear.f, jGunRear.r, jGunRear.z,
             0.028f, 0.054f,
             0.032f, 0.044f,
-            4, colCharcoal, 0.96f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+            8, colCharcoal, 0.96f, edgeSubtle, 0.010f, capStart = true, capEnd = true,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
-
-        // 2. Heavy pistol grip seated inside mechanical hand
         emitTaperedPrism(
             jGunRear.f + 0.02f, jGunRear.r, jGunRear.z - 0.02f,
             jRHand.f, jRHand.r, jRHand.z - 0.038f,
             0.026f, 0.020f,
             0.022f, 0.018f,
-            4, colCharcoalDark, 0.93f, edgeNone, 0.008f, capStart = false, capEnd = true,
+            8, colCharcoalDark, 0.93f, edgeNone, 0.008f, capStart = false, capEnd = true,
+            material = PartMaterial.RUBBER_GASKET,
         )
 
-        // 3. Substantial Charcoal & Industrial-Yellow Receiver Hull
         val recMidF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.54f
         val recMidR = jGunRear.r + (jGunFront.r - jGunRear.r) * 0.54f
         val recMidZ = jGunRear.z + (jGunFront.z - jGunRear.z) * 0.54f
@@ -3036,76 +3230,74 @@ class CharacterArtwork {
             recMidF, recMidR, recMidZ,
             0.036f, 0.054f,
             0.036f, 0.050f,
-            4, colCharcoalPanel, 0.99f, edgeCrisp, 0.011f, capStart = true, capEnd = true,
+            8, colCharcoalPanel, 0.99f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
-        // Yellow armored side cowling shroud
         emitTaperedPrism(
             jGunRear.f + 0.03f, jGunRear.r, jGunRear.z + 0.010f,
             jGunFront.f - 0.02f, jGunFront.r, jGunFront.z + 0.008f,
             0.039f, 0.032f,
             0.034f, 0.028f,
-            4, colMechYellow, 1.01f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+            8, colMechYellow, 1.01f, edgeSubtle, 0.012f, capStart = true, capEnd = true,
+            material = PartMaterial.PAINTED_METAL,
         )
 
-        // 4. Brushed metallic silver barrel collar & heavy handguard frame
         emitTaperedPrism(
             recMidF, recMidR, recMidZ,
             jGunFront.f, jGunFront.r, jGunFront.z,
             0.030f, 0.040f,
             0.028f, 0.036f,
-            4, colSteelDark, 0.99f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            8, colSteelDark, 0.99f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            material = PartMaterial.EXPOSED_STEEL,
         )
 
-        // 5. Detachable Cylindrical Ammo Drum Canister (drops cleanly during reload!)
         val magBaseF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.44f
         val magBaseR = jGunRear.r
         val magBaseZ = jGunRear.z - 0.040f - magDrop
-        emitTaperedPrism(
+        emitCylinderSegmented(
             magBaseF - 0.045f, magBaseR, magBaseZ - 0.045f,
             magBaseF + 0.045f, magBaseR, magBaseZ - 0.045f,
             0.046f, 0.046f,
-            0.046f, 0.046f,
-            6, colCharcoalDark, 0.95f, edgeCrisp, 0.010f, capStart = true, capEnd = true,
+            colCharcoalDark, ao = 0.95f, depthBias = 0.010f, sides = 10,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
-        // Yellow hazard band on ammo drum
-        emitTaperedPrism(
+        emitCylinderSegmented(
             magBaseF - 0.012f, magBaseR, magBaseZ - 0.045f,
             magBaseF + 0.014f, magBaseR, magBaseZ - 0.045f,
             0.048f, 0.048f,
-            0.048f, 0.048f,
-            6, colMechYellowWear, 1.00f, edgeNone, 0.012f, capStart = false, capEnd = false,
+            colMechYellowWear, ao = 1.00f, depthBias = 0.012f, sides = 10, collarBevel = false,
+            capStart = false, capEnd = false, material = PartMaterial.PAINTED_METAL,
         )
 
-        // 6. Compact Industrial Box Sight with Amber Lens Glint
         val optF = jGunRear.f + (jGunFront.f - jGunRear.f) * 0.28f
         val optZ = jGunRear.z + 0.068f
-        emitOrientedBoxLocal(
+        emitChamferedOrientedBox(
             optF, jGunRear.r, optZ,
             0.052f, 0.026f, 0.024f,
             0.048f, 0.024f,
             colCharcoal, 0.98f, edgeSubtle, 0.014f,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
         )
-        emitOrientedBoxLocal(
+        emitChamferedOrientedBox(
             optF + 0.048f, jGunRear.r, optZ,
             0.008f, 0.016f, 0.014f,
             0.007f, 0.014f,
-            colOpticAmber, 1.08f, edgeNone, 0.016f, emissive = true,
+            colOpticAmber, 1.06f, edgeNone, 0.016f, emissive = true,
         )
 
-        // 7. Heavy Brushed Silver Barrel & Slotted Muzzle Brake
-        emitTaperedPrism(
+        emitCylinderSegmented(
             jGunFront.f, jGunFront.r, jGunFront.z,
             jGunMuzzle.f, jGunMuzzle.r, jGunMuzzle.z,
-            0.022f, 0.022f,
-            0.020f, 0.020f,
-            6, colSteel, 1.02f, edgeSubtle, 0.011f, capStart = true, capEnd = true,
+            0.022f, 0.020f,
+            colSteel, ao = 1.02f, depthBias = 0.011f, sides = 10,
+            material = PartMaterial.EXPOSED_STEEL,
         )
-        emitTaperedPrism(
+        emitCylinderSegmented(
             jGunMuzzle.f - 0.055f, jGunMuzzle.r, jGunMuzzle.z,
             jGunMuzzle.f + 0.012f, jGunMuzzle.r, jGunMuzzle.z,
-            0.032f, 0.032f,
-            0.030f, 0.030f,
-            6, colCharcoalDark, 0.95f, edgeCrisp, 0.013f, capStart = true, capEnd = true,
+            0.032f, 0.030f,
+            colCharcoalDark, ao = 0.95f, depthBias = 0.013f, sides = 10,
+            material = PartMaterial.EXPOSED_STEEL,
         )
         @Suppress("UNUSED_EXPRESSION")
         recoil
@@ -3622,7 +3814,9 @@ class CharacterArtwork {
         capStart: Boolean,
         capEnd: Boolean,
         emissive: Boolean = false,
+        material: PartMaterial = if (emissive) PartMaterial.EMISSIVE_CORE else PartMaterial.PAINTED_METAL,
     ) {
+        val clampedSides = sides.coerceIn(4, 14)
         val ax = toWX(af, ar); val ay = toWY(af, ar)
         val bx = toWX(bf, br); val by = toWY(bf, br)
         val dx = bx - ax; val dy = by - ay; val dz = bz - az
@@ -3648,9 +3842,9 @@ class CharacterArtwork {
         val cy = (ay + by) * 0.5f
         val cz = (az + bz) * 0.5f
 
-        val phase = if (sides == 4) (PI / 4.0).toFloat() else 0f
-        val step = (2.0 * PI / sides).toFloat()
-        for (i in 0 until sides) {
+        val phase = if (clampedSides == 4) (PI / 4.0).toFloat() else 0f
+        val step = (2.0 * PI / clampedSides).toFloat()
+        for (i in 0 until clampedSides) {
             val ang = phase + i * step
             val c = cos(ang)
             val s = sin(ang)
@@ -3662,23 +3856,358 @@ class CharacterArtwork {
             ringBz[i] = bz + uz * (c * rbR) + vz * (s * rbF)
         }
 
-        for (i in 0 until sides) {
-            val n = (i + 1) % sides
+        val wallEdge = if (clampedSides >= 8) edgeNone else edgeStyle
+        for (i in 0 until clampedSides) {
+            val n = (i + 1) % clampedSides
             emitQuadWorld(
                 ringAx[i], ringAy[i], ringAz[i],
                 ringAx[n], ringAy[n], ringAz[n],
                 ringBx[n], ringBy[n], ringBz[n],
                 ringBx[i], ringBy[i], ringBz[i],
                 cx, cy, cz,
-                baseColor, ao, edgeStyle, depthBias, doubleSided = false, emissive = emissive,
+                baseColor, ao, wallEdge, depthBias, doubleSided = false, emissive = emissive, material = material,
             )
         }
+        val capEdge = if (clampedSides >= 8) edgeNone else edgeStyle
         if (capStart) {
-            emitFanCap(ax, ay, az, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.96f, edgeStyle, depthBias, emissive = emissive)
+            emitFanCap(ax, ay, az, ringAx, ringAy, ringAz, clampedSides, cx, cy, cz, baseColor, ao * 0.94f, capEdge, depthBias, emissive = emissive, material = material)
         }
         if (capEnd) {
-            emitFanCap(bx, by, bz, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 0.96f, edgeStyle, depthBias, emissive = emissive)
+            emitFanCap(bx, by, bz, ringBx, ringBy, ringBz, clampedSides, cx, cy, cz, baseColor, ao * 0.96f, capEdge, depthBias, emissive = emissive, material = material)
         }
+    }
+
+    /**
+     * Smooth 10–12 sided cylindrical/conical housing with optional machined chamfered end collars.
+     * Eliminates chunky hexagonal or square polygons on pistons, drums, canisters, and joint hubs.
+     */
+    private fun emitCylinderSegmented(
+        af: Float, ar: Float, az: Float,
+        bf: Float, br: Float, bz: Float,
+        ra: Float,
+        rb: Float,
+        baseColor: Int,
+        ao: Float = 1.0f,
+        depthBias: Float = 0f,
+        sides: Int = 10,
+        collarBevel: Boolean = true,
+        capStart: Boolean = true,
+        capEnd: Boolean = true,
+        material: PartMaterial = PartMaterial.EXPOSED_STEEL,
+    ) {
+        val dx = bf - af; val dy = br - ar; val dz = bz - az
+        val len = sqrt(dx * dx + dy * dy + dz * dz)
+        if (len < 1e-4f) return
+        if (!collarBevel || len < 0.045f) {
+            emitTaperedPrism(
+                af, ar, az, bf, br, bz,
+                ra, ra, rb, rb,
+                sides, baseColor, ao, edgeNone, depthBias, capStart, capEnd,
+                emissive = material == PartMaterial.EMISSIVE_CORE, material = material,
+            )
+            return
+        }
+        val cFrac = (minOf(ra, rb) * 0.35f / len).coerceIn(0.06f, 0.18f)
+        val c1f = af + dx * cFrac; val c1r = ar + dy * cFrac; val c1z = az + dz * cFrac
+        val c2f = bf - dx * cFrac; val c2r = br - dy * cFrac; val c2z = bz - dz * cFrac
+        val raCollar = ra * 0.80f
+        val rbCollar = rb * 0.80f
+
+        emitTaperedPrism(
+            af, ar, az, c1f, c1r, c1z,
+            raCollar, raCollar, ra, ra,
+            sides, baseColor, ao * 1.04f, edgeNone, depthBias, capStart, capEnd = false,
+            emissive = material == PartMaterial.EMISSIVE_CORE, material = material,
+        )
+        emitTaperedPrism(
+            c1f, c1r, c1z, c2f, c2r, c2z,
+            ra, ra, rb, rb,
+            sides, baseColor, ao, edgeNone, depthBias, capStart = false, capEnd = false,
+            emissive = material == PartMaterial.EMISSIVE_CORE, material = material,
+        )
+        emitTaperedPrism(
+            c2f, c2r, c2z, bf, br, bz,
+            rb, rb, rbCollar, rbCollar,
+            sides, baseColor, ao * 1.04f, edgeNone, depthBias, capStart = false, capEnd = capEnd,
+            emissive = material == PartMaterial.EMISSIVE_CORE, material = material,
+        )
+    }
+
+    /**
+     * Multi-ring rounded dome/hemisphere builder (3 stacked smooth rings + top cap)
+     * so armored turrets, Sentinel sensor caps, and shoulder domes curve organically.
+     */
+    private fun emitBeveledDome(
+        baseF: Float, baseR: Float, baseZ: Float,
+        topF: Float, topR: Float, topZ: Float,
+        baseRadF: Float, baseRadR: Float,
+        baseColor: Int,
+        ao: Float = 1.0f,
+        depthBias: Float = 0f,
+        sides: Int = 12,
+        material: PartMaterial = PartMaterial.PAINTED_METAL,
+    ) {
+        val t1 = 0.38f
+        val t2 = 0.74f
+        val r1F = baseRadF * 0.88f; val r1R = baseRadR * 0.88f
+        val r2F = baseRadF * 0.62f; val r2R = baseRadR * 0.62f
+        val r3F = baseRadF * 0.28f; val r3R = baseRadR * 0.28f
+
+        val f1 = baseF + (topF - baseF) * t1; val rr1 = baseR + (topR - baseR) * t1; val z1 = baseZ + (topZ - baseZ) * t1
+        val f2 = baseF + (topF - baseF) * t2; val rr2 = baseR + (topR - baseR) * t2; val z2 = baseZ + (topZ - baseZ) * t2
+
+        emitTaperedPrism(baseF, baseR, baseZ, f1, rr1, z1, baseRadF, baseRadR, r1F, r1R, sides, baseColor, ao * 0.96f, edgeNone, depthBias, capStart = true, capEnd = false, material = material)
+        emitTaperedPrism(f1, rr1, z1, f2, rr2, z2, r1F, r1R, r2F, r2R, sides, baseColor, ao * 1.01f, edgeNone, depthBias, capStart = false, capEnd = false, material = material)
+        emitTaperedPrism(f2, rr2, z2, topF, topR, topZ, r2F, r2R, r3F, r3R, sides, baseColor, ao * 1.05f, edgeNone, depthBias, capStart = false, capEnd = true, material = material)
+    }
+
+    /**
+     * Corrugated rubber actuator gaiter/bellows joint connecting adjacent limbs so hips, knees,
+     * waist, neck, and elbows read as articulated mechanical couplings instead of floating blocks.
+     */
+    private fun emitBellowsJoint(
+        af: Float, ar: Float, az: Float,
+        bf: Float, br: Float, bz: Float,
+        radius: Float,
+        ribs: Int = 3,
+        ao: Float = 0.86f,
+        depthBias: Float = -0.002f,
+        baseColor: Int = colCharcoalDark,
+    ) {
+        val count = ribs.coerceIn(2, 4)
+        val innerR = radius * 0.78f
+        val outerR = radius * 1.04f
+        for (i in 0 until count) {
+            val t0 = i.toFloat() / count
+            val tMid = (i + 0.5f) / count
+            val t1 = (i + 1f) / count
+            val f0 = af + (bf - af) * t0; val r0 = ar + (br - ar) * t0; val z0 = az + (bz - az) * t0
+            val fm = af + (bf - af) * tMid; val rm = ar + (br - ar) * tMid; val zm = az + (bz - az) * tMid
+            val f1 = af + (bf - af) * t1; val r1 = ar + (br - ar) * t1; val z1 = az + (bz - az) * t1
+            emitTaperedPrism(
+                f0, r0, z0, fm, rm, zm,
+                innerR, innerR, outerR, outerR,
+                10, baseColor, ao * 0.90f, edgeNone, depthBias, capStart = i == 0, capEnd = false,
+                material = PartMaterial.RUBBER_GASKET,
+            )
+            emitTaperedPrism(
+                fm, rm, zm, f1, r1, z1,
+                outerR, outerR, innerR, innerR,
+                10, baseColor, ao, edgeNone, depthBias, capStart = false, capEnd = i == count - 1,
+                material = PartMaterial.RUBBER_GASKET,
+            )
+        }
+    }
+
+    /**
+     * Volumetric 8-corner chamfered armor slab with lower bevel skirt, solid wall belt,
+     * upper 45-degree chamfered bevel rim, and octagonal caps. Eliminates flat cardboard box edges.
+     */
+    private fun emitChamferedBox(
+        bMinF: Float, bMaxF: Float, bMinR: Float, bMaxR: Float, botZ: Float, topZ: Float,
+        tMinF: Float, tMaxF: Float, tMinR: Float, tMaxR: Float,
+        baseColor: Int,
+        ao: Float = 1.0f,
+        edgeStyle: Int = edgeNone,
+        depthBias: Float = 0f,
+        topExtraZ: Float = 0f,
+        cornerChamfer: Float = -1f,
+        bevelZ: Float = -1f,
+        emissive: Boolean = false,
+        material: PartMaterial = if (emissive) PartMaterial.EMISSIVE_CORE else PartMaterial.PAINTED_METAL,
+    ) {
+        val bSpanF = (bMaxF - bMinF).coerceAtLeast(0.004f)
+        val bSpanR = (bMaxR - bMinR).coerceAtLeast(0.004f)
+        val tSpanF = (tMaxF - tMinF).coerceAtLeast(0.004f)
+        val tSpanR = (tMaxR - tMinR).coerceAtLeast(0.004f)
+        val spanZ = (topZ - botZ).coerceAtLeast(0.004f)
+
+        val minHalf = minOf(bSpanF, bSpanR, tSpanF, tSpanR) * 0.5f
+        val maxChamfer = (minHalf * 0.44f).coerceAtLeast(0.0002f)
+        val cChamfer = (if (cornerChamfer >= 0f) cornerChamfer else minHalf * 0.28f).coerceIn(minOf(0.001f, maxChamfer), maxChamfer)
+        val maxBz = (spanZ * 0.34f).coerceAtLeast(0.0002f)
+        val bz = (if (bevelZ >= 0f) bevelZ else minOf(spanZ * 0.22f, minHalf * 0.36f)).coerceIn(minOf(0.001f, maxBz), maxBz)
+        val topBevelInset = (bz * 0.85f).coerceAtMost(minHalf * 0.35f)
+        val botBevelInset = (bz * 0.65f).coerceAtMost(minHalf * 0.28f)
+
+        fun fillOctaRing(
+            minF: Float, maxF: Float, minR: Float, maxR: Float,
+            zBack: Float, zFront: Float,
+            ch: Float,
+            outX: FloatArray, outY: FloatArray, outZ: FloatArray,
+        ) {
+            val chF = ch.coerceAtMost((maxF - minF) * 0.42f)
+            val chR = ch.coerceAtMost((maxR - minR) * 0.42f)
+            // 8 points CCW around (F, R) perimeter
+            val f0 = minF; val f1 = minF + chF; val f2 = maxF - chF; val f3 = maxF
+            val r0 = minR; val r1 = minR + chR; val r2 = maxR - chR; val r3 = maxR
+
+            outX[0] = toWX(f0, r1); outY[0] = toWY(f0, r1); outZ[0] = zBack
+            outX[1] = toWX(f1, r0); outY[1] = toWY(f1, r0); outZ[1] = zBack
+            outX[2] = toWX(f2, r0); outY[2] = toWY(f2, r0); outZ[2] = zFront
+            outX[3] = toWX(f3, r1); outY[3] = toWY(f3, r1); outZ[3] = zFront
+            outX[4] = toWX(f3, r2); outY[4] = toWY(f3, r2); outZ[4] = zFront
+            outX[5] = toWX(f2, r3); outY[5] = toWY(f2, r3); outZ[5] = zFront
+            outX[6] = toWX(f1, r3); outY[6] = toWY(f1, r3); outZ[6] = zBack
+            outX[7] = toWX(f0, r2); outY[7] = toWY(f0, r2); outZ[7] = zBack
+        }
+
+        // 4 Rings: Bottom Inner (A), Lower Shoulder (B), Upper Shoulder (C), Top Inner (D)
+        fillOctaRing(
+            bMinF + botBevelInset, bMaxF - botBevelInset, bMinR + botBevelInset, bMaxR - botBevelInset,
+            botZ, botZ + topExtraZ * 0.58f, cChamfer * 0.85f,
+            ringAx, ringAy, ringAz,
+        )
+        fillOctaRing(
+            bMinF, bMaxF, bMinR, bMaxR,
+            botZ + bz * 0.85f, botZ + bz * 0.85f + topExtraZ * 0.65f, cChamfer,
+            ringBx, ringBy, ringBz,
+        )
+        fillOctaRing(
+            tMinF, tMaxF, tMinR, tMaxR,
+            topZ - bz, topZ - bz + topExtraZ * 0.94f, cChamfer * 0.95f,
+            ringCx, ringCy, ringCz,
+        )
+        fillOctaRing(
+            tMinF + topBevelInset, tMaxF - topBevelInset, tMinR + topBevelInset, tMaxR - topBevelInset,
+            topZ, topZ + topExtraZ, cChamfer * 0.85f,
+            ringDx, ringDy, ringDz,
+        )
+
+        val cx = toWX((bMinF + bMaxF + tMinF + tMaxF) * 0.25f, (bMinR + bMaxR + tMinR + tMaxR) * 0.25f)
+        val cy = toWY((bMinF + bMaxF + tMinF + tMaxF) * 0.25f, (bMinR + bMaxR + tMinR + tMaxR) * 0.25f)
+        val cz = (botZ + topZ + topExtraZ * 0.5f) * 0.5f
+
+        for (i in 0 until 8) {
+            val n = (i + 1) and 7
+            // Lower bevel band (never outlines)
+            emitQuadWorld(
+                ringAx[i], ringAy[i], ringAz[i],
+                ringAx[n], ringAy[n], ringAz[n],
+                ringBx[n], ringBy[n], ringBz[n],
+                ringBx[i], ringBy[i], ringBz[i],
+                cx, cy, cz,
+                baseColor, ao * 0.90f, edgeNone, depthBias, doubleSided = false, emissive = emissive, material = material,
+            )
+            // Main structural wall
+            emitQuadWorld(
+                ringBx[i], ringBy[i], ringBz[i],
+                ringBx[n], ringBy[n], ringBz[n],
+                ringCx[n], ringCy[n], ringCz[n],
+                ringCx[i], ringCy[i], ringCz[i],
+                cx, cy, cz,
+                baseColor, ao, if ((i and 1) == 0) edgeStyle else edgeNone, depthBias, doubleSided = false, emissive = emissive, material = material,
+            )
+            // Upper 45-degree chamfer bevel (never outlines so specular rim shines cleanly)
+            emitQuadWorld(
+                ringCx[i], ringCy[i], ringCz[i],
+                ringCx[n], ringCy[n], ringCz[n],
+                ringDx[n], ringDy[n], ringDz[n],
+                ringDx[i], ringDy[i], ringDz[i],
+                cx, cy, cz,
+                baseColor, ao * 1.05f, edgeNone, depthBias, doubleSided = false, emissive = emissive, material = material,
+            )
+        }
+        // Top & Bottom caps (using non-radial 3-quad / 2-quad + tri split so zero spoke artifacts appear)
+        emitQuadWorld(
+            ringDx[0], ringDy[0], ringDz[0],
+            ringDx[1], ringDy[1], ringDz[1],
+            ringDx[6], ringDy[6], ringDz[6],
+            ringDx[7], ringDy[7], ringDz[7],
+            cx, cy, cz,
+            baseColor, ao * 1.04f, edgeNone, depthBias, doubleSided = false, emissive = emissive, material = material,
+        )
+        emitQuadWorld(
+            ringDx[1], ringDy[1], ringDz[1],
+            ringDx[2], ringDy[2], ringDz[2],
+            ringDx[5], ringDy[5], ringDz[5],
+            ringDx[6], ringDy[6], ringDz[6],
+            cx, cy, cz,
+            baseColor, ao * 1.04f, edgeNone, depthBias, doubleSided = false, emissive = emissive, material = material,
+        )
+        emitQuadWorld(
+            ringDx[2], ringDy[2], ringDz[2],
+            ringDx[3], ringDy[3], ringDz[3],
+            ringDx[4], ringDy[4], ringDz[4],
+            ringDx[5], ringDy[5], ringDz[5],
+            cx, cy, cz,
+            baseColor, ao * 1.04f, edgeNone, depthBias, doubleSided = false, emissive = emissive, material = material,
+        )
+        // Bottom cap
+        emitQuadWorld(
+            ringAx[0], ringAy[0], ringAz[0],
+            ringAx[7], ringAy[7], ringAz[7],
+            ringAx[6], ringAy[6], ringAz[6],
+            ringAx[1], ringAy[1], ringAz[1],
+            cx, cy, cz,
+            baseColor, ao * 0.84f, edgeNone, depthBias, doubleSided = false, emissive = emissive, material = material,
+        )
+        emitQuadWorld(
+            ringAx[1], ringAy[1], ringAz[1],
+            ringAx[6], ringAy[6], ringAz[6],
+            ringAx[5], ringAy[5], ringAz[5],
+            ringAx[2], ringAy[2], ringAz[2],
+            cx, cy, cz,
+            baseColor, ao * 0.84f, edgeNone, depthBias, doubleSided = false, emissive = emissive, material = material,
+        )
+        emitQuadWorld(
+            ringAx[2], ringAy[2], ringAz[2],
+            ringAx[5], ringAy[5], ringAz[5],
+            ringAx[4], ringAy[4], ringAz[4],
+            ringAx[3], ringAy[3], ringAz[3],
+            cx, cy, cz,
+            baseColor, ao * 0.84f, edgeNone, depthBias, doubleSided = false, emissive = emissive, material = material,
+        )
+    }
+
+    private fun emitChamferedOrientedBox(
+        cf: Float, cr: Float, cz: Float,
+        bHalfF: Float, bHalfR: Float, halfZ: Float,
+        tHalfF: Float, tHalfR: Float,
+        baseColor: Int,
+        ao: Float = 1.0f,
+        edgeStyle: Int = edgeNone,
+        depthBias: Float = 0f,
+        emissive: Boolean = false,
+        material: PartMaterial = if (emissive) PartMaterial.EMISSIVE_CORE else PartMaterial.PAINTED_METAL,
+    ) {
+        emitChamferedBox(
+            cf - bHalfF, cf + bHalfF, cr - bHalfR, cr + bHalfR, cz - halfZ, cz + halfZ,
+            cf - tHalfF, cf + tHalfF, cr - tHalfR, cr + tHalfR,
+            baseColor, ao, edgeStyle, depthBias, topExtraZ = 0f,
+            emissive = emissive, material = material,
+        )
+    }
+
+    /**
+     * Builds a recessed dark composite seam well topped by a proud chamfered outer armor slab,
+     * creating unmistakable panel depth and shadow channels.
+     */
+    private fun emitSteppedArmorPlate(
+        cf: Float, cr: Float, cz: Float,
+        halfF: Float, halfR: Float, halfZ: Float,
+        plateColor: Int,
+        recessColor: Int = colCharcoalDark,
+        ao: Float = 1.0f,
+        depthBias: Float = 0.004f,
+        plateMat: PartMaterial = PartMaterial.PAINTED_METAL,
+    ) {
+        // Recessed seam well slightly wider, seated behind outer face
+        emitChamferedOrientedBox(
+            cf - 0.003f, cr, cz,
+            halfF * 0.92f, halfR * 1.06f, halfZ * 1.06f,
+            halfF * 0.90f, halfR * 1.04f,
+            recessColor, ao * 0.80f, edgeNone, depthBias - 0.002f,
+            material = PartMaterial.COMPOSITE_STRUCTURAL,
+        )
+        // Raised outer armor plate with crisp chamfered edges
+        emitChamferedOrientedBox(
+            cf + 0.006f, cr, cz,
+            halfF, halfR, halfZ,
+            halfF * 0.88f, halfR * 0.90f,
+            plateColor, ao * 1.03f, edgeSubtle, depthBias,
+            material = plateMat,
+        )
     }
 
     private fun emitTwistedFrustum(
@@ -3690,15 +4219,21 @@ class CharacterArtwork {
         depthBias: Float,
         centerR0: Float = 0f,
         centerR1: Float = 0f,
+        material: PartMaterial = PartMaterial.PAINTED_METAL,
+        bevelRim: Boolean = true,
     ) {
         val sides = 8
         val bCos = cos(botTwist); val bSin = sin(botTwist)
         val tCos = cos(topTwist); val tSin = sin(topTwist)
 
+        val spanZ = (topZ - botZ).coerceAtLeast(0.01f)
+        val rimH = if (bevelRim) minOf(spanZ * 0.14f, 0.028f) else 0f
+        val mainTopZ = topZ - rimH
+
         for (i in 0 until sides) {
             val ang = (i * (2.0 * PI / sides) + PI / 8.0).toFloat()
-            val cf = cos(ang).let { it * 1.14f }.coerceIn(-1f, 1f)
-            val cr = sin(ang).let { it * 1.14f }.coerceIn(-1f, 1f)
+            val cf = cos(ang).let { it * 1.12f }.coerceIn(-1f, 1f)
+            val cr = sin(ang).let { it * 1.12f }.coerceIn(-1f, 1f)
 
             val bf = botF + cf * botHalfF * bCos + cr * botHalfR * bSin
             val br = centerR0 - cf * botHalfF * bSin + cr * botHalfR * bCos
@@ -3706,7 +4241,13 @@ class CharacterArtwork {
 
             val tf = topF + cf * topHalfF * tCos + cr * topHalfR * tSin
             val tr = centerR1 - cf * topHalfF * tSin + cr * topHalfR * tCos
-            ringBx[i] = toWX(tf, tr); ringBy[i] = toWY(tf, tr); ringBz[i] = topZ
+            ringBx[i] = toWX(tf, tr); ringBy[i] = toWY(tf, tr); ringBz[i] = mainTopZ
+
+            if (bevelRim) {
+                val rf = topF + cf * (topHalfF * 0.88f) * tCos + cr * (topHalfR * 0.90f) * tSin
+                val rr = centerR1 - cf * (topHalfF * 0.88f) * tSin + cr * (topHalfR * 0.90f) * tCos
+                ringCx[i] = toWX(rf, rr); ringCy[i] = toWY(rf, rr); ringCz[i] = topZ
+            }
         }
 
         val midR = (centerR0 + centerR1) * 0.5f
@@ -3722,10 +4263,23 @@ class CharacterArtwork {
                 ringBx[n], ringBy[n], ringBz[n],
                 ringBx[i], ringBy[i], ringBz[i],
                 cx, cy, cz,
-                baseColor, ao, edgeStyle, depthBias, doubleSided = false, emissive = false,
+                baseColor, ao, if ((i and 1) == 0) edgeStyle else edgeNone, depthBias, doubleSided = false, emissive = false, material = material,
             )
+            if (bevelRim) {
+                emitQuadWorld(
+                    ringBx[i], ringBy[i], ringBz[i],
+                    ringBx[n], ringBy[n], ringBz[n],
+                    ringCx[n], ringCy[n], ringCz[n],
+                    ringCx[i], ringCy[i], ringCz[i],
+                    cx, cy, cz,
+                    baseColor, ao * 1.04f, edgeNone, depthBias, doubleSided = false, emissive = false, material = material,
+                )
+            }
         }
-        emitFanCap(toWX(topF, centerR1), toWY(topF, centerR1), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.02f, edgeStyle, depthBias, emissive = false)
+        val capX = if (bevelRim) ringCx else ringBx
+        val capY = if (bevelRim) ringCy else ringBy
+        val capZ = if (bevelRim) ringCz else ringBz
+        emitFanCap(toWX(topF, centerR1), toWY(topF, centerR1), topZ, capX, capY, capZ, sides, cx, cy, cz, baseColor, ao * 1.02f, edgeNone, depthBias, emissive = false, material = material)
     }
 
     private fun emitOctaRingFrustum(
@@ -3736,10 +4290,12 @@ class CharacterArtwork {
         capBottom: Boolean,
         capTop: Boolean,
         centerR: Float = 0f,
+        sides: Int = 12,
+        material: PartMaterial = PartMaterial.PAINTED_METAL,
     ) {
-        val sides = 8
-        for (i in 0 until sides) {
-            val ang = (i * (2.0 * PI / sides) + PI / 8.0).toFloat()
+        val clampedSides = sides.coerceIn(6, 14)
+        for (i in 0 until clampedSides) {
+            val ang = (i * (2.0 * PI / clampedSides) + PI / clampedSides).toFloat()
             val cf = cos(ang); val cr = sin(ang)
             val bf = botF + cf * botHalfF; val br = centerR + cr * botHalfR
             ringAx[i] = toWX(bf, br); ringAy[i] = toWY(bf, br); ringAz[i] = botZ
@@ -3750,22 +4306,22 @@ class CharacterArtwork {
         val cy = toWY((botF + topF) * 0.5f, centerR)
         val cz = (botZ + topZ) * 0.5f
 
-        for (i in 0 until sides) {
-            val n = (i + 1) % sides
+        for (i in 0 until clampedSides) {
+            val n = (i + 1) % clampedSides
             emitQuadWorld(
                 ringAx[i], ringAy[i], ringAz[i],
                 ringAx[n], ringAy[n], ringAz[n],
                 ringBx[n], ringBy[n], ringBz[n],
                 ringBx[i], ringBy[i], ringBz[i],
                 cx, cy, cz,
-                baseColor, ao, edgeNone, 0f, doubleSided = false, emissive = false,
+                baseColor, ao, edgeNone, 0f, doubleSided = false, emissive = false, material = material,
             )
         }
         if (capBottom) {
-            emitFanCap(toWX(botF, centerR), toWY(botF, centerR), botZ, ringAx, ringAy, ringAz, sides, cx, cy, cz, baseColor, ao * 0.88f, edgeNone, 0f, emissive = false)
+            emitFanCap(toWX(botF, centerR), toWY(botF, centerR), botZ, ringAx, ringAy, ringAz, clampedSides, cx, cy, cz, baseColor, ao * 0.88f, edgeNone, 0f, emissive = false, material = material)
         }
         if (capTop) {
-            emitFanCap(toWX(topF, centerR), toWY(topF, centerR), topZ, ringBx, ringBy, ringBz, sides, cx, cy, cz, baseColor, ao * 1.03f, edgeNone, 0f, emissive = false)
+            emitFanCap(toWX(topF, centerR), toWY(topF, centerR), topZ, ringBx, ringBy, ringBz, clampedSides, cx, cy, cz, baseColor, ao * 1.03f, edgeNone, 0f, emissive = false, material = material)
         }
     }
 
@@ -3778,27 +4334,15 @@ class CharacterArtwork {
         depthBias: Float,
         topExtraZ: Float = 0f,
         emissive: Boolean = false,
+        material: PartMaterial = if (emissive) PartMaterial.EMISSIVE_CORE else PartMaterial.PAINTED_METAL,
     ) {
-        tmpBoxX[0] = toWX(bMinF, bMinR); tmpBoxY[0] = toWY(bMinF, bMinR); tmpBoxZ[0] = botZ
-        tmpBoxX[1] = toWX(bMaxF, bMinR); tmpBoxY[1] = toWY(bMaxF, bMinR); tmpBoxZ[1] = botZ + topExtraZ * 0.65f
-        tmpBoxX[2] = toWX(bMaxF, bMaxR); tmpBoxY[2] = toWY(bMaxF, bMaxR); tmpBoxZ[2] = botZ + topExtraZ * 0.65f
-        tmpBoxX[3] = toWX(bMinF, bMaxR); tmpBoxY[3] = toWY(bMinF, bMaxR); tmpBoxZ[3] = botZ
-
-        tmpBoxX[4] = toWX(tMinF, tMinR); tmpBoxY[4] = toWY(tMinF, tMinR); tmpBoxZ[4] = topZ
-        tmpBoxX[5] = toWX(tMaxF, tMinR); tmpBoxY[5] = toWY(tMaxF, tMinR); tmpBoxZ[5] = topZ + topExtraZ
-        tmpBoxX[6] = toWX(tMaxF, tMaxR); tmpBoxY[6] = toWY(tMaxF, tMaxR); tmpBoxZ[6] = topZ + topExtraZ
-        tmpBoxX[7] = toWX(tMinF, tMaxR); tmpBoxY[7] = toWY(tMinF, tMaxR); tmpBoxZ[7] = topZ
-
-        var cx = 0f; var cy = 0f; var cz = 0f
-        for (i in 0 until 8) { cx += tmpBoxX[i]; cy += tmpBoxY[i]; cz += tmpBoxZ[i] }
-        cx *= 0.125f; cy *= 0.125f; cz *= 0.125f
-
-        emitBoxQuadIdx(0, 1, 5, 4, cx, cy, cz, baseColor, ao, edgeStyle, depthBias, emissive)
-        emitBoxQuadIdx(1, 2, 6, 5, cx, cy, cz, baseColor, ao, edgeStyle, depthBias, emissive)
-        emitBoxQuadIdx(2, 3, 7, 6, cx, cy, cz, baseColor, ao, edgeStyle, depthBias, emissive)
-        emitBoxQuadIdx(3, 0, 4, 7, cx, cy, cz, baseColor, ao, edgeStyle, depthBias, emissive)
-        emitBoxQuadIdx(4, 5, 6, 7, cx, cy, cz, baseColor, ao * 1.03f, edgeStyle, depthBias, emissive)
-        emitBoxQuadIdx(0, 3, 2, 1, cx, cy, cz, baseColor, ao * 0.85f, edgeStyle, depthBias, emissive)
+        // Delegate through volumetric chamfered armor slab so no block looks like flat cardboard
+        emitChamferedBox(
+            bMinF, bMaxF, bMinR, bMaxR, botZ, topZ,
+            tMinF, tMaxF, tMinR, tMaxR,
+            baseColor, ao, edgeStyle, depthBias, topExtraZ,
+            emissive = emissive, material = material,
+        )
     }
 
     private fun emitOrientedBoxLocal(
@@ -3810,14 +4354,16 @@ class CharacterArtwork {
         edgeStyle: Int,
         depthBias: Float,
         emissive: Boolean = false,
+        material: PartMaterial = if (emissive) PartMaterial.EMISSIVE_CORE else PartMaterial.PAINTED_METAL,
     ) {
-        emitFrustumBox(
+        emitChamferedBox(
             cf - bHalfF, cf + bHalfF, cr - bHalfR, cr + bHalfR, cz - halfZ, cz + halfZ,
             cf - tHalfF, cf + tHalfF, cr - tHalfR, cr + tHalfR,
-            baseColor, ao, edgeStyle, depthBias, topExtraZ = 0f, emissive = emissive,
+            baseColor, ao, edgeStyle, depthBias, topExtraZ = 0f, emissive = emissive, material = material,
         )
     }
 
+    @Suppress("unused")
     private fun emitBoxQuadIdx(
         i0: Int, i1: Int, i2: Int, i3: Int,
         cx: Float, cy: Float, cz: Float,
@@ -3826,6 +4372,7 @@ class CharacterArtwork {
         edgeStyle: Int,
         depthBias: Float,
         emissive: Boolean = false,
+        material: PartMaterial = PartMaterial.PAINTED_METAL,
     ) {
         emitQuadWorld(
             tmpBoxX[i0], tmpBoxY[i0], tmpBoxZ[i0],
@@ -3833,7 +4380,7 @@ class CharacterArtwork {
             tmpBoxX[i2], tmpBoxY[i2], tmpBoxZ[i2],
             tmpBoxX[i3], tmpBoxY[i3], tmpBoxZ[i3],
             cx, cy, cz,
-            baseColor, ao, edgeStyle, depthBias, doubleSided = false, emissive = emissive,
+            baseColor, ao, edgeStyle, depthBias, doubleSided = false, emissive = emissive, material = material,
         )
     }
 
@@ -3847,6 +4394,7 @@ class CharacterArtwork {
         edgeStyle: Int,
         depthBias: Float,
         emissive: Boolean = false,
+        material: PartMaterial = if (emissive) PartMaterial.EMISSIVE_CORE else PartMaterial.PAINTED_METAL,
     ) {
         for (i in 0 until sides) {
             val n = (i + 1) % sides
@@ -3855,7 +4403,7 @@ class CharacterArtwork {
                 rx[i], ry[i], rz[i],
                 rx[n], ry[n], rz[n],
                 volCx, volCy, volCz,
-                baseColor, ao, edgeStyle, depthBias, emissive = emissive,
+                baseColor, ao, edgeStyle, depthBias, emissive = emissive, material = material,
             )
         }
     }
@@ -3872,6 +4420,7 @@ class CharacterArtwork {
         depthBias: Float,
         doubleSided: Boolean,
         emissive: Boolean = false,
+        material: PartMaterial = if (emissive) PartMaterial.EMISSIVE_CORE else PartMaterial.PAINTED_METAL,
     ) {
         if (faceCount >= maxFaces) return
         val proj = activeProj ?: return
@@ -3912,16 +4461,16 @@ class CharacterArtwork {
         face.x3 = sProj3.x; face.y3 = sProj3.y
         face.isQuad = true
         face.depth = cy * viewY + cz * viewZ + depthBias
-        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao, emissive)
-        val edgeScale = activeMaterial.edgeStrength
+        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao, emissive, material)
+        val edgeScale = activeMaterial.edgeStrength.coerceIn(0.65f, 1.15f)
         when (edgeStyle) {
             edgeCrisp -> {
                 face.edgeColor = colEdgeCrisp
-                face.edgeWidth = (0.015f * proj.scale * edgeScale).coerceIn(0.80f, 1.75f)
+                face.edgeWidth = (0.0085f * proj.scale * edgeScale).coerceIn(0.45f, 0.92f)
             }
             edgeSubtle -> {
                 face.edgeColor = colEdgeSubtle
-                face.edgeWidth = (0.011f * proj.scale * edgeScale).coerceIn(0.60f, 1.35f)
+                face.edgeWidth = (0.0062f * proj.scale * edgeScale).coerceIn(0.32f, 0.65f)
             }
             else -> face.edgeWidth = 0f
         }
@@ -3939,6 +4488,7 @@ class CharacterArtwork {
         edgeStyle: Int,
         depthBias: Float,
         emissive: Boolean = false,
+        material: PartMaterial = if (emissive) PartMaterial.EMISSIVE_CORE else PartMaterial.PAINTED_METAL,
     ) {
         if (faceCount >= maxFaces) return
         val proj = activeProj ?: return
@@ -3971,15 +4521,15 @@ class CharacterArtwork {
         face.x2 = sProj2.x; face.y2 = sProj2.y
         face.isQuad = false
         face.depth = cy * viewY + cz * viewZ + depthBias
-        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao, emissive)
+        face.fillColor = shadeFacet(baseColor, nx, ny, nz, ao, emissive, material)
         when (edgeStyle) {
             edgeCrisp -> {
                 face.edgeColor = colEdgeCrisp
-                face.edgeWidth = (0.015f * proj.scale).coerceIn(0.85f, 1.45f)
+                face.edgeWidth = (0.0085f * proj.scale).coerceIn(0.45f, 0.90f)
             }
             edgeSubtle -> {
                 face.edgeColor = colEdgeSubtle
-                face.edgeWidth = (0.011f * proj.scale).coerceIn(0.65f, 1.15f)
+                face.edgeWidth = (0.0062f * proj.scale).coerceIn(0.32f, 0.65f)
             }
             else -> face.edgeWidth = 0f
         }
@@ -3988,11 +4538,11 @@ class CharacterArtwork {
     }
 
     /**
-     * PBR-inspired Blinn-Phong + Fresnel shading model:
-     * - Wrapped diffuse + sky hemisphere fill
-     * - Half-vector Blinn-Phong specular glint calibrated per [CosmeticSurfaceMaterial]
-     * - Grazing-angle Fresnel rim separation (warm sunlight rim vs cool nocturnal rim)
-     * - Warm desert sand bounce under downward armor decks & crisp self-lit optics
+     * Multi-material physically inspired surface shading:
+     * - Distinguishes Painted Metal (coupled with CosmeticSurfaceMaterial), Exposed Machined Steel,
+     *   High-Roughness Rubber Gaskets, Matte Structural Composite, and Optic Glass
+     * - Restrained Blinn-Phong specular & grazing Fresnel aligned with world sunDir / half vector
+     * - Contact occlusion & realistic twilight/nocturnal lighting falloff without plastic shine
      */
     private fun shadeFacet(
         baseColor: Int,
@@ -4001,73 +4551,117 @@ class CharacterArtwork {
         nz: Float,
         ao: Float,
         emissive: Boolean = false,
+        material: PartMaterial = PartMaterial.PAINTED_METAL,
     ): Int {
         val br = Color.red(baseColor)
         val bg = Color.green(baseColor)
         val bb = Color.blue(baseColor)
 
-        if (emissive) {
+        if (emissive || material == PartMaterial.EMISSIVE_CORE) {
             val glowDiff = ((nx * sunX + ny * sunY + nz * sunZ + 1f) * 0.5f).coerceIn(0f, 1f)
-            val pulseScale = (0.94f + 0.16f * glowDiff + activeNightFactor * 0.12f) * ao.coerceIn(0.95f, 1.15f)
+            val pulseScale = (0.86f + 0.14f * glowDiff + activeNightFactor * 0.18f) * ao.coerceIn(0.92f, 1.12f)
             return Color.rgb(
-                (br * pulseScale + 18f * activeNightFactor).toInt().coerceIn(0, 255),
-                (bg * pulseScale + 16f * activeNightFactor).toInt().coerceIn(0, 255),
-                (bb * pulseScale + 14f * activeNightFactor).toInt().coerceIn(0, 255),
+                (br * pulseScale + 12f * activeNightFactor).toInt().coerceIn(0, 255),
+                (bg * pulseScale + 12f * activeNightFactor).toInt().coerceIn(0, 255),
+                (bb * pulseScale + 10f * activeNightFactor).toInt().coerceIn(0, 255),
             )
         }
 
         val mat = activeMaterial
         val ndotl = nx * sunX + ny * sunY + nz * sunZ
-        val wrap = ((ndotl + 0.52f) / 1.52f).coerceIn(0f, 1f)
-        val smoothDiff = wrap * wrap * (3f - 2f * wrap)
         val hemi = ((nz + 1f) * 0.5f).coerceIn(0f, 1f)
-
         val ndotv = (ny * viewY + nz * viewZ).coerceIn(0f, 1f)
         val ndoth = (nx * halfX + ny * halfY + nz * halfZ).coerceIn(0f, 1f)
 
         val specExp: Float
         val specStrength: Float
-        when (mat) {
-            CosmeticSurfaceMaterial.MATTE_COMPOSITE -> { specExp = 7f; specStrength = 0.08f }
-            CosmeticSurfaceMaterial.WEATHED_CERAMIC -> { specExp = 11f; specStrength = 0.13f }
-            CosmeticSurfaceMaterial.PAINTED_INDUSTRIAL -> { specExp = 18f; specStrength = 0.24f }
-            CosmeticSurfaceMaterial.CARBON_FORGED -> { specExp = 26f; specStrength = 0.34f }
-            CosmeticSurfaceMaterial.ANODIZED_ALLOY -> { specExp = 30f; specStrength = 0.42f }
-            CosmeticSurfaceMaterial.BRUSHED_TITANIUM -> { specExp = 38f; specStrength = 0.54f }
+        val metalFactor: Float
+        val fresnelStrength: Float
+        val diffWrapOffset: Float
+        val diffContrast: Float
+
+        when (material) {
+            PartMaterial.RUBBER_GASKET -> {
+                specExp = 4f
+                specStrength = 0.022f
+                metalFactor = 0.0f
+                fresnelStrength = 0.04f
+                diffWrapOffset = 0.35f
+                diffContrast = 0.72f
+            }
+            PartMaterial.COMPOSITE_STRUCTURAL -> {
+                specExp = 10f
+                specStrength = 0.095f
+                metalFactor = 0.08f
+                fresnelStrength = 0.12f
+                diffWrapOffset = 0.42f
+                diffContrast = 0.88f
+            }
+            PartMaterial.EXPOSED_STEEL -> {
+                specExp = 36f
+                specStrength = 0.48f
+                metalFactor = 0.72f
+                fresnelStrength = 0.28f
+                diffWrapOffset = 0.38f
+                diffContrast = 1.06f
+            }
+            PartMaterial.OPTIC_GLASS -> {
+                specExp = 52f
+                specStrength = 0.44f
+                metalFactor = 0.10f
+                fresnelStrength = 0.34f
+                diffWrapOffset = 0.30f
+                diffContrast = 0.75f
+            }
+            PartMaterial.PAINTED_METAL, PartMaterial.EMISSIVE_CORE -> {
+                when (mat) {
+                    CosmeticSurfaceMaterial.MATTE_COMPOSITE -> { specExp = 9f; specStrength = 0.07f; metalFactor = 0.06f }
+                    CosmeticSurfaceMaterial.WEATHED_CERAMIC -> { specExp = 12f; specStrength = 0.11f; metalFactor = 0.08f }
+                    CosmeticSurfaceMaterial.PAINTED_INDUSTRIAL -> { specExp = 20f; specStrength = 0.22f; metalFactor = 0.16f }
+                    CosmeticSurfaceMaterial.CARBON_FORGED -> { specExp = 26f; specStrength = 0.28f; metalFactor = 0.28f }
+                    CosmeticSurfaceMaterial.ANODIZED_ALLOY -> { specExp = 32f; specStrength = 0.36f; metalFactor = 0.44f }
+                    CosmeticSurfaceMaterial.BRUSHED_TITANIUM -> { specExp = 40f; specStrength = 0.44f; metalFactor = 0.58f }
+                }
+                fresnelStrength = 0.14f + mat.specularBoost * 0.28f
+                diffWrapOffset = 0.44f
+                diffContrast = mat.diffuseContrast
+            }
         }
-        val blinnSpec = if (ndotl > -0.15f && ndoth > 0.05f) {
-            ndoth.pow(specExp) * specStrength * (1f - activeNightFactor * 0.30f) * ao.coerceIn(0.75f, 1.1f)
+
+        val wrap = ((ndotl + diffWrapOffset) / (1f + diffWrapOffset)).coerceIn(0f, 1f)
+        val smoothDiff = wrap * wrap * (3f - 2f * wrap)
+
+        val blinnSpec = if (ndotl > -0.10f && ndoth > 0.06f) {
+            ndoth.pow(specExp) * specStrength * (1f - activeNightFactor * 0.42f) * ao.coerceIn(0.75f, 1.08f)
         } else 0f
 
         val fresnelBase = (1f - ndotv).let { it * it * (0.45f + 0.55f * it) }
-        val rimSun = fresnelBase * (0.35f + 0.65f * ((ndotl + 1f) * 0.5f)) * (0.12f + mat.specularBoost * 0.45f) * (1f - activeNightFactor * 0.45f)
-        val rimSky = fresnelBase * (0.08f + activeNightFactor * 0.22f) * (0.40f + 0.60f * hemi)
+        val rimSun = fresnelBase * (0.28f + 0.72f * ((ndotl + 1f) * 0.5f)) * fresnelStrength * (1f - activeNightFactor * 0.55f)
+        val rimSky = fresnelBase * (0.06f + activeNightFactor * 0.18f) * (0.35f + 0.65f * hemi) * (if (material == PartMaterial.RUBBER_GASKET) 0.25f else 1f)
 
-        val nightDim = 1f - activeNightFactor * 0.24f
-        val litAmt = (0.43f + 0.66f * smoothDiff * mat.diffuseContrast) * ao * nightDim
-        val warmBoost = ((ndotl - 0.16f) / 0.84f).coerceIn(0f, 1f) * (mat.specularBoost - activeNightFactor * 0.04f).coerceAtLeast(0.02f)
-        val coolShade = ((-ndotl + 0.14f) / 1.14f).coerceIn(0f, 1f) * (0.28f + activeNightFactor * 0.16f)
-        val sandBounce = ((0.38f - nz) / 1.38f).coerceIn(0f, 1f) * 0.13f * (1f - hemi) * (1f - activeNightFactor * 0.72f)
-        val skyFill = (0.035f + 0.025f * activeNightFactor) * hemi * ao
+        val nightDim = 1f - activeNightFactor * 0.50f
+        val litAmt = (0.34f + 0.70f * smoothDiff * diffContrast) * ao * nightDim
+        val warmBoost = ((ndotl - 0.22f) / 0.78f).coerceIn(0f, 1f) * specStrength * 0.42f * (1f - activeNightFactor * 0.55f)
+        val coolShade = ((-ndotl + 0.16f) / 1.16f).coerceIn(0f, 1f) * (0.26f + activeNightFactor * 0.22f)
+        val sandBounce = ((0.35f - nz) / 1.35f).coerceIn(0f, 1f) * 0.10f * (1f - hemi) * (1f - activeNightFactor * 0.78f) * (if (material == PartMaterial.RUBBER_GASKET) 0.4f else 1f)
+        val skyFill = (0.028f + 0.024f * activeNightFactor) * hemi * ao
 
-        // Metallic materials tint part of specular reflection with surface hue; dielectrics reflect neutral-warm sun
-        val metalBlend = (mat.metallicTint * 2.2f).coerceIn(0f, 0.72f)
-        val specR = sunTintR * (1f - metalBlend) + (br * 0.65f + sunTintR * 0.35f) * metalBlend
-        val specG = sunTintG * (1f - metalBlend) + (bg * 0.65f + sunTintG * 0.35f) * metalBlend
-        val specB = sunTintB * (1f - metalBlend) + (bb * 0.65f + sunTintB * 0.35f) * metalBlend
+        val specR = sunTintR * (1f - metalFactor) + (br * 0.68f + sunTintR * 0.32f) * metalFactor
+        val specG = sunTintG * (1f - metalFactor) + (bg * 0.68f + sunTintG * 0.32f) * metalFactor
+        val specB = sunTintB * (1f - metalFactor) + (bb * 0.68f + sunTintB * 0.32f) * metalFactor
 
-        var r = br * litAmt + sunTintR * warmBoost + specR * blinnSpec + 242f * rimSun + 118f * (rimSky + skyFill) + 228f * sandBounce
-        var g = bg * litAmt + sunTintG * warmBoost + specG * blinnSpec + 214f * rimSun + 158f * (rimSky + skyFill) + 184f * sandBounce
-        var b = bb * litAmt + sunTintB * warmBoost + specB * blinnSpec + 162f * rimSun + 218f * (rimSky + skyFill) + 128f * sandBounce
+        var r = br * litAmt + sunTintR * warmBoost + specR * blinnSpec + 232f * rimSun + 114f * (rimSky + skyFill) + 216f * sandBounce
+        var g = bg * litAmt + sunTintG * warmBoost + specG * blinnSpec + 206f * rimSun + 152f * (rimSky + skyFill) + 174f * sandBounce
+        var b = bb * litAmt + sunTintB * warmBoost + specB * blinnSpec + 156f * rimSun + 210f * (rimSky + skyFill) + 120f * sandBounce
 
         if (coolShade > 0f) {
-            val sr = 42f - activeNightFactor * 16f
-            val sg = 52f - activeNightFactor * 16f
-            val sb = 68f + activeNightFactor * 18f
-            val cs = coolShade * mat.coolShadeScale
+            val sr = 34f - activeNightFactor * 14f
+            val sg = 44f - activeNightFactor * 14f
+            val sb = 60f + activeNightFactor * 16f
+            val cs = coolShade * (if (material == PartMaterial.RUBBER_GASKET) 0.85f else mat.coolShadeScale)
             r = r * (1f - cs) + sr * cs
-            g = g * (1f - cs * 0.75f) + sg * (cs * 0.75f)
-            b = b * (1f - cs * 0.50f) + sb * (cs * 0.50f)
+            g = g * (1f - cs * 0.76f) + sg * (cs * 0.76f)
+            b = b * (1f - cs * 0.52f) + sb * (cs * 0.52f)
         }
 
         return Color.rgb(
@@ -4105,89 +4699,93 @@ class CharacterArtwork {
 
         // --- A. DISTINCT SILHOUETTE MODIFIERS ---
         when (design.silhouette) {
-            CosmeticSilhouette.LOADER_STANDARD -> Unit // Classic exo-loader profile
+            CosmeticSilhouette.LOADER_STANDARD -> Unit
             CosmeticSilhouette.BULL_BASTION -> {
-                // Curved industrial bull-bar arches towering over both shoulders + wide waist guards
                 for (side in -1..1 step 2) {
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         rotF(0.08f, side * 0.24f), rotR(0.08f, side * 0.24f), chestZ + 0.12f,
                         rotF(0.02f, side * (armSpread + 0.04f)), rotR(0.02f, side * (armSpread + 0.04f)), chestZ + 0.30f,
-                        0.030f, 0.026f, 0.024f, 0.022f,
-                        6, colMechYellowHi, 1.03f, edgeCrisp, 0.014f, capStart = true, capEnd = true,
+                        0.028f, 0.022f,
+                        colMechYellowHi, ao = 1.03f, depthBias = 0.014f, sides = 10,
+                        material = PartMaterial.PAINTED_METAL,
                     )
-                    emitOrientedBoxLocal(
+                    emitChamferedOrientedBox(
                         rotF(0.02f, side * (armSpread + 0.05f)), rotR(0.02f, side * (armSpread + 0.05f)), chestZ + 0.30f,
                         0.068f, 0.042f, 0.028f, 0.054f, 0.032f,
-                        colSteelBright, 1.04f, edgeCrisp, 0.016f,
+                        colSteelBright, 1.04f, edgeSubtle, 0.016f,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
-                    emitOrientedBoxLocal(
+                    emitSteppedArmorPlate(
                         jPelvis.f + 0.02f, jPelvis.r + side * 0.255f, jPelvis.z + 0.05f,
-                        0.095f, 0.034f, 0.085f, 0.075f, 0.026f,
-                        colMechYellow, 1.01f, edgeCrisp, 0.012f,
+                        0.095f, 0.034f, 0.085f,
+                        plateColor = colMechYellow, ao = 1.01f, depthBias = 0.012f,
                     )
                 }
             }
             CosmeticSilhouette.VALKYRIE_SWEEP -> {
-                // Swept-back twin dorsal thruster wings + forward-canted V-crest on head
                 for (side in -1..1 step 2) {
                     emitTaperedPrism(
                         packBackF + 0.10f, chestR + side * 0.16f, packTopZ - 0.08f,
                         packBackF - 0.24f, chestR + side * 0.50f, packTopZ + 0.28f,
                         0.072f, 0.022f, 0.024f, 0.012f,
-                        4, colMechYellowHi, 1.04f, edgeCrisp, 0.014f, capStart = true, capEnd = true,
+                        8, colMechYellowHi, 1.04f, edgeSubtle, 0.014f, capStart = true, capEnd = true,
+                        material = PartMaterial.PAINTED_METAL,
                     )
                     emitTaperedPrism(
                         packBackF - 0.02f, chestR + side * 0.20f, packTopZ - 0.18f,
                         packBackF - 0.20f, chestR + side * 0.42f, packTopZ - 0.04f,
                         0.040f, 0.018f, 0.018f, 0.010f,
-                        4, colOpticAmber, 1.10f, edgeSubtle, 0.016f, capStart = true, capEnd = true, emissive = true,
+                        6, colOpticAmber, 1.08f, edgeSubtle, 0.016f, capStart = true, capEnd = true, emissive = true,
                     )
                     emitTaperedPrism(
                         hf + 0.02f, hr + side * 0.04f, hz + 0.10f,
                         hf - 0.10f, hr + side * 0.16f, hz + 0.26f,
                         0.018f, 0.010f, 0.008f, 0.006f,
-                        4, colSteelBright, 1.06f, edgeSubtle, 0.016f, capStart = true, capEnd = true,
+                        6, colSteelBright, 1.06f, edgeSubtle, 0.016f, capStart = true, capEnd = true,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
             }
             CosmeticSilhouette.TITAN_CITADEL -> {
-                // Towering square fortress pauldrons + rear vertical radar mast & armored dorsal shield
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
+                    emitSteppedArmorPlate(
                         rotF(-0.01f, side * (armSpread + 0.03f)), rotR(-0.01f, side * (armSpread + 0.03f)), chestZ + 0.21f,
-                        0.132f, 0.088f, 0.078f, 0.118f, 0.078f,
-                        colMechYellow, 1.02f, edgeCrisp, 0.015f,
+                        0.132f, 0.088f, 0.078f,
+                        plateColor = colMechYellow, ao = 1.02f, depthBias = 0.015f,
                     )
-                    emitOrientedBoxLocal(
+                    emitChamferedOrientedBox(
                         rotF(0.115f, side * (armSpread + 0.03f)), rotR(0.115f, side * (armSpread + 0.03f)), chestZ + 0.21f,
                         0.014f, 0.068f, 0.042f, 0.012f, 0.062f,
-                        colOpticAmber, 1.08f, edgeCrisp, 0.018f, emissive = true,
+                        colOpticAmber, 1.06f, edgeNone, 0.018f, emissive = true,
                     )
                 }
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     packBackF + 0.08f, chestR + 0.18f, packTopZ,
                     packBackF + 0.08f, chestR + 0.18f, packTopZ + 0.34f,
-                    0.022f, 0.022f, 0.016f, 0.016f,
-                    4, colSteel, 1.03f, edgeSubtle, 0.014f, capStart = true, capEnd = true,
+                    0.022f, 0.016f,
+                    colSteel, ao = 1.03f, depthBias = 0.014f, sides = 10,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     packBackF + 0.08f, chestR + 0.18f, packTopZ + 0.32f,
                     0.022f, 0.118f, 0.038f, 0.018f, 0.104f,
-                    colMechYellowHi, 1.05f, edgeCrisp, 0.016f,
+                    colMechYellowHi, 1.05f, edgeSubtle, 0.016f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
             }
             CosmeticSilhouette.STRIDER_RECON -> {
-                // Sleek forward-cant brow sensor visor + swept dorsal fin + agile calf stabilizer fins
-                emitFrustumBox(
+                emitChamferedBox(
                     hf - 0.06f, hf + 0.21f, hr - 0.088f, hr + 0.088f, hz + 0.04f, hz + 0.10f,
                     hf - 0.08f, hf + 0.16f, hr - 0.062f, hr + 0.062f,
-                    colMechYellowHi, 1.04f, edgeCrisp, 0.015f,
+                    colMechYellowHi, 1.04f, edgeSubtle, 0.015f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 emitTaperedPrism(
                     packBackF + 0.12f, chestR, packTopZ - 0.02f,
                     packBackF - 0.14f, chestR, packTopZ + 0.26f,
                     0.072f, 0.018f, 0.034f, 0.010f,
-                    4, colMechYellowHi, 1.04f, edgeCrisp, 0.014f, capStart = true, capEnd = true,
+                    8, colMechYellowHi, 1.04f, edgeSubtle, 0.014f, capStart = true, capEnd = true,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 for (side in -1..1 step 2) {
                     val ankle = if (side < 0) jLAnkle else jRAnkle
@@ -4196,124 +4794,129 @@ class CharacterArtwork {
                         knee.f - 0.05f, ankle.r + side * 0.055f, knee.z - 0.04f,
                         knee.f - 0.16f, ankle.r + side * 0.075f, knee.z + 0.10f,
                         0.030f, 0.012f, 0.012f, 0.008f,
-                        4, colOpticAmber, 1.08f, edgeSubtle, 0.014f, capStart = true, capEnd = true, emissive = true,
+                        6, colOpticAmber, 1.06f, edgeSubtle, 0.014f, capStart = true, capEnd = true, emissive = true,
                     )
                 }
             }
             CosmeticSilhouette.ORBITAL_DOME -> {
-                // Raised circular collar halo + octagonal comms dome + twin cryo-tanks behind shoulders
-                emitOctaRingFrustum(
-                    hf, hz + 0.08f, 0.130f, 0.130f,
-                    hf, hz + 0.18f, 0.084f, 0.084f,
-                    colMechYellowHi, 1.04f, capBottom = true, capTop = true, centerR = hr,
+                emitBeveledDome(
+                    hf, hr, hz + 0.08f,
+                    hf, hr, hz + 0.18f,
+                    0.130f, 0.130f,
+                    colMechYellowHi, ao = 1.04f, depthBias = 0.014f, sides = 12,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 for (side in -1..1 step 2) {
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         packBackF + 0.08f, chestR + side * 0.21f, packTopZ - 0.28f,
                         packBackF + 0.08f, chestR + side * 0.21f, packTopZ + 0.19f,
-                        0.062f, 0.062f, 0.056f, 0.056f,
-                        8, colSteelBright, 1.04f, edgeCrisp, 0.014f, capStart = true, capEnd = true,
+                        0.062f, 0.056f,
+                        colSteelBright, ao = 1.04f, depthBias = 0.014f, sides = 12,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
-                    emitTaperedPrism(
-                        packBackF + 0.08f, chestR + side * 0.21f, packTopZ + 0.17f,
-                        packBackF + 0.08f, chestR + side * 0.21f, packTopZ + 0.21f,
-                        0.060f, 0.060f, 0.048f, 0.048f,
-                        8, colOpticAmber, 1.12f, edgeNone, 0.017f, capStart = false, capEnd = true, emissive = true,
+                    emitBeveledDome(
+                        packBackF + 0.08f, chestR + side * 0.21f, packTopZ + 0.18f,
+                        packBackF + 0.08f, chestR + side * 0.21f, packTopZ + 0.22f,
+                        0.054f, 0.054f,
+                        colOpticAmber, ao = 1.08f, depthBias = 0.017f, sides = 12,
+                        material = PartMaterial.EMISSIVE_CORE,
                     )
                 }
             }
             CosmeticSilhouette.EXCAVATOR_RIG -> {
-                // Asymmetric work-light crane bar + twin thick exhaust stacks + heavy front roll-bar bumper
                 for (side in -1..1 step 2) {
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         packBackF + 0.04f, chestR + side * 0.175f, packTopZ - 0.10f,
                         packBackF + 0.02f, chestR + side * 0.175f, packTopZ + 0.28f,
-                        0.040f, 0.040f, 0.036f, 0.036f,
-                        6, colCharcoalPanel, 0.98f, edgeCrisp, 0.014f, capStart = true, capEnd = true,
+                        0.040f, 0.036f,
+                        colCharcoalPanel, ao = 0.98f, depthBias = 0.014f, sides = 10,
+                        material = PartMaterial.COMPOSITE_STRUCTURAL,
                     )
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         packBackF + 0.02f, chestR + side * 0.175f, packTopZ + 0.26f,
                         packBackF - 0.04f, chestR + side * 0.175f, packTopZ + 0.30f,
-                        0.032f, 0.032f, 0.026f, 0.026f,
-                        6, colSteelBright, 1.04f, edgeCrisp, 0.015f, capStart = true, capEnd = true,
+                        0.032f, 0.026f,
+                        colSteelBright, ao = 1.04f, depthBias = 0.015f, sides = 10,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
-                // Overhead work-lamp boom mounted over left shoulder
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     rotF(-0.08f, -0.22f), rotR(-0.08f, -0.22f), chestZ + 0.14f,
                     rotF(0.10f, -0.24f), rotR(0.10f, -0.24f), chestZ + 0.38f,
-                    0.020f, 0.020f, 0.018f, 0.018f,
-                    4, colSteel, 1.03f, edgeSubtle, 0.014f, capStart = true, capEnd = true,
+                    0.020f, 0.018f,
+                    colSteel, ao = 1.03f, depthBias = 0.014f, sides = 10,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     rotF(0.12f, -0.24f), rotR(0.12f, -0.24f), chestZ + 0.38f,
                     0.028f, 0.072f, 0.030f, 0.022f, 0.064f,
-                    colOpticAmber, 1.12f, edgeCrisp, 0.018f, emissive = true,
+                    colOpticAmber, 1.08f, edgeSubtle, 0.018f, emissive = true,
                 )
             }
             CosmeticSilhouette.ARTILLERY_FRAME -> {
-                // Over-shoulder stabilized long rail pylon on left shoulder + rear brace spade
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     rotF(-0.04f, -0.28f), rotR(-0.04f, -0.28f), chestZ + 0.24f,
                     0.088f, 0.056f, 0.064f, 0.076f, 0.048f,
-                    colCharcoalPanel, 0.99f, edgeCrisp, 0.015f,
+                    colCharcoalPanel, 0.99f, edgeSubtle, 0.015f,
+                    material = PartMaterial.COMPOSITE_STRUCTURAL,
                 )
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     rotF(-0.18f, -0.28f), rotR(-0.18f, -0.28f), chestZ + 0.26f,
                     rotF(0.38f, -0.28f), rotR(0.38f, -0.28f), chestZ + 0.30f,
-                    0.028f, 0.028f, 0.020f, 0.020f,
-                    6, colSteelBright, 1.05f, edgeCrisp, 0.016f, capStart = true, capEnd = true,
+                    0.028f, 0.020f,
+                    colSteelBright, ao = 1.05f, depthBias = 0.016f, sides = 10,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     rotF(0.36f, -0.28f), rotR(0.36f, -0.28f), chestZ + 0.30f,
                     rotF(0.42f, -0.28f), rotR(0.42f, -0.28f), chestZ + 0.30f,
-                    0.026f, 0.026f, 0.018f, 0.018f,
-                    6, colOpticAmber, 1.12f, edgeNone, 0.018f, capStart = true, capEnd = true, emissive = true,
+                    0.026f, 0.018f,
+                    colOpticAmber, ao = 1.08f, depthBias = 0.018f, sides = 10, collarBevel = false,
+                    material = PartMaterial.EMISSIVE_CORE,
                 )
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     packBackF - 0.06f, chestR, jPelvis.z + 0.08f,
                     0.052f, 0.220f, 0.054f, 0.036f, 0.190f,
-                    colMechYellow, 1.01f, edgeCrisp, 0.014f,
+                    colMechYellow, 1.01f, edgeSubtle, 0.014f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
             }
             CosmeticSilhouette.SCARAB_SHELL -> {
-                // Smoothly arched wide beetle-like dorsal carapace dome & angled flank plates
-                emitOctaRingFrustum(
-                    packBackF + 0.06f, packTopZ - 0.34f, 0.16f, 0.26f,
-                    packBackF + 0.10f, packTopZ + 0.16f, 0.18f, 0.22f,
-                    colMechYellow, 1.01f, capBottom = true, capTop = true, centerR = chestR,
-                )
-                emitOctaRingFrustum(
-                    packBackF + 0.10f, packTopZ + 0.14f, 0.16f, 0.20f,
-                    packBackF + 0.14f, packTopZ + 0.22f, 0.10f, 0.12f,
-                    colMechYellowHi, 1.04f, capBottom = false, capTop = true, centerR = chestR,
+                emitBeveledDome(
+                    packBackF + 0.08f, chestR, packTopZ - 0.34f,
+                    packBackF + 0.12f, chestR, packTopZ + 0.22f,
+                    0.18f, 0.26f,
+                    colMechYellow, ao = 1.02f, depthBias = 0.014f, sides = 12,
+                    material = PartMaterial.PAINTED_METAL,
                 )
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
+                    emitSteppedArmorPlate(
                         rotF(-0.08f, side * 0.31f), rotR(-0.08f, side * 0.31f), chestZ + 0.04f,
-                        0.11f, 0.030f, 0.12f, 0.09f, 0.022f,
-                        colCharcoalPanel, 0.99f, edgeCrisp, 0.014f,
+                        0.11f, 0.030f, 0.12f,
+                        plateColor = colCharcoalPanel, ao = 0.99f, depthBias = 0.014f,
+                        plateMat = PartMaterial.COMPOSITE_STRUCTURAL,
                     )
                 }
             }
             CosmeticSilhouette.VANGUARD_CROWN -> {
-                // Tall angular commander dorsal fin crest + dual swept comms whips + shoulder chevrons
-                emitFrustumBox(
+                emitChamferedBox(
                     hf - 0.05f, hf + 0.14f, hr - 0.024f, hr + 0.024f, hz + 0.09f, hz + 0.24f,
                     hf - 0.12f, hf + 0.08f, hr - 0.014f, hr + 0.014f,
-                    colMechYellowHi, 1.05f, edgeCrisp, 0.016f,
+                    colMechYellowHi, 1.05f, edgeSubtle, 0.016f,
+                    material = PartMaterial.PAINTED_METAL,
                 )
-                emitOrientedBoxLocal(
+                emitChamferedOrientedBox(
                     hf + 0.11f, hr, hz + 0.19f,
                     0.018f, 0.016f, 0.036f, 0.014f, 0.012f,
-                    colOpticAmber, 1.12f, edgeNone, 0.018f, emissive = true,
+                    colOpticAmber, 1.08f, edgeNone, 0.018f, emissive = true,
                 )
                 for (side in -1..1 step 2) {
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         packBackF + 0.04f, chestR + side * 0.16f, packTopZ,
                         packBackF - 0.08f, chestR + side * 0.24f, packTopZ + 0.34f,
-                        0.014f, 0.014f, 0.008f, 0.008f,
-                        4, colSteelBright, 1.05f, edgeNone, 0.014f, capStart = true, capEnd = true,
+                        0.014f, 0.008f,
+                        colSteelBright, ao = 1.05f, depthBias = 0.014f, sides = 8,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
             }
@@ -4323,70 +4926,71 @@ class CharacterArtwork {
         when (design.panelLayout) {
             CosmeticPanelLayout.STANDARD_UTILITY -> Unit
             CosmeticPanelLayout.CHEVRON_REACTIVE -> {
-                // Angled ERA reactive bricks across chest flanks and thigh plates
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
+                    emitSteppedArmorPlate(
                         rotF(0.245f, side * 0.10f), rotR(0.245f, side * 0.10f), chestZ + 0.08f,
-                        0.014f, 0.052f, 0.022f, 0.012f, 0.042f,
-                        colMechYellowHi, 1.05f, edgeCrisp, 0.018f,
+                        0.014f, 0.052f, 0.022f,
+                        plateColor = colMechYellowHi, ao = 1.05f, depthBias = 0.018f,
                     )
-                    emitOrientedBoxLocal(
+                    emitSteppedArmorPlate(
                         rotF(0.245f, side * 0.10f), rotR(0.245f, side * 0.10f), chestZ + 0.02f,
-                        0.014f, 0.058f, 0.022f, 0.012f, 0.048f,
-                        colCharcoalPanel, 0.99f, edgeCrisp, 0.018f,
+                        0.014f, 0.058f, 0.022f,
+                        plateColor = colCharcoalPanel, ao = 0.99f, depthBias = 0.018f,
+                        plateMat = PartMaterial.COMPOSITE_STRUCTURAL,
                     )
                 }
             }
             CosmeticPanelLayout.SLATTED_HEAVY -> {
-                // Horizontal armored sternum louvers + bold belt seam ribs
                 for (row in -1..1) {
-                    emitOrientedBoxLocal(
+                    emitChamferedOrientedBox(
                         rotF(0.246f, 0f), rotR(0.246f, 0f), chestZ + 0.01f + row * 0.046f,
                         0.014f, 0.150f, 0.012f, 0.012f, 0.140f,
-                        colSteelDark, 1.00f, edgeCrisp, 0.018f,
+                        colSteelDark, 1.00f, edgeSubtle, 0.018f,
+                        material = PartMaterial.EXPOSED_STEEL,
                     )
                 }
             }
             CosmeticPanelLayout.AERO_STREAMLINE -> {
-                // Flush swept intake strips & glowing accent cheek ribs
                 for (side in -1..1 step 2) {
-                    emitOrientedBoxLocal(
+                    emitChamferedOrientedBox(
                         rotF(0.18f, side * 0.19f), rotR(0.18f, side * 0.19f), chestZ + 0.05f,
                         0.052f, 0.016f, 0.058f, 0.040f, 0.012f,
-                        colOpticAmber, 1.08f, edgeSubtle, 0.018f, emissive = true,
+                        colOpticAmber, 1.06f, edgeNone, 0.018f, emissive = true,
                     )
                 }
             }
             CosmeticPanelLayout.HEX_MODULAR -> {
-                // Hexagonal center armor medallion + side telemetry rivets
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     rotF(0.232f, 0f), rotR(0.232f, 0f), chestZ + 0.02f,
                     rotF(0.260f, 0f), rotR(0.260f, 0f), chestZ + 0.02f,
-                    0.056f, 0.056f, 0.046f, 0.046f,
-                    6, colSteelBright, 1.04f, edgeCrisp, 0.018f, capStart = false, capEnd = true,
+                    0.056f, 0.046f,
+                    colSteelBright, ao = 1.04f, depthBias = 0.018f, sides = 8, collarBevel = false,
+                    capStart = false, capEnd = true, material = PartMaterial.EXPOSED_STEEL,
                 )
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     rotF(0.256f, 0f), rotR(0.256f, 0f), chestZ + 0.02f,
                     rotF(0.268f, 0f), rotR(0.268f, 0f), chestZ + 0.02f,
-                    0.028f, 0.028f, 0.026f, 0.026f,
-                    6, colOpticAmber, 1.12f, edgeNone, 0.019f, capStart = false, capEnd = true, emissive = true,
+                    0.028f, 0.026f,
+                    colOpticAmber, ao = 1.08f, depthBias = 0.019f, sides = 10, collarBevel = false,
+                    capStart = false, capEnd = true, material = PartMaterial.EMISSIVE_CORE,
                 )
             }
             CosmeticPanelLayout.CAGED_EXPEDITION -> {
-                // External tubular hazard frame rails across chest & side pack bumper bars
                 for (side in -1..1 step 2) {
-                    emitTaperedPrism(
+                    emitCylinderSegmented(
                         rotF(0.22f, side * 0.16f), rotR(0.22f, side * 0.16f), chestZ - 0.08f,
                         rotF(0.24f, side * 0.16f), rotR(0.24f, side * 0.16f), chestZ + 0.16f,
-                        0.015f, 0.015f, 0.015f, 0.015f,
-                        4, colMechYellowHi, 1.05f, edgeCrisp, 0.018f, capStart = true, capEnd = true,
+                        0.015f, 0.015f,
+                        colMechYellowHi, ao = 1.05f, depthBias = 0.018f, sides = 10, collarBevel = false,
+                        material = PartMaterial.PAINTED_METAL,
                     )
                 }
-                emitTaperedPrism(
+                emitCylinderSegmented(
                     rotF(0.24f, -0.17f), rotR(0.24f, -0.17f), chestZ + 0.15f,
                     rotF(0.24f, 0.17f), rotR(0.24f, 0.17f), chestZ + 0.15f,
-                    0.015f, 0.015f, 0.015f, 0.015f,
-                    4, colSteelBright, 1.05f, edgeCrisp, 0.019f, capStart = true, capEnd = true,
+                    0.015f, 0.015f,
+                    colSteelBright, ao = 1.05f, depthBias = 0.019f, sides = 10, collarBevel = false,
+                    material = PartMaterial.EXPOSED_STEEL,
                 )
             }
         }

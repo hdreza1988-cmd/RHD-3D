@@ -68,10 +68,10 @@ fun EquipmentVariantThumbnail(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val strokeW = (w * 0.048f).coerceAtLeast(1.1f)
-        val outline = SlateObsidian
-        val fillDark = primaryColor.copy(alpha = 0.36f)
-        val fillSolid = primaryColor.copy(alpha = 0.88f)
+        val strokeW = (w * 0.032f).coerceAtLeast(0.8f)
+        val outline = SlateObsidian.copy(alpha = 0.54f)
+        val fillDark = primaryColor.copy(alpha = 0.42f)
+        val fillSolid = primaryColor.copy(alpha = 0.92f)
         val visorCol = if (archetype == VisualShapeArchetype.PHANTOM_RECON) IndustrialCyan else accentColor
 
         when (slot) {
@@ -86,6 +86,12 @@ fun EquipmentVariantThumbnail(
 
 private fun DrawScope.drawPoly(path: Path, fill: Color, stroke: Color, strokeW: Float) {
     drawPath(path = path, color = fill)
+    // Subtle top-left bevel specular rim + restrained seam stroke
+    drawPath(
+        path = path,
+        color = Color.White.copy(alpha = 0.16f),
+        style = Stroke(width = (strokeW * 1.15f).coerceAtLeast(0.9f), cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
     drawPath(
         path = path,
         color = stroke,

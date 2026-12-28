@@ -2,6 +2,9 @@
 
 All notable changes to **RHD-3D** are documented here and synchronized with `version.properties`.
 
+## [1.8.0] (Code 16) - 2026-12-28
+- Rework RHD-3D mech and 5 modular equipment slots with chamfered slab volume, recessed stepped panels, 10-12 sided segmented domes and cylinders, articulated bellows joints, physically grounded multi-material shading, and unified contact shadows
+
 ## [1.7.0] (Code 15) - 2026-12-28
 - Upgrade 3D mech PBR lighting/shaders, desert world & hangar diorama rendering, and tactical UI polish
 
