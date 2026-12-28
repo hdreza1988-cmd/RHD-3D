@@ -36,11 +36,15 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -52,9 +56,15 @@ import androidx.compose.ui.unit.sp
 import com.example.game.equipment.EquipmentRarity
 import com.example.game.render.DayPhase
 import com.example.ui.garage.rarityColor
+import com.example.ui.theme.AmberGoldDeep
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
+import com.example.ui.theme.GlassElevatedBottom
+import com.example.ui.theme.GlassElevatedTop
+import com.example.ui.theme.GlassPanelBottom
+import com.example.ui.theme.GlassPanelTop
+import com.example.ui.theme.GlassSpecularRim
 import com.example.ui.theme.IndustrialCyan
 import com.example.ui.theme.IndustrialYellow
 import com.example.ui.theme.IndustrialYellowBright
@@ -63,9 +73,46 @@ import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+fun tacticalPanelBrush(alpha: Float = 1f): Brush = Brush.verticalGradient(
+    colors = listOf(
+        GlassPanelTop.copy(alpha = alpha),
+        GlassPanelBottom.copy(alpha = alpha),
+    ),
+)
+
+fun tacticalElevatedBrush(alpha: Float = 1f): Brush = Brush.verticalGradient(
+    colors = listOf(
+        GlassElevatedTop.copy(alpha = alpha),
+        GlassElevatedBottom.copy(alpha = alpha),
+    ),
+)
+
+fun tacticalAmberActionBrush(): Brush = Brush.verticalGradient(
+    colors = listOf(
+        IndustrialYellowBright,
+        IndustrialYellow,
+        AmberGoldDeep,
+    ),
+)
+
+fun Modifier.topSpecularSheen(
+    color: Color = GlassSpecularRim,
+    insetPx: Float = 12f,
+): Modifier = drawBehind {
+    if (size.width > insetPx * 2f) {
+        drawLine(
+            color = color,
+            start = Offset(insetPx, 1f),
+            end = Offset(size.width - insetPx, 1f),
+            strokeWidth = 1.2.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
 /**
- * Reusable 48dp minimum touch target icon button with dark industrial styling,
- * optional active state border glow, and long-press plain tooltip for icon-first accessibility.
+ * Reusable 48dp minimum touch target icon button with dark industrial glass styling,
+ * subtle top-edge specular sheen, active state border glow, and long-press plain tooltip.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +134,18 @@ fun IndustrialIconButton(
     badge: (@Composable () -> Unit)? = null,
     customContent: (@Composable () -> Unit)? = null,
 ) {
+    val effectiveBase = if (enabled) containerColor else CharcoalPanel.copy(alpha = 0.45f)
+    val fillBrush = if (effectiveBase.alpha <= 0.02f) {
+        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                lerp(effectiveBase, Color.White, 0.07f),
+                lerp(effectiveBase, Color.Black, 0.14f),
+            ),
+        )
+    }
+
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = {
@@ -103,14 +162,28 @@ fun IndustrialIconButton(
             onClick = onClick,
             enabled = enabled,
             shape = shape,
-            color = if (enabled) containerColor else CharcoalPanel.copy(alpha = 0.45f),
+            color = Color.Transparent,
             border = BorderStroke(borderWidth, if (enabled) borderColor else CharcoalBorder.copy(alpha = 0.4f)),
             modifier = modifier
                 .defaultMinSize(minWidth = touchSize, minHeight = touchSize)
                 .then(if (tag != null) Modifier.testTag(tag) else Modifier)
                 .semantics { contentDescription = label },
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(shape)
+                    .background(fillBrush)
+                    .then(
+                        if (enabled && effectiveBase.alpha > 0.05f) {
+                            Modifier.topSpecularSheen(
+                                color = if (selected) borderColor.copy(alpha = 0.45f) else GlassSpecularRim,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
                 if (customContent != null) {
                     customContent()
                 } else if (icon != null) {
@@ -253,7 +326,7 @@ fun StatIconChip(
     }
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = CharcoalPanel,
+        color = Color.Transparent,
         border = BorderStroke(1.dp, CharcoalBorder),
         modifier = modifier.semantics(mergeDescendants = true) {
             contentDescription = buildString {
@@ -263,7 +336,9 @@ fun StatIconChip(
         },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier
+                .background(tacticalPanelBrush())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {

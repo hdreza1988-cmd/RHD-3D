@@ -37,12 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -61,6 +63,8 @@ import com.example.game.weapon.MechWeaponModel
 import com.example.game.weapon.WeaponArchetype
 import com.example.game.weapon.WeaponCombatProfile
 import com.example.game.weapon.WeaponComparisonMetrics
+import com.example.ui.components.tacticalElevatedBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.theme.CharcoalBase
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
@@ -149,9 +153,9 @@ fun WeaponArchetypeChartSection(
     val canvasWidth = if (compactMode) 114.dp else 148.dp
 
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = CharcoalElevated.copy(alpha = 0.56f),
-        border = BorderStroke(1.dp, CharcoalBorder.copy(alpha = 0.85f)),
+        shape = RoundedCornerShape(9.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, CharcoalBorder.copy(alpha = 0.88f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("gun_archetype_chart")
@@ -167,6 +171,8 @@ fun WeaponArchetypeChartSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(sectionHeight)
+                .background(tacticalElevatedBrush(0.68f))
+                .topSpecularSheen()
                 .padding(horizontal = 5.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -516,6 +522,17 @@ private fun DrawScope.drawArchetypeRadarChart(
         ),
     )
 
+    // Subtle atmospheric radial center glow under radar
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(gunColor.copy(alpha = 0.14f), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = radius * 1.15f,
+        ),
+        radius = radius * 1.15f,
+        center = Offset(cx, cy),
+    )
+
     // Active gun polygon
     val gunPoints = listOf(
         pt(angles[0], gunDmg),
@@ -528,11 +545,19 @@ private fun DrawScope.drawArchetypeRadarChart(
         lineTo(gunPoints[2].x, gunPoints[2].y)
         close()
     }
-    drawPath(gunPath, color = gunColor.copy(alpha = 0.28f))
-    drawPath(gunPath, color = gunColor, style = Stroke(width = 2.dp.toPx()))
+    drawPath(
+        path = gunPath,
+        brush = Brush.radialGradient(
+            colors = listOf(gunColor.copy(alpha = 0.42f), gunColor.copy(alpha = 0.18f)),
+            center = Offset(cx, cy),
+            radius = radius,
+        ),
+    )
+    drawPath(gunPath, color = gunColor, style = Stroke(width = 2.1.dp.toPx()))
     for (vp in gunPoints) {
-        drawCircle(color = CharcoalBase, radius = 3.2.dp.toPx(), center = vp)
-        drawCircle(color = gunColor, radius = 2.2.dp.toPx(), center = vp)
+        drawCircle(color = gunColor.copy(alpha = 0.35f), radius = 4.6.dp.toPx(), center = vp)
+        drawCircle(color = CharcoalBase, radius = 3.0.dp.toPx(), center = vp)
+        drawCircle(color = gunColor, radius = 2.1.dp.toPx(), center = vp)
     }
 
     // Crisp axis labels outside triangle tips
@@ -623,8 +648,15 @@ private fun DrawScope.drawArchetypeBarChart(
             val bh = (chartH * values[b].coerceIn(0.05f, 1f)).coerceAtLeast(2f)
             val bx = gx + barGap + b * (barW + barGap)
             val by = baseY - bh
+            val topCol = lerp(colors[b], Color.White, if (isCompared) 0.24f else 0.08f)
+            val botCol = lerp(colors[b], Color.Black, 0.28f)
+            val alpha = if (isCompared) 1f else 0.65f
             drawRoundRect(
-                color = colors[b].copy(alpha = if (isCompared) 1f else 0.62f),
+                brush = Brush.verticalGradient(
+                    colors = listOf(topCol.copy(alpha = alpha), botCol.copy(alpha = alpha)),
+                    startY = by,
+                    endY = baseY,
+                ),
                 topLeft = Offset(bx, by),
                 size = Size(barW, bh),
                 cornerRadius = CornerRadius(barW * 0.4f),

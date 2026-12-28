@@ -34,11 +34,12 @@ data class RenderStats(
 
 /**
  * Coordinates the full 2.5D rendering pipeline:
- * 1. Ground plane, caravan trails, and culled chunk details
- * 2. Flat directional cast shadows & contact shadows
- * 3. Depth-sorted world entities + articulated player explorer
+ * 1. Ground plane, caravan trails, sculpted dunes, and culled chunk details
+ * 2. Flat directional cast shadows & radial contact shadows
+ * 3. Depth-sorted world entities + articulated Blinn-Phong PBR explorer mech
  * 4. Foreground occlusion fading + translucent silhouette hint
- * 5. Procedural day/night ambient lighting, warm glow pools, stars & dust particles
+ * 5. Procedural day/night ambient lighting, doorway/beacon glow pools, volumetric sun shafts,
+ *    star flares, dust motes & optional API 33+ AGSL atmospheric post-glaze
  */
 class WorldRenderer {
 
@@ -47,8 +48,8 @@ class WorldRenderer {
     private val structureRenderer = StructureRenderer()
     private val characterArtwork = CharacterArtwork()
     private val wildlifeRenderer = WildlifeRenderer()
+    private val atmosphericPostFx = AtmosphericPostFx()
 
-    // Smooth per-entity foreground fade map keyed by entity id
     private val occlusionAlphas = HashMap<String, Float>(24)
 
     // Cached shaders (only rebuilt when dimensions, direction, or tint color change)
@@ -60,13 +61,17 @@ class WorldRenderer {
     private var sunGlazeHeight = -1f
     private var sunGlazeColorCached = 0
     private var sunGlazeFromLeftCached = true
+    private var sunShaftShader: LinearGradient? = null
+    private var sunShaftHeight = -1f
+    private var vignetteShader: RadialGradient? = null
+    private var vignetteWidth = -1f
+    private var vignetteHeight = -1f
 
-    // Fixed radius=100f radial glow gradients scaled in canvas space (zero per-frame allocations)
     private val warmLanternShader = RadialGradient(
         0f, 0f, 100f,
         intArrayOf(
-            Color.argb(175, 255, 214, 146),
-            Color.argb(72, 255, 188, 108),
+            Color.argb(185, 255, 214, 146),
+            Color.argb(78, 255, 188, 108),
             Color.argb(0, 255, 188, 108),
         ),
         floatArrayOf(0f, 0.48f, 1f),
@@ -75,8 +80,8 @@ class WorldRenderer {
     private val cairnGlowShader = RadialGradient(
         0f, 0f, 100f,
         intArrayOf(
-            Color.argb(190, 134, 224, 212),
-            Color.argb(78, 92, 186, 178),
+            Color.argb(196, 134, 224, 212),
+            Color.argb(82, 92, 186, 178),
             Color.argb(0, 92, 186, 178),
         ),
         floatArrayOf(0f, 0.45f, 1f),
@@ -85,15 +90,14 @@ class WorldRenderer {
     private val spireGlowShader = RadialGradient(
         0f, 0f, 100f,
         intArrayOf(
-            Color.argb(160, 246, 162, 102),
-            Color.argb(58, 224, 118, 76),
+            Color.argb(165, 246, 162, 102),
+            Color.argb(62, 224, 118, 76),
             Color.argb(0, 224, 118, 76),
         ),
         floatArrayOf(0f, 0.50f, 1f),
         Shader.TileMode.CLAMP,
     )
 
-    // Pre-allocated deterministic star field in upper horizon band
     private val starCount = 28
     private val starXFrac = FloatArray(starCount)
     private val starYFrac = FloatArray(starCount)
@@ -136,13 +140,10 @@ class WorldRenderer {
         val footstepDustColor = dayNight?.dustBaseColor ?: Color.rgb(234, 206, 162)
         val moteDustColor = dayNight?.dustBaseColor ?: Color.rgb(255, 242, 208)
 
-        // 1. Compute conservative frustum bounds for culling
         val visible = proj.computeVisibleWorldBounds(cache.visibleBounds)
 
-        // 2. Ground layer (sand, trails, flagstones, ripples, pebbles)
         groundRenderer.drawGround(canvas, world, proj, cache, quality)
 
-        // 3. Collect & cull visible entities into reusable ArrayList
         val drawList = cache.sortedEntities
         drawList.clear()
         var culled = 0
@@ -163,10 +164,8 @@ class WorldRenderer {
             }
         }
 
-        // 4. Depth sort back-to-front by projected ground depth (sortY ascending)
         drawList.sortBy { it.sortY }
 
-        // 5. Flat ground-plane shadows pass (prevents shadows from floating over objects)
         for (entity in drawList) {
             when (entity) {
                 is StructureEntity -> structureRenderer.drawStructureShadow(canvas, entity, proj, cache, quality, shadowScale)
@@ -174,17 +173,19 @@ class WorldRenderer {
                 is VegetationEntity -> structureRenderer.drawVegetationShadow(canvas, entity, proj, cache, quality, shadowScale)
                 is LandmarkEntity -> structureRenderer.drawLandmarkShadow(canvas, entity, proj, cache, quality, shadowScale)
                 is DiscoveryPointEntity -> {
-                    // Discovery plinth uses compact contact shadow
                     proj.project(entity.x + 0.14f, entity.y + 0.10f, 0f, cache.p0)
                     val rx = proj.widthToPixels(1.05f)
                     val ry = proj.depthToPixels(0.84f)
-                    cache.fillPaint.color = Color.argb((66f * shadowScale).toInt().coerceIn(18, 80), 42, 24, 14)
-                    canvas.drawOval(cache.p0.x - rx, cache.p0.y - ry, cache.p0.x + rx, cache.p0.y + ry, cache.fillPaint)
+                    if (quality.drawSoftShadows) {
+                        cache.drawRadialShaderEllipse(canvas, cache.softShadowRadialShader, cache.p0.x, cache.p0.y, rx * 1.25f, ry * 1.25f, (130f * shadowScale).toInt().coerceIn(45, 160))
+                    } else {
+                        cache.fillPaint.color = Color.argb((66f * shadowScale).toInt().coerceIn(18, 80), 42, 24, 14)
+                        canvas.drawOval(cache.p0.x - rx, cache.p0.y - ry, cache.p0.x + rx, cache.p0.y + ry, cache.fillPaint)
+                    }
                 }
             }
         }
 
-        // Player ground shadow
         characterArtwork.drawShadow(
             canvas = canvas,
             proj = proj,
@@ -198,13 +199,11 @@ class WorldRenderer {
             loadout = mechLoadout,
         )
 
-        // Dust puffs, wildlife shadows & critters skitter low over the sand
         wildlifeRenderer.drawShadows(canvas, wildlife, proj, visible, cache, quality)
         projectiles.drawShadows(canvas, proj, cache, quality)
         particles.drawFootstepPuffs(canvas, proj, cache, quality, dustColor = footstepDustColor)
         wildlifeRenderer.drawWildlife(canvas, wildlife, proj, visible, cache, quality)
 
-        // Compute player's screen silhouette box for foreground occlusion detection
         proj.project(playerX, playerY, 0f, cache.p6)
         proj.project(playerX, playerY, 1.95f, cache.p7)
         val pHalfW = proj.widthToPixels(0.45f)
@@ -213,13 +212,11 @@ class WorldRenderer {
         val pTop = cache.p7.y
         val pBottom = cache.p6.y
 
-        // 6. Interleaved depth-sorted draw pass
         var playerDrawn = false
         var occludedCount = 0
         var playerOccluded = false
 
         for (entity in drawList) {
-            // Draw player as soon as we reach the first entity closer (greater sortY) than the player
             if (!playerDrawn && entity.sortY >= playerY) {
                 characterArtwork.drawCharacter(
                     canvas, proj, cache, playerX, playerY, playerPose,
@@ -234,7 +231,6 @@ class WorldRenderer {
                 playerDrawn = true
             }
 
-            // Compute smooth opacity fade if this tall foreground object currently obscures the player
             var targetAlpha = 1f
             if (entity.canOccludePlayer && entity.sortY > playerY) {
                 if (screenOverlapsEntity(entity, proj, pLeft, pTop, pRight, pBottom)) {
@@ -281,7 +277,6 @@ class WorldRenderer {
             )
         }
 
-        // Draw subtle translucent explorer silhouette when obscured by foreground architecture
         if (playerOccluded && quality.drawOccludedSilhouette) {
             characterArtwork.drawCharacter(
                 canvas, proj, cache, playerX, playerY, playerPose,
@@ -290,7 +285,6 @@ class WorldRenderer {
             )
         }
 
-        // 7. Active manual-fired bolts, impact sparks, ambient dust motes & day/night atmosphere
         projectiles.drawProjectiles(canvas, proj, cache)
         particles.drawAmbientMotes(canvas, proj, cache, quality, dustColor = moteDustColor, nightFactor = nightFactor)
         drawAtmosphere(canvas, world, proj, playerX, playerY, isDiscovered, quality, timeSec, dayNight)
@@ -330,6 +324,7 @@ class WorldRenderer {
         dayNight: DayNightCycle?,
     ) {
         val fill = cache.fillPaint
+        val stroke = cache.strokePaint
         val w = proj.viewportWidth
         val h = proj.viewportHeight
         val hazeColor = dayNight?.horizonHazeColor ?: Color.argb(66, 240, 194, 148)
@@ -338,6 +333,7 @@ class WorldRenderer {
         val ambientColor = dayNight?.ambientTintColor ?: Color.TRANSPARENT
         val starVis = dayNight?.starVisibility ?: 0f
         val warmLight = dayNight?.warmLightIntensity ?: 0f
+        val nightFactor = dayNight?.nightFactor ?: 0f
 
         // 1. Dynamic full-viewport ambient lighting veil (keeps night crisp and readable)
         if (Color.alpha(ambientColor) > 0) {
@@ -365,7 +361,7 @@ class WorldRenderer {
         canvas.drawRect(0f, 0f, w, hBand, fill)
         fill.shader = null
 
-        // 3. Subtle twinkling stars tucked along the twilight/night upper horizon
+        // 3. Subtle twinkling stars with 4-point cross flares on brightest stars
         if (starVis > 0.05f && quality.drawDustMotes) {
             for (i in 0 until starCount) {
                 val sx = w * starXFrac[i]
@@ -376,43 +372,100 @@ class WorldRenderer {
                 if (a > 6) {
                     fill.color = Color.argb(a, 232, 238, 255)
                     canvas.drawCircle(sx, sy, starSizePx[i], fill)
+                    if (quality.drawSoftShadows && i % 5 == 0 && twinkle > 0.72f) {
+                        val arm = starSizePx[i] * 3.1f
+                        stroke.color = Color.argb((a * 0.65f).toInt(), 220, 232, 255)
+                        stroke.strokeWidth = 1.1f
+                        canvas.drawLine(sx - arm, sy, sx + arm, sy, stroke)
+                        canvas.drawLine(sx, sy - arm, sx, sy + arm, stroke)
+                    }
                 }
             }
         }
 
-        // 4. Soft warm local glow pools during dusk & moonlit night (MEDIUM & HIGH presets)
+        // 4. Diagonal volumetric sun shafts on HIGH quality during daytime / golden hour
+        if (quality.drawSoftShadows && nightFactor < 0.75f) {
+            val shaftAlpha = ((1f - nightFactor / 0.75f) * 34f).toInt().coerceIn(0, 38)
+            if (shaftAlpha > 2) {
+                if (sunShaftShader == null || abs(sunShaftHeight - h) > 2f) {
+                    sunShaftHeight = h
+                    sunShaftShader = LinearGradient(
+                        0f, 0f, 0f, h * 0.85f,
+                        intArrayOf(
+                            Color.argb(64, 255, 240, 198),
+                            Color.argb(24, 255, 226, 174),
+                            Color.argb(0, 255, 220, 162),
+                        ),
+                        floatArrayOf(0f, 0.42f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                val tilt = if (glazeFromLeft) w * 0.24f else -w * 0.24f
+                val baseStart = if (glazeFromLeft) w * 0.06f else w * 0.52f
+                fill.shader = sunShaftShader
+                fill.alpha = shaftAlpha * 3
+                for (beam in 0 until 2) {
+                    val xStart = baseStart + beam * w * 0.26f
+                    val bw = w * (0.10f + beam * 0.03f)
+                    cache.pathA.reset()
+                    cache.pathA.moveTo(xStart, 0f)
+                    cache.pathA.lineTo(xStart + bw, 0f)
+                    cache.pathA.lineTo(xStart + bw * 1.6f + tilt, h * 0.82f)
+                    cache.pathA.lineTo(xStart + tilt, h * 0.82f)
+                    cache.pathA.close()
+                    canvas.drawPath(cache.pathA, fill)
+                }
+                fill.shader = null
+                fill.alpha = 255
+            }
+        }
+
+        // 5. Soft warm local glow pools during dusk & moonlit night (MEDIUM & HIGH presets)
         if (warmLight > 0.05f && quality.drawCastShadows) {
             val pulse = 0.92f + 0.08f * sin(timeSec * 2.4f)
 
-            // Explorer's subtle warm lantern halo
             proj.project(playerX, playerY, 0.85f, cache.p0)
             drawRadialGlow(
                 canvas = canvas,
                 shader = warmLanternShader,
                 cx = cache.p0.x,
                 cy = cache.p0.y,
-                rx = proj.widthToPixels(3.4f),
-                ry = proj.depthToPixels(3.0f),
-                alpha = (warmLight * 98f * pulse).toInt().coerceIn(0, 120),
+                rx = proj.widthToPixels(3.5f),
+                ry = proj.depthToPixels(3.1f),
+                alpha = (warmLight * 102f * pulse).toInt().coerceIn(0, 128),
             )
 
-            // Discovery cairn soft teal-gold beacon glow
+            // Warm doorway spill pools in front of visible buildings
+            for (entity in cache.sortedEntities) {
+                if (entity is StructureEntity && entity.hasDoorway) {
+                    proj.project(entity.x, entity.bounds.maxY + 0.45f, 0.4f, cache.p0)
+                    drawRadialGlow(
+                        canvas = canvas,
+                        shader = warmLanternShader,
+                        cx = cache.p0.x,
+                        cy = cache.p0.y,
+                        rx = proj.widthToPixels(2.6f),
+                        ry = proj.depthToPixels(1.9f),
+                        alpha = (warmLight * 86f * pulse).toInt().coerceIn(0, 112),
+                    )
+                }
+            }
+
             val dp = world.discoveryPoint
             proj.project(dp.x, dp.y, 1.0f, cache.p0)
             if (cache.p0.x > -240f && cache.p0.x < w + 240f && cache.p0.y > -240f && cache.p0.y < h + 240f) {
-                val cairnBoost = if (isDiscovered) 0.78f else 1.08f
+                val cairnBoost = if (isDiscovered) 0.78f else 1.12f
                 drawRadialGlow(
                     canvas = canvas,
                     shader = cairnGlowShader,
                     cx = cache.p0.x,
                     cy = cache.p0.y,
-                    rx = proj.widthToPixels(3.8f),
-                    ry = proj.depthToPixels(3.2f),
-                    alpha = (warmLight * 110f * cairnBoost * pulse).toInt().coerceIn(0, 138),
+                    rx = proj.widthToPixels(4.0f),
+                    ry = proj.depthToPixels(3.4f),
+                    alpha = (warmLight * 116f * cairnBoost * pulse).toInt().coerceIn(0, 145),
                 )
             }
 
-            // Red Spire distant warm amber beacon
             val lm = world.landmark
             proj.project(lm.x, lm.y, lm.height * 0.62f, cache.p0)
             if (cache.p0.x > -320f && cache.p0.x < w + 320f && cache.p0.y > -320f && cache.p0.y < h + 320f) {
@@ -421,14 +474,14 @@ class WorldRenderer {
                     shader = spireGlowShader,
                     cx = cache.p0.x,
                     cy = cache.p0.y,
-                    rx = proj.widthToPixels(6.0f),
-                    ry = proj.depthToPixels(5.2f),
-                    alpha = (warmLight * 86f * pulse).toInt().coerceIn(0, 110),
+                    rx = proj.widthToPixels(6.2f),
+                    ry = proj.depthToPixels(5.4f),
+                    alpha = (warmLight * 90f * pulse).toInt().coerceIn(0, 116),
                 )
             }
         }
 
-        // 5. Dynamic directional sunlight / moonlight sheen flipping across the sky on HIGH quality
+        // 6. Dynamic directional sunlight / moonlight sheen flipping across the sky on HIGH quality
         if (quality.drawSoftShadows && Color.alpha(glazeColor) > 0) {
             if (
                 sunGlazeShader == null ||
@@ -455,6 +508,40 @@ class WorldRenderer {
             fill.alpha = 255
             canvas.drawRect(0f, 0f, w, h, fill)
             fill.shader = null
+        }
+
+        // 7. Atmospheric optical corona + edge vignette (AGSL RuntimeShader on API 33+, Skia RadialGradient fallback otherwise)
+        if (quality.drawSoftShadows) {
+            val sunNormX = if (glazeFromLeft) 0.16f else 0.84f
+            if (atmosphericPostFx.isAgslSupported) {
+                atmosphericPostFx.drawPostAtmosphericGlaze(
+                    canvas = canvas,
+                    paint = fill,
+                    viewportWidth = w,
+                    viewportHeight = h,
+                    sunNormX = sunNormX,
+                    sunNormY = 0.08f,
+                    nightFactor = nightFactor,
+                    intensity = 0.85f,
+                )
+            } else {
+                if (vignetteShader == null || abs(vignetteWidth - w) > 4f || abs(vignetteHeight - h) > 4f) {
+                    vignetteWidth = w
+                    vignetteHeight = h
+                    vignetteShader = RadialGradient(
+                        w * 0.5f,
+                        h * 0.5f,
+                        maxOf(w, h) * 0.68f,
+                        intArrayOf(Color.TRANSPARENT, Color.argb(26, 28, 16, 10), Color.argb(62, 20, 12, 8)),
+                        floatArrayOf(0.55f, 0.82f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                fill.shader = vignetteShader
+                fill.alpha = 255
+                canvas.drawRect(0f, 0f, w, h, fill)
+                fill.shader = null
+            }
         }
 
         fill.alpha = 255

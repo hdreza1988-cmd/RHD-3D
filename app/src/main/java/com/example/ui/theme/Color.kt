@@ -52,3 +52,11 @@ val StatusSuccess = Color(0xFF34D399)
 val StatusDanger = Color(0xFFFB7185)
 val StatusForgePurple = Color(0xFFA855F7)
 
+// Sleek dark-glass & metallic specular UI tokens
+val GlassPanelTop = Color(0xFF1A222C)
+val GlassPanelBottom = Color(0xFF0E1319)
+val GlassElevatedTop = Color(0xFF232E3B)
+val GlassElevatedBottom = Color(0xFF141B23)
+val GlassSpecularRim = Color(0x28FFFFFF)
+val AmberGoldDeep = Color(0xFFD18604)
+val TerracottaLight = Color(0xFFE0764F)

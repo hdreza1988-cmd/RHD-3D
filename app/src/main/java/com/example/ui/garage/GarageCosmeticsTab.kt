@@ -62,6 +62,9 @@ import com.example.game.equipment.EquipmentRarity
 import com.example.ui.components.IndustrialIconButton
 import com.example.ui.components.RarityPipBadge
 import com.example.ui.components.pulsingBorderGlow
+import com.example.ui.components.tacticalAmberActionBrush
+import com.example.ui.components.tacticalElevatedBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.theme.CharcoalBase
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
@@ -382,7 +385,7 @@ private fun CosmeticConfirmFooter(
     val rCol = rarityColor(design.rarity)
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = CharcoalElevated.copy(alpha = 0.88f),
+        color = Color.Transparent,
         border = BorderStroke(
             width = if (hasPendingPreview) 1.4.dp else 1.dp,
             color = if (hasPendingPreview) IndustrialCyan.copy(alpha = 0.85f) else CharcoalBorder,
@@ -394,6 +397,8 @@ private fun CosmeticConfirmFooter(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(tacticalElevatedBrush(0.92f))
+                .topSpecularSheen(color = (if (hasPendingPreview) IndustrialCyan else rCol).copy(alpha = 0.35f))
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -471,7 +476,7 @@ private fun CosmeticConfirmFooter(
                 onClick = onConfirmSelection,
                 enabled = hasPendingPreview,
                 shape = RoundedCornerShape(10.dp),
-                color = if (hasPendingPreview) IndustrialYellow else StatusSuccess.copy(alpha = 0.22f),
+                color = Color.Transparent,
                 border = BorderStroke(
                     1.2.dp,
                     if (hasPendingPreview) IndustrialYellowBright else StatusSuccess.copy(alpha = 0.65f),
@@ -488,7 +493,17 @@ private fun CosmeticConfirmFooter(
                     },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier
+                        .background(
+                            if (hasPendingPreview) {
+                                tacticalAmberActionBrush()
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(StatusSuccess.copy(alpha = 0.24f), StatusSuccess.copy(alpha = 0.14f)),
+                                )
+                            },
+                        )
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

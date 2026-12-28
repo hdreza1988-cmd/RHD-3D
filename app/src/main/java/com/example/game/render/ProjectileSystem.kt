@@ -820,8 +820,17 @@ class ProjectileSystem {
                 }
             }
 
-            fill.color = Color.argb(255, coreR, coreG, coreB)
             val headR = (innerWidth * (if (b.style == BoltStyle.LASER || b.style == BoltStyle.SNIPER) 1.15f else 1.02f) * scale).coerceAtLeast(2.6f)
+            cache.drawRadialShaderEllipse(
+                canvas = canvas,
+                shader = cache.getOrCreateGlowShader(glowColor),
+                cx = pHead.x,
+                cy = pHead.y,
+                rx = headR * 2.8f,
+                ry = headR * 2.8f,
+                alpha = if (b.style == BoltStyle.LASER || b.style == BoltStyle.SNIPER) 150 else 115,
+            )
+            fill.color = Color.argb(255, coreR, coreG, coreB)
             canvas.drawCircle(pHead.x, pHead.y, headR, fill)
         }
 
@@ -929,24 +938,24 @@ class ProjectileSystem {
         }
 
         // Pierce entry/exit corona nodes along W-11 Solar Pierce Laser
+        val beamShader = cache.getOrCreateGlowShader(glowColor)
         for (i in 0 until bm.pierceNodeCount) {
             proj.project(bm.pierceNodeX[i], bm.pierceNodeY[i], bm.wz, pMid)
-            fill.color = Color.argb((lifeFrac * 210f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
-            canvas.drawCircle(pMid.x, pMid.y, (0.14f * scale).coerceAtLeast(3.0f), fill)
+            cache.drawRadialShaderEllipse(canvas, beamShader, pMid.x, pMid.y, (0.32f * scale).coerceAtLeast(6.0f), (0.32f * scale).coerceAtLeast(6.0f), (lifeFrac * 200f).toInt())
             fill.color = Color.argb(coreAlpha, coreR, coreG, coreB)
             canvas.drawCircle(pMid.x, pMid.y, (0.07f * scale).coerceAtLeast(1.6f), fill)
         }
 
         // Aperture origin lens flare & impact terminal bloom
-        fill.color = Color.argb((lifeFrac * 195f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
-        canvas.drawCircle(pTail.x, pTail.y, (0.13f * widthFactor * scale).coerceAtLeast(2.8f), fill)
+        val originR = (0.14f * widthFactor * scale).coerceAtLeast(2.8f)
+        cache.drawRadialShaderEllipse(canvas, beamShader, pTail.x, pTail.y, originR * 2.6f, originR * 2.6f, (lifeFrac * 185f).toInt())
         fill.color = Color.argb(coreAlpha, coreR, coreG, coreB)
-        canvas.drawCircle(pTail.x, pTail.y, (0.065f * widthFactor * scale).coerceAtLeast(1.6f), fill)
+        canvas.drawCircle(pTail.x, pTail.y, originR * 0.48f, fill)
 
-        fill.color = Color.argb((lifeFrac * 210f).toInt().coerceIn(0, 255), glowR, glowG, glowB)
-        canvas.drawCircle(pHead.x, pHead.y, (0.20f * widthFactor * scale).coerceAtLeast(3.6f), fill)
+        val impactR = (0.21f * widthFactor * scale).coerceAtLeast(3.6f)
+        cache.drawRadialShaderEllipse(canvas, beamShader, pHead.x, pHead.y, impactR * 3.0f, impactR * 3.0f, (lifeFrac * 220f).toInt())
         fill.color = Color.argb(coreAlpha, coreR, coreG, coreB)
-        canvas.drawCircle(pHead.x, pHead.y, (0.095f * widthFactor * scale).coerceAtLeast(2.0f), fill)
+        canvas.drawCircle(pHead.x, pHead.y, impactR * 0.48f, fill)
     }
 
     private fun defaultGlowColor(style: BoltStyle): Int = when (style) {

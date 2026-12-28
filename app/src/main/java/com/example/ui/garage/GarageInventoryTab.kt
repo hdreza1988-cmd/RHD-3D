@@ -62,6 +62,8 @@ import com.example.game.equipment.InventorySortOption
 import com.example.ui.components.EquipmentSlotIcon
 import com.example.ui.components.IndustrialIconButton
 import com.example.ui.components.RarityPipBadge
+import com.example.ui.components.tacticalPanelBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.theme.CharcoalBase
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
@@ -359,14 +361,16 @@ fun GarageInventoryTab(
                         else -> Icons.Filled.Stars
                     }
                     Surface(
-                        color = CharcoalBase,
-                        border = BorderStroke(1.dp, rCol.copy(alpha = 0.6f)),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, rCol.copy(alpha = 0.65f)),
                         shape = RoundedCornerShape(9.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(tacticalPanelBrush(0.92f))
+                                .topSpecularSheen(color = rCol.copy(alpha = 0.28f))
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,

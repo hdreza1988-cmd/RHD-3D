@@ -256,18 +256,23 @@ class StructureRenderer {
         proj.project(x1, y1, 0f, cache.p5) // Base SE
         proj.project(x1, y0, 0f, cache.p6) // Base NE
 
-        // Subtle left-side bevel face (sunlit face edge)
+        // Front & right architectural wall with sunlit gradient depth
         fill.color = s.frontColor
         canvas.drawRect(cache.p3.x, cache.p3.y, cache.p5.x, cache.p5.y, fill)
 
-        // Subtle darker right side stripe for architectural 2.5D corner shading
         val bevelW = (cache.p5.x - cache.p4.x) * 0.14f
         fill.color = s.sideColor
         canvas.drawRect(cache.p5.x - bevelW, cache.p3.y, cache.p5.x, cache.p5.y, fill)
 
-        // Vertical wall masonry bands for tactile sandstone look
+        if (quality.drawGroundGrain) {
+            cache.applyUnitLinearGradient(fill, cache.archVerticalLightShader, cache.p3.x, cache.p3.y, cache.p5.x, cache.p5.y)
+            canvas.drawRect(cache.p3.x, cache.p3.y, cache.p5.x, cache.p5.y, fill)
+            fill.shader = null
+        }
+
+        // Vertical wall masonry bands & sunlit cornice trim for tactile sandstone look
         if (quality.drawDetailedProps && h >= 2.2f) {
-            stroke.color = Color.argb(42, 74, 42, 22)
+            stroke.color = Color.argb(46, 74, 42, 22)
             stroke.strokeWidth = 1.6f
             val bands = (h / 1.15f).toInt().coerceIn(2, 6)
             for (i in 1 until bands) {
@@ -275,14 +280,18 @@ class StructureRenderer {
                 proj.project(x0, y1, bz, cache.p7)
                 canvas.drawLine(cache.p7.x + 2f, cache.p7.y, cache.p5.x - 2f, cache.p7.y, stroke)
             }
+            // Sunlit upper wall cornice highlight
+            stroke.color = Color.argb(90, 255, 240, 210)
+            stroke.strokeWidth = (2.0f * proj.zoom).coerceAtLeast(1.2f)
+            canvas.drawLine(cache.p3.x + 2f, cache.p3.y + 2f, cache.p5.x - bevelW, cache.p3.y + 2f, stroke)
         }
 
         // Front-wall base weathering gradient band
         val baseH = proj.heightToPixels(0.32f.coerceAtMost(h * 0.3f))
-        fill.color = Color.argb(48, 72, 42, 22)
+        fill.color = Color.argb(54, 68, 38, 20)
         canvas.drawRect(cache.p4.x, cache.p4.y - baseH, cache.p5.x, cache.p5.y, fill)
 
-        // Recessed arched doorway on front wall
+        // Recessed arched doorway on front wall with warm interior lantern bounce
         if (s.hasDoorway) {
             val dw = s.width * 0.25f
             val dh = 1.85f.coerceAtMost(h * 0.65f)
@@ -292,9 +301,20 @@ class StructureRenderer {
             canvas.drawRoundRect(cache.p6.x - 5f, cache.p6.y - 5f, cache.p7.x + 5f, cache.p7.y, 12f, 12f, fill)
             fill.color = cache.colDoorDark
             canvas.drawRoundRect(cache.p6.x, cache.p6.y, cache.p7.x, cache.p7.y, 10f, 10f, fill)
+            if (quality.drawDetailedProps) {
+                cache.drawRadialShaderEllipse(
+                    canvas = canvas,
+                    shader = cache.getOrCreateGlowShader(cache.colBeaconGold),
+                    cx = (cache.p6.x + cache.p7.x) * 0.5f,
+                    cy = cache.p6.y + (cache.p7.y - cache.p6.y) * 0.42f,
+                    rx = (cache.p7.x - cache.p6.x) * 0.48f,
+                    ry = (cache.p7.y - cache.p6.y) * 0.45f,
+                    alpha = 88,
+                )
+            }
         }
 
-        // Watchtower recessed arrow slits & terracotta banner
+        // Watchtower recessed arrow slits with warm ember slit glow & scalloped banner
         if (s.kind == StructureKind.WATCHTOWER && quality.drawDetailedProps) {
             val slitOffsets = floatArrayOf(-0.95f, 0.95f)
             for (ox in slitOffsets) {
@@ -303,6 +323,8 @@ class StructureRenderer {
                 val sh = proj.heightToPixels(0.95f)
                 fill.color = cache.colDoorDark
                 canvas.drawRoundRect(cache.p6.x - sw * 0.5f, cache.p6.y, cache.p6.x + sw * 0.5f, cache.p6.y + sh, 4f, 4f, fill)
+                fill.color = Color.argb(140, 255, 184, 78)
+                canvas.drawRoundRect(cache.p6.x - sw * 0.24f, cache.p6.y + 3f, cache.p6.x + sw * 0.24f, cache.p6.y + sh - 3f, 2f, 2f, fill)
             }
             if (s.accentColor != 0) {
                 proj.project(s.x, y1, 3.65f, cache.p6)
@@ -344,9 +366,14 @@ class StructureRenderer {
             canvas.drawLine(cache.p2.x - 2f, cache.p2.y + 2f, cache.p4.x + 2f, cache.p4.y - 2f, stroke)
         }
 
-        // Top sunlit roof slab
+        // Top sunlit roof slab with diagonal lighting sheen
         fill.color = s.roofColor
         canvas.drawRect(cache.p0.x, cache.p0.y, cache.p2.x, cache.p2.y, fill)
+        if (quality.drawGroundGrain) {
+            cache.applyUnitLinearGradient(fill, cache.archRoofBevelShader, cache.p0.x, cache.p0.y, cache.p2.x, cache.p2.y)
+            canvas.drawRect(cache.p0.x, cache.p0.y, cache.p2.x, cache.p2.y, fill)
+            fill.shader = null
+        }
 
         // Recessed roof terrace parapet lip for architectural realism
         if (quality.drawDetailedProps && (s.kind == StructureKind.WAYSTATION || s.kind == StructureKind.WATCHTOWER)) {
@@ -553,14 +580,24 @@ class StructureRenderer {
         canvas.drawPath(cache.pathC, fill)
 
         if (quality.drawDetailedProps && h >= 1.2f) {
-            // Geological strata band across rock face
+            // Geological strata band & sunlit quartz mineral vein across rock face
             proj.project(r.x - rx * 0.85f, r.y + ry * 0.45f, h * 0.46f, cache.p0)
             proj.project(r.x + rx * 0.82f, r.y + ry * 0.42f, h * 0.42f, cache.p2)
-            stroke.color = Color.argb(65, 92, 46, 26)
+            stroke.color = Color.argb(72, 92, 46, 26)
             stroke.strokeWidth = (2.4f * proj.zoom).coerceAtLeast(1.3f)
+            canvas.drawLine(cache.p0.x, cache.p0.y, cache.p2.x, cache.p2.y, stroke)
+
+            proj.project(r.x - rx * 0.72f, r.y + ry * 0.38f, h * 0.62f, cache.p0)
+            proj.project(r.x + rx * 0.56f, r.y + ry * 0.36f, h * 0.58f, cache.p2)
+            stroke.color = Color.argb(66, 248, 222, 184)
+            stroke.strokeWidth = (1.6f * proj.zoom).coerceAtLeast(1.0f)
             canvas.drawLine(cache.p0.x, cache.p0.y, cache.p2.x, cache.p2.y, stroke)
         }
 
+        // Crisp sunlit NW crest bevel rim
+        stroke.color = Color.argb(115, 246, 198, 152)
+        stroke.strokeWidth = (1.7f * proj.zoom).coerceAtLeast(1.1f)
+        canvas.drawLine(cache.p3.x, cache.p3.y, cache.p4.x, cache.p4.y, stroke)
         stroke.color = Color.argb(72, 74, 38, 22)
         stroke.strokeWidth = (1.3f * proj.zoom).coerceAtLeast(1f)
         canvas.drawPath(cache.pathC, stroke)
@@ -595,11 +632,14 @@ class StructureRenderer {
                 canvas.drawCircle(cx - rx * 0.36f, cy + ry * 0.25f, rx * 0.52f, fill)
                 canvas.drawCircle(cx + rx * 0.38f, cy + ry * 0.28f, rx * 0.48f, fill)
                 canvas.drawCircle(cx, cy - ry * 0.05f, rx * 0.56f, fill)
-                // Sunlit NW crown highlights
+                // Sunlit NW crown highlights + tiny desert sage blossoms
                 fill.color = cache.colSageTop
                 canvas.drawCircle(cx - rx * 0.20f, cy - ry * 0.14f, rx * 0.36f, fill)
                 if (quality.drawDetailedProps) {
                     canvas.drawCircle(cx + rx * 0.22f, cy + ry * 0.02f, rx * 0.25f, fill)
+                    fill.color = Color.argb(215, 244, 198, 108)
+                    canvas.drawCircle(cx - rx * 0.24f, cy - ry * 0.22f, (rx * 0.11f).coerceAtLeast(1.8f), fill)
+                    canvas.drawCircle(cx + rx * 0.18f, cy - ry * 0.06f, (rx * 0.09f).coerceAtLeast(1.5f), fill)
                 }
             }
             VegetationKind.GRASS_TUFT -> {
@@ -609,13 +649,13 @@ class StructureRenderer {
                 for (i in -2..2) {
                     val spread = i * rx * 0.38f
                     stroke.color = if (i < 0) cache.colGrassLight else cache.colGrassDark
-                    canvas.drawLine(
-                        cache.p0.x + spread * 0.25f,
-                        cache.p0.y,
-                        cache.p0.x + spread + sway * 1.4f,
-                        cache.p1.y + kotlin.math.abs(i) * 3f,
-                        stroke,
-                    )
+                    val tipX = cache.p0.x + spread + sway * 1.4f
+                    val tipY = cache.p1.y + kotlin.math.abs(i) * 3f
+                    canvas.drawLine(cache.p0.x + spread * 0.25f, cache.p0.y, tipX, tipY, stroke)
+                    if (quality.drawDetailedProps && kotlin.math.abs(i) <= 1) {
+                        fill.color = Color.argb(200, 244, 218, 146)
+                        canvas.drawCircle(tipX, tipY, (2.1f * proj.zoom).coerceAtLeast(1.3f), fill)
+                    }
                 }
             }
             VegetationKind.DRY_SHRUB -> {
@@ -629,8 +669,9 @@ class StructureRenderer {
                 canvas.drawLine(cache.p0.x, cache.p0.y, cache.p1.x + sway * 1.1f, cache.p1.y - ry * 0.25f, stroke)
             }
             VegetationKind.AGAVE -> {
-                // Star-shaped succulent rosette with sunlit blades
                 val blades = 7
+                val stroke = cache.strokePaint
+                stroke.strokeWidth = (1.3f * proj.zoom).coerceAtLeast(1f)
                 for (i in 0 until blades) {
                     val a = i * (6.28318f / blades) + (v.seed and 7) * 0.2f
                     val bx = cache.p0.x + cos(a) * rx * 0.95f + sway * 0.35f
@@ -643,6 +684,14 @@ class StructureRenderer {
                     cache.pathA.close()
                     fill.color = if (sin(a) < 0f) cache.colAgaveTop else cache.colAgaveMid
                     canvas.drawPath(cache.pathA, fill)
+                    if (quality.drawDetailedProps) {
+                        stroke.color = Color.argb(120, 142, 204, 188)
+                        canvas.drawLine(cache.p0.x, cache.p0.y - proj.heightToPixels(0.16f), bx, by, stroke)
+                    }
+                }
+                if (quality.drawDetailedProps) {
+                    fill.color = Color.argb(235, 240, 148, 96)
+                    canvas.drawCircle(cache.p0.x, cache.p0.y - proj.heightToPixels(0.22f), (rx * 0.14f).coerceAtLeast(2.2f), fill)
                 }
             }
         }
@@ -669,10 +718,17 @@ class StructureRenderer {
         drawSpireTier(canvas, l.x - 0.5f, l.y - 0.3f, l.width * 0.72f, l.depth * 0.74f, l.height * 0.34f, l.height * 0.74f, proj, cache, cache.colSpireBand2, cache.colSpireBand3, cache.colSpireTop)
         drawSpireTier(canvas, l.x + 0.6f, l.y - 0.2f, l.width * 0.38f, l.depth * 0.48f, l.height * 0.68f, l.height, proj, cache, cache.colSpireBand1, cache.colSpireShadow, cache.colSpireTop)
 
-        // Subtle warm atmospheric sunlit mist along upper rim
+        // Soft atmospheric desert haze & radiant warm sun-corona around Red Spire peak
         proj.project(l.x, l.y, l.height, cache.p0)
-        cache.fillPaint.color = Color.argb(38, 255, 224, 178)
-        canvas.drawCircle(cache.p0.x, cache.p0.y + 12f, proj.widthToPixels(l.width * 0.55f), cache.fillPaint)
+        cache.drawRadialShaderEllipse(
+            canvas = canvas,
+            shader = cache.sunCoronaShader,
+            cx = cache.p0.x,
+            cy = cache.p0.y + 8f,
+            rx = proj.widthToPixels(l.width * 0.85f),
+            ry = proj.widthToPixels(l.width * 0.55f),
+            alpha = 115,
+        )
 
         if (savedLayer != -1) canvas.restoreToCount(savedLayer)
     }
@@ -763,15 +819,18 @@ class StructureRenderer {
         cache.rectA.set(cache.p0.x - baseRx, cache.p0.y - baseRy, cache.p0.x + baseRx, cache.p0.y + baseRy)
         canvas.drawOval(cache.rectA, stroke)
 
-        // Stone circular plinth
-        val plinthRx = proj.widthToPixels(0.92f)
-        val plinthRy = proj.depthToPixels(0.76f)
+        // Sunlit stone circular plinth with engraved brass compass dial
+        val plinthRx = proj.widthToPixels(0.96f)
+        val plinthRy = proj.depthToPixels(0.78f)
         fill.color = Color.parseColor("#B89872")
         canvas.drawOval(cache.p0.x - plinthRx, cache.p0.y - plinthRy * 0.65f, cache.p0.x + plinthRx, cache.p0.y + plinthRy * 0.85f, fill)
 
         proj.project(d.x, d.y, 0.42f, cache.p1)
         fill.color = Color.parseColor("#E3C99F")
         canvas.drawOval(cache.p1.x - plinthRx * 0.96f, cache.p1.y - plinthRy * 0.72f, cache.p1.x + plinthRx * 0.96f, cache.p1.y + plinthRy * 0.72f, fill)
+        stroke.color = Color.argb(145, 212, 162, 74)
+        stroke.strokeWidth = (1.6f * proj.zoom).coerceAtLeast(1.1f)
+        canvas.drawOval(cache.p1.x - plinthRx * 0.72f, cache.p1.y - plinthRy * 0.52f, cache.p1.x + plinthRx * 0.72f, cache.p1.y + plinthRy * 0.52f, stroke)
 
         // Stacked sandstone survey cairn stones
         val radii = floatArrayOf(0.54f, 0.40f, 0.26f)
@@ -782,18 +841,32 @@ class StructureRenderer {
             val sry = proj.depthToPixels(radii[i] * 0.68f)
             fill.color = if (i % 2 == 0) cache.colRockFront else cache.colRockTop
             canvas.drawOval(cache.p2.x - sr, cache.p2.y - sry, cache.p2.x + sr, cache.p2.y + sry, fill)
+            stroke.color = Color.argb(90, 255, 232, 198)
+            stroke.strokeWidth = 1.2f
+            canvas.drawArc(cache.p2.x - sr, cache.p2.y - sry, cache.p2.x + sr, cache.p2.y + sry, 195f, 150f, false, stroke)
         }
 
-        // Brass sundial gnomon fin & glowing beacon crystal at apex
+        // Brass sundial gnomon fin & glowing beacon crystal at apex with HDR bloom
         proj.project(d.x, d.y, d.height, cache.p3)
         stroke.color = cache.colBrass
-        stroke.strokeWidth = (3.2f * proj.zoom).coerceAtLeast(2f)
+        stroke.strokeWidth = (3.4f * proj.zoom).coerceAtLeast(2f)
         canvas.drawLine(cache.p2.x, cache.p2.y, cache.p3.x, cache.p3.y, stroke)
 
         val orbR = proj.widthToPixels(0.22f + pulse * 0.04f)
-        fill.color = Color.argb(95, Color.red(ringCol), Color.green(ringCol), Color.blue(ringCol))
-        canvas.drawCircle(cache.p3.x, cache.p3.y - proj.heightToPixels(0.22f * pulse), orbR * 1.85f, fill)
+        val orbY = cache.p3.y - proj.heightToPixels(0.22f * pulse)
+        val beaconShader = cache.getOrCreateGlowShader(ringCol)
+        cache.drawRadialShaderEllipse(
+            canvas = canvas,
+            shader = beaconShader,
+            cx = cache.p3.x,
+            cy = orbY,
+            rx = orbR * 3.4f,
+            ry = orbR * 3.4f,
+            alpha = (165 + pulse * 65f).toInt().coerceIn(110, 235),
+        )
         fill.color = ringCol
-        canvas.drawCircle(cache.p3.x, cache.p3.y - proj.heightToPixels(0.22f * pulse), orbR, fill)
+        canvas.drawCircle(cache.p3.x, orbY, orbR, fill)
+        fill.color = Color.argb(235, 255, 255, 255)
+        canvas.drawCircle(cache.p3.x, orbY, orbR * 0.45f, fill)
     }
 }

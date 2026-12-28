@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +51,9 @@ import com.example.game.equipment.UpgradePreview
 import com.example.ui.components.CombineForgeIcon
 import com.example.ui.components.EquipmentSlotIcon
 import com.example.ui.components.IndustrialIconButton
+import com.example.ui.components.tacticalAmberActionBrush
+import com.example.ui.components.tacticalElevatedBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.theme.CharcoalBase
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
@@ -179,13 +183,16 @@ fun GarageForgeTab(
                 val item = forgeUpgradePreview.item
                 val rCol = rarityColor(item.rarity)
                 Surface(
-                    color = CharcoalElevated,
+                    color = Color.Transparent,
                     border = BorderStroke(1.3.dp, rCol.copy(alpha = 0.85f)),
                     shape = RoundedCornerShape(11.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(10.dp),
+                        modifier = Modifier
+                            .background(tacticalElevatedBrush())
+                            .topSpecularSheen(color = rCol.copy(alpha = 0.35f))
+                            .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
@@ -228,8 +235,12 @@ fun GarageForgeTab(
                             Surface(
                                 onClick = { onUpgradeItemFree(item.id) },
                                 enabled = forgeUpgradePreview.canUpgrade,
-                                color = if (forgeUpgradePreview.canUpgrade) IndustrialYellow else CharcoalBase,
+                                color = Color.Transparent,
                                 shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (forgeUpgradePreview.canUpgrade) IndustrialYellowBright else CharcoalBorder,
+                                ),
                                 modifier = Modifier
                                     .height(48.dp)
                                     .testTag("forge_upgrade_action_button")
@@ -238,7 +249,15 @@ fun GarageForgeTab(
                                     },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    modifier = Modifier
+                                        .background(
+                                            if (forgeUpgradePreview.canUpgrade) {
+                                                tacticalAmberActionBrush()
+                                            } else {
+                                                Brush.verticalGradient(listOf(CharcoalBase, CharcoalBase))
+                                            },
+                                        )
+                                        .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
@@ -296,13 +315,16 @@ fun GarageForgeTab(
         } else {
             // --- 3->1 COMBINE STATION ---
             Surface(
-                color = CharcoalElevated,
-                border = BorderStroke(1.3.dp, StatusForgePurple.copy(alpha = 0.7f)),
+                color = Color.Transparent,
+                border = BorderStroke(1.3.dp, StatusForgePurple.copy(alpha = 0.72f)),
                 shape = RoundedCornerShape(11.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(10.dp),
+                    modifier = Modifier
+                        .background(tacticalElevatedBrush())
+                        .topSpecularSheen(color = StatusForgePurple.copy(alpha = 0.35f))
+                        .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // Formula slot row: [1] [2] [3] -> [Result] [Clear]

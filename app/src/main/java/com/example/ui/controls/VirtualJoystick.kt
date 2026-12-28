@@ -123,90 +123,141 @@ fun VirtualJoystick(
             val center = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
             val baseR = this.size.minDimension * 0.48f
 
-            // Translucent warm obsidian outer pad
+            // Ambient outer shadow halo
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        SlateSurface.copy(alpha = 0.62f),
-                        SlateObsidian.copy(alpha = 0.78f),
+                        Color.Black.copy(alpha = 0.42f),
+                        Color.Transparent,
                     ),
-                    center = center,
-                    radius = baseR,
+                    center = center + Offset(0f, 3.dp.toPx()),
+                    radius = baseR * 1.12f,
+                ),
+                radius = baseR * 1.12f,
+                center = center + Offset(0f, 3.dp.toPx()),
+            )
+
+            // Recessed machined obsidian pad with cool slate specular
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF232E3B).copy(alpha = 0.72f),
+                        SlateSurface.copy(alpha = 0.78f),
+                        SlateObsidian.copy(alpha = 0.90f),
+                    ),
+                    center = center - Offset(baseR * 0.14f, baseR * 0.18f),
+                    radius = baseR * 1.05f,
                 ),
                 radius = baseR,
                 center = center,
             )
 
-            // Outer sandstone gold ring
+            // Inner calibration azimuth ring
             drawCircle(
-                color = if (isDragging) SandstoneGold.copy(alpha = 0.85f) else SandstoneGold.copy(alpha = 0.42f),
+                color = (if (isDragging) OasisTeal else SandstoneGold).copy(alpha = 0.24f),
+                radius = baseR * 0.52f,
+                center = center,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+
+            // Outer metallic gold bevel ring
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = if (isDragging) {
+                        listOf(SandstoneCream, SandstoneGold)
+                    } else {
+                        listOf(SandstoneGold.copy(alpha = 0.65f), SandstoneGold.copy(alpha = 0.25f))
+                    },
+                ),
                 radius = baseR,
                 center = center,
-                style = Stroke(width = if (isDragging) 2.5.dp.toPx() else 1.5.dp.toPx()),
+                style = Stroke(width = if (isDragging) 2.5.dp.toPx() else 1.6.dp.toPx()),
             )
 
             // 8 directional tick marks matching 8-way character movement
             for (i in 0 until 8) {
                 val angle = i * (Math.PI / 4.0)
                 val isCardinal = i % 2 == 0
-                val inner = baseR * if (isCardinal) 0.76f else 0.84f
-                val outer = baseR * 0.94f
+                val inner = baseR * if (isCardinal) 0.74f else 0.84f
+                val outer = baseR * 0.93f
                 val sx = center.x + (cos(angle) * inner).toFloat()
                 val sy = center.y + (sin(angle) * inner).toFloat()
                 val ex = center.x + (cos(angle) * outer).toFloat()
                 val ey = center.y + (sin(angle) * outer).toFloat()
                 drawLine(
-                    color = SandstoneCream.copy(alpha = if (isCardinal) 0.52f else 0.28f),
+                    color = SandstoneCream.copy(alpha = if (isCardinal) 0.62f else 0.30f),
                     start = Offset(sx, sy),
                     end = Offset(ex, ey),
                     strokeWidth = if (isCardinal) 2.dp.toPx() else 1.2.dp.toPx(),
                 )
             }
 
-            // Direction vector line while dragging
+            // Direction vector luminous beam + tip aura while dragging
             val knobCenter = center + animatedOffset
             if (isDragging && hypot(animatedOffset.x, animatedOffset.y) > 4f) {
                 drawLine(
-                    color = OasisTeal.copy(alpha = 0.55f),
+                    color = OasisTeal.copy(alpha = 0.28f),
                     start = center,
                     end = knobCenter,
-                    strokeWidth = 3.dp.toPx(),
+                    strokeWidth = 7.dp.toPx(),
+                )
+                drawLine(
+                    color = Color(0xFF6DD3C9).copy(alpha = 0.88f),
+                    start = center,
+                    end = knobCenter,
+                    strokeWidth = 2.6.dp.toPx(),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF6DD3C9).copy(alpha = 0.42f), Color.Transparent),
+                        center = knobCenter,
+                        radius = knobRadiusPx * 1.55f,
+                    ),
+                    radius = knobRadiusPx * 1.55f,
+                    center = knobCenter,
                 )
             }
 
-            // Soft thumb knob shadow
+            // Soft thumb knob drop shadow
             drawCircle(
-                color = Color.Black.copy(alpha = 0.32f),
-                radius = knobRadiusPx * 1.06f,
-                center = knobCenter + Offset(2.dp.toPx(), 3.dp.toPx()),
+                color = Color.Black.copy(alpha = 0.45f),
+                radius = knobRadiusPx * 1.08f,
+                center = knobCenter + Offset(2.dp.toPx(), 3.5.dp.toPx()),
             )
 
-            // Main sculpted thumb knob
+            // Main sculpted metallic-gold thumb knob
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = if (isDragging) {
-                        listOf(SandstoneCream, SandstoneGold)
+                        listOf(Color(0xFFFFF4DC), SandstoneCream, SandstoneGold)
                     } else {
-                        listOf(SandstoneGold.copy(alpha = 0.92f), Color(0xFFA97542).copy(alpha = 0.9f))
+                        listOf(SandstoneCream.copy(alpha = 0.92f), SandstoneGold.copy(alpha = 0.92f), Color(0xFF8F5F30).copy(alpha = 0.95f))
                     },
-                    center = knobCenter - Offset(knobRadiusPx * 0.25f, knobRadiusPx * 0.25f),
-                    radius = knobRadiusPx * 1.3f,
+                    center = knobCenter - Offset(knobRadiusPx * 0.28f, knobRadiusPx * 0.30f),
+                    radius = knobRadiusPx * 1.35f,
                 ),
                 radius = knobRadiusPx,
                 center = knobCenter,
             )
 
+            // Specular inner cap highlight + rim
             drawCircle(
-                color = if (isDragging) OasisTeal else SlateObsidian.copy(alpha = 0.65f),
+                color = if (isDragging) Color(0xFF6DD3C9) else SandstoneCream.copy(alpha = 0.48f),
                 radius = knobRadiusPx,
                 center = knobCenter,
-                style = Stroke(width = if (isDragging) 2.5.dp.toPx() else 1.5.dp.toPx()),
+                style = Stroke(width = if (isDragging) 2.4.dp.toPx() else 1.4.dp.toPx()),
+            )
+            drawCircle(
+                color = SlateObsidian.copy(alpha = 0.35f),
+                radius = knobRadiusPx * 0.62f,
+                center = knobCenter,
+                style = Stroke(width = 1.dp.toPx()),
             )
 
-            // Inner grip dot
+            // Machined grip core
             drawCircle(
-                color = SlateObsidian.copy(alpha = 0.45f),
-                radius = knobRadiusPx * 0.26f,
+                color = SlateObsidian.copy(alpha = 0.55f),
+                radius = knobRadiusPx * 0.24f,
                 center = knobCenter,
             )
         }

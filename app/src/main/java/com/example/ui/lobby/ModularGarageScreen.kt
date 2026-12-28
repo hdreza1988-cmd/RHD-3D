@@ -65,6 +65,9 @@ import com.example.game.equipment.InventoryFilter
 import com.example.game.equipment.InventorySortOption
 import com.example.game.weapon.MechWeaponCatalog
 import com.example.ui.components.IndustrialIconButton
+import com.example.ui.components.tacticalAmberActionBrush
+import com.example.ui.components.tacticalPanelBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.garage.GarageCosmeticsTab
 import com.example.ui.garage.GarageEquipmentTab
 import com.example.ui.garage.GarageForgeTab
@@ -136,7 +139,7 @@ internal fun ModularGarageView(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(CharcoalBase, Color(0xFF10151C), CharcoalBase),
+                    colors = listOf(Color(0xFF0A0F15), Color(0xFF131C26), CharcoalBase),
                 ),
             )
             .safeDrawingPadding()
@@ -192,14 +195,18 @@ internal fun ModularGarageView(
                     }
                 }
 
-                // Center: 3 Icon-First Garage Tabs (Loadout / Inventory / Forge)
+                // Center: 5 Icon-First Garage Tabs
                 Surface(
-                    shape = RoundedCornerShape(11.dp),
-                    color = CharcoalPanel,
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.Transparent,
                     border = BorderStroke(1.dp, CharcoalBorder),
+                    shadowElevation = 4.dp,
                 ) {
                     Row(
-                        modifier = Modifier.padding(2.dp),
+                        modifier = Modifier
+                            .background(tacticalPanelBrush())
+                            .topSpecularSheen()
+                            .padding(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -249,14 +256,19 @@ internal fun ModularGarageView(
                     Surface(
                         onClick = onDeploySandbox,
                         shape = RoundedCornerShape(10.dp),
-                        color = IndustrialYellow,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, IndustrialYellowBright),
+                        shadowElevation = 6.dp,
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("garage_deploy_button")
                             .semantics { contentDescription = "Deploy Mech" },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier
+                                .background(tacticalAmberActionBrush())
+                                .topSpecularSheen(color = Color.White.copy(alpha = 0.42f))
+                                .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -294,15 +306,20 @@ internal fun ModularGarageView(
                         .weight(leftWeight)
                         .fillMaxHeight(),
                     shape = RoundedCornerShape(16.dp),
-                    color = CharcoalPanel,
+                    color = Color.Transparent,
                     border = BorderStroke(1.2.dp, CharcoalBorder),
+                    shadowElevation = 8.dp,
                 ) {
-                    Row(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(tacticalPanelBrush()),
+                    ) {
                         // Clean vertical column of the 5 equipment slot icons (never overlaps mech!)
                         Column(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .background(CharcoalBase.copy(alpha = 0.65f))
+                                .background(Color(0xFF0A0F14).copy(alpha = 0.78f))
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 5.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
@@ -328,7 +345,15 @@ internal fun ModularGarageView(
                             modifier = Modifier
                                 .width(1.dp)
                                 .fillMaxHeight()
-                                .background(CharcoalBorder.copy(alpha = 0.7f)),
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            CharcoalBorder.copy(alpha = 0.85f),
+                                            Color.Transparent,
+                                        ),
+                                    ),
+                                ),
                         )
 
                         // Unobstructed Mech Turntable Canvas
@@ -354,8 +379,8 @@ internal fun ModularGarageView(
                                 val badgeColor = if (isPendingPreview) IndustrialCyan else StatusSuccess
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = CharcoalBase.copy(alpha = 0.86f),
-                                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.8f)),
+                                    color = CharcoalBase.copy(alpha = 0.88f),
+                                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.85f)),
                                     modifier = Modifier
                                         .align(Alignment.TopStart)
                                         .padding(6.dp)
@@ -397,8 +422,8 @@ internal fun ModularGarageView(
                                 val badgeColor = if (isPendingPreview) IndustrialYellowBright else StatusSuccess
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = CharcoalBase.copy(alpha = 0.86f),
-                                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.8f)),
+                                    color = CharcoalBase.copy(alpha = 0.88f),
+                                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.85f)),
                                     modifier = Modifier
                                         .align(Alignment.TopStart)
                                         .padding(6.dp)
@@ -444,7 +469,7 @@ internal fun ModularGarageView(
                                     onClick = onStepRotateLeft,
                                     label = "Rotate Left",
                                     icon = Icons.AutoMirrored.Filled.RotateLeft,
-                                    containerColor = CharcoalPanel.copy(alpha = 0.80f),
+                                    containerColor = CharcoalPanel.copy(alpha = 0.84f),
                                     contentColor = IndustrialYellowBright,
                                     touchSize = 48.dp,
                                     iconSize = 18.dp,
@@ -454,7 +479,7 @@ internal fun ModularGarageView(
                                     onClick = onStepRotateRight,
                                     label = "Rotate Right",
                                     icon = Icons.AutoMirrored.Filled.RotateRight,
-                                    containerColor = CharcoalPanel.copy(alpha = 0.80f),
+                                    containerColor = CharcoalPanel.copy(alpha = 0.84f),
                                     contentColor = IndustrialYellowBright,
                                     touchSize = 48.dp,
                                     iconSize = 18.dp,
@@ -462,18 +487,21 @@ internal fun ModularGarageView(
                                 )
                             }
 
-                            // Slim bottom icon-only telemetry bar (Firepower / Armor / Mobility)
+                            // Slim bottom glass telemetry bar (Firepower / Armor / Mobility)
                             Surface(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                color = CharcoalBase.copy(alpha = 0.82f),
-                                border = BorderStroke(1.dp, CharcoalBorder.copy(alpha = 0.85f)),
+                                shape = RoundedCornerShape(9.dp),
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, CharcoalBorder.copy(alpha = 0.88f)),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    modifier = Modifier
+                                        .background(tacticalPanelBrush(0.86f))
+                                        .topSpecularSheen()
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -504,17 +532,24 @@ internal fun ModularGarageView(
                     }
                 }
 
-                // RIGHT: Active Tab Panel (Loadout / Inventory / Forge)
+                // RIGHT: Active Tab Panel (Loadout / Inventory / Forge / Cosmetics / Guns)
                 Surface(
                     modifier = Modifier
                         .weight(1f - leftWeight)
                         .fillMaxHeight()
                         .testTag("modular_garage_panel"),
                     shape = RoundedCornerShape(16.dp),
-                    color = CharcoalPanel,
-                    border = BorderStroke(1.dp, CharcoalBorder),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.2.dp, CharcoalBorder),
+                    shadowElevation = 8.dp,
                 ) {
-                    when (uiState.garageTab) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(tacticalPanelBrush())
+                            .topSpecularSheen(),
+                    ) {
+                        when (uiState.garageTab) {
                         GarageTab.LOADOUT -> {
                             GarageEquipmentTab(
                                 selectedSlot = uiState.selectedEquipmentSlot,
@@ -594,6 +629,7 @@ internal fun ModularGarageView(
                                 onConfirmSelection = onConfirmWeaponSelection,
                             )
                         }
+                    }
                     }
                 }
             }

@@ -2,6 +2,9 @@
 
 All notable changes to **RHD-3D** are documented here and synchronized with `version.properties`.
 
+## [1.7.0] (Code 15) - 2026-12-28
+- Upgrade 3D mech PBR lighting/shaders, desert world & hangar diorama rendering, and tactical UI polish
+
 ## [1.6.0] (Code 14) - 2026-12-27
 - Integrate interactive Radar and Grouped Bar chart in the Guns garage detail panel comparing Damage, Fire Rate, and Range across all 5 weapon archetypes
 

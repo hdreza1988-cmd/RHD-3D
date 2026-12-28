@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,6 +69,9 @@ import com.example.game.world.DesertWorld
 import com.example.ui.components.ArmModuleSchematicIcon
 import com.example.ui.components.ArmorModuleSchematicIcon
 import com.example.ui.components.IndustrialIconButton
+import com.example.ui.components.tacticalElevatedBrush
+import com.example.ui.components.tacticalPanelBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.controls.VirtualJoystick
 import com.example.ui.minimap.MinimapWidget
 import com.example.ui.theme.CharcoalBorder
@@ -77,10 +81,14 @@ import com.example.ui.theme.IndustrialCyan
 import com.example.ui.theme.IndustrialYellow
 import com.example.ui.theme.IndustrialYellowBright
 import com.example.ui.theme.OasisTeal
+import com.example.ui.theme.OasisTealDeep
+import com.example.ui.theme.OasisTealLight
 import com.example.ui.theme.SandstoneCream
 import com.example.ui.theme.SlateObsidian
 import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.TerracottaAccent
+import com.example.ui.theme.TerracottaDeep
+import com.example.ui.theme.TerracottaLight
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.roundToInt
@@ -124,7 +132,7 @@ fun GameHud(
                 .fillMaxSize()
                 .padding(horizontal = edgePadH, vertical = edgePadV),
         ) {
-            // --- TOP-LEFT: Compact Telemetry + Ammo + Equipped Modules Icon Strip ---
+            // --- TOP-LEFT: Compact Glass Telemetry + Ammo + Equipped Modules Icon Strip ---
             Column(
                 modifier = Modifier.align(Alignment.TopStart),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -136,11 +144,15 @@ fun GameHud(
                     // Compact Coordinates + Heading Chip
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = CharcoalPanel.copy(alpha = 0.84f),
+                        color = Color.Transparent,
                         border = BorderStroke(1.dp, CharcoalBorder),
+                        shadowElevation = 4.dp,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            modifier = Modifier
+                                .background(tacticalPanelBrush(0.88f))
+                                .topSpecularSheen()
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -175,11 +187,15 @@ fun GameHud(
                     Surface(
                         modifier = Modifier.testTag("hud_ammo_counter"),
                         shape = RoundedCornerShape(10.dp),
-                        color = CharcoalPanel.copy(alpha = 0.86f),
-                        border = BorderStroke(1.dp, ammoAccent.copy(alpha = 0.65f)),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, ammoAccent.copy(alpha = 0.72f)),
+                        shadowElevation = 4.dp,
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            modifier = Modifier
+                                .background(tacticalPanelBrush(0.90f))
+                                .topSpecularSheen(color = ammoAccent.copy(alpha = 0.35f))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -231,11 +247,13 @@ fun GameHud(
                     AnimatedVisibility(visible = state.hasDiscoveredCairn) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = CharcoalPanel.copy(alpha = 0.84f),
-                            border = BorderStroke(1.dp, IndustrialYellow.copy(alpha = 0.7f)),
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, IndustrialYellow.copy(alpha = 0.78f)),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .background(tacticalPanelBrush(0.88f))
+                                    .padding(horizontal = 7.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
@@ -268,9 +286,9 @@ fun GameHud(
                         onClick = onLoadoutClick,
                         label = stringResource(R.string.hud_loadout),
                         icon = Icons.Filled.Build,
-                        containerColor = CharcoalPanel.copy(alpha = 0.86f),
+                        containerColor = CharcoalPanel.copy(alpha = 0.88f),
                         contentColor = IndustrialYellowBright,
-                        borderColor = IndustrialCyan.copy(alpha = 0.6f),
+                        borderColor = IndustrialCyan.copy(alpha = 0.65f),
                         shape = RoundedCornerShape(24.dp),
                         tag = "hud_loadout_button",
                     )
@@ -278,7 +296,7 @@ fun GameHud(
                         onClick = onSettingsClick,
                         label = stringResource(R.string.hud_settings),
                         icon = Icons.Filled.Settings,
-                        containerColor = CharcoalPanel.copy(alpha = 0.86f),
+                        containerColor = CharcoalPanel.copy(alpha = 0.88f),
                         contentColor = TextPrimary,
                         borderColor = CharcoalBorder,
                         shape = RoundedCornerShape(24.dp),
@@ -288,9 +306,9 @@ fun GameHud(
                         onClick = onPauseClick,
                         label = stringResource(if (state.isPaused) R.string.hud_resume else R.string.hud_pause),
                         icon = if (state.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                        containerColor = CharcoalPanel.copy(alpha = 0.86f),
+                        containerColor = CharcoalPanel.copy(alpha = 0.88f),
                         contentColor = IndustrialYellowBright,
-                        borderColor = IndustrialYellow.copy(alpha = 0.55f),
+                        borderColor = IndustrialYellow.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(24.dp),
                         tag = "hud_pause_button",
                     )
@@ -329,33 +347,45 @@ fun GameHud(
             ) {
                 // Interact Button (icon-only, glows brightly when in range)
                 val interactBtnSize = if (compact) 52.dp else 58.dp
+                val interactBrush = if (state.canInteract) {
+                    if (state.hasDiscoveredCairn) {
+                        Brush.radialGradient(listOf(IndustrialYellowBright, IndustrialYellow))
+                    } else {
+                        Brush.radialGradient(listOf(OasisTealLight, OasisTeal, OasisTealDeep))
+                    }
+                } else {
+                    Brush.verticalGradient(listOf(CharcoalElevated.copy(alpha = 0.64f), CharcoalPanel.copy(alpha = 0.58f)))
+                }
                 Surface(
                     modifier = Modifier
                         .size(interactBtnSize)
                         .testTag("hud_interact_button"),
                     shape = CircleShape,
-                    color = if (state.canInteract) {
-                        if (state.hasDiscoveredCairn) IndustrialYellow else OasisTeal
-                    } else {
-                        CharcoalPanel.copy(alpha = 0.58f)
-                    },
+                    color = Color.Transparent,
                     border = BorderStroke(
                         width = if (state.canInteract) 2.2.dp else 1.dp,
                         color = if (state.canInteract) SandstoneCream else CharcoalBorder,
                     ),
-                    shadowElevation = if (state.canInteract) 8.dp else 2.dp,
+                    shadowElevation = if (state.canInteract) 10.dp else 2.dp,
                 ) {
-                    IconButton(
-                        onClick = onInteractClick,
-                        enabled = state.canInteract && hudControlsActive,
-                        modifier = Modifier.fillMaxSize(),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(interactBrush),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = stringResource(R.string.hud_interact),
-                            tint = if (state.canInteract) SlateObsidian else TextSecondary.copy(alpha = 0.45f),
-                            modifier = Modifier.size(24.dp),
-                        )
+                        IconButton(
+                            onClick = onInteractClick,
+                            enabled = state.canInteract && hudControlsActive,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = stringResource(R.string.hud_interact),
+                                tint = if (state.canInteract) SlateObsidian else TextSecondary.copy(alpha = 0.45f),
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
 
@@ -368,6 +398,11 @@ fun GameHud(
                     canReload -> IndustrialYellow
                     else -> CharcoalBorder
                 }
+                val reloadBrush = when {
+                    state.currentAmmo == 0 && hudControlsActive -> Brush.radialGradient(listOf(TerracottaLight, TerracottaDeep))
+                    canReload || state.isReloading -> tacticalElevatedBrush(0.92f)
+                    else -> tacticalPanelBrush(0.58f)
+                }
                 Box(
                     modifier = Modifier.size(reloadBtnSize),
                     contentAlignment = Alignment.Center,
@@ -377,32 +412,34 @@ fun GameHud(
                             .fillMaxSize()
                             .testTag("hud_reload_button"),
                         shape = CircleShape,
-                        color = when {
-                            state.isReloading -> CharcoalPanel.copy(alpha = 0.90f)
-                            state.currentAmmo == 0 && hudControlsActive -> TerracottaAccent.copy(alpha = 0.88f)
-                            canReload -> CharcoalPanel.copy(alpha = 0.86f)
-                            else -> CharcoalPanel.copy(alpha = 0.55f)
-                        },
+                        color = Color.Transparent,
                         border = BorderStroke(
                             width = if (canReload || state.isReloading) 2.dp else 1.dp,
                             color = reloadBorderColor,
                         ),
                     ) {
-                        IconButton(
-                            onClick = onReloadClick,
-                            enabled = canReload,
-                            modifier = Modifier.fillMaxSize(),
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(reloadBrush),
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = stringResource(R.string.hud_reload),
-                                tint = when {
-                                    state.isReloading -> IndustrialCyan
-                                    canReload -> TextPrimary
-                                    else -> TextSecondary.copy(alpha = 0.42f)
-                                },
-                                modifier = Modifier.size(22.dp),
-                            )
+                            IconButton(
+                                onClick = onReloadClick,
+                                enabled = canReload,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = stringResource(R.string.hud_reload),
+                                    tint = when {
+                                        state.isReloading -> IndustrialCyan
+                                        canReload -> TextPrimary
+                                        else -> TextSecondary.copy(alpha = 0.42f)
+                                    },
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                     }
                     if (state.isReloading) {
@@ -416,19 +453,20 @@ fun GameHud(
                     }
                 }
 
-                // Fire Button (primary terracotta/yellow circle)
+                // Fire Button (radiant terracotta-amber circle when live)
                 val fireBtnSize = if (compact) 60.dp else 68.dp
                 val fireReady = hudControlsActive && !state.isReloading
+                val fireBrush = when {
+                    !fireReady -> tacticalPanelBrush(0.60f)
+                    state.currentAmmo == 0 -> tacticalElevatedBrush(0.90f)
+                    else -> Brush.radialGradient(listOf(TerracottaLight, TerracottaAccent, TerracottaDeep))
+                }
                 Surface(
                     modifier = Modifier
                         .size(fireBtnSize)
                         .testTag("hud_fire_button"),
                     shape = CircleShape,
-                    color = when {
-                        !fireReady -> CharcoalPanel.copy(alpha = 0.60f)
-                        state.currentAmmo == 0 -> CharcoalPanel.copy(alpha = 0.86f)
-                        else -> TerracottaAccent
-                    },
+                    color = Color.Transparent,
                     border = BorderStroke(
                         width = if (fireReady) 2.4.dp else 1.2.dp,
                         color = when {
@@ -438,23 +476,30 @@ fun GameHud(
                             else -> CharcoalBorder
                         },
                     ),
-                    shadowElevation = if (fireReady && state.currentAmmo > 0) 8.dp else 2.dp,
+                    shadowElevation = if (fireReady && state.currentAmmo > 0) 10.dp else 2.dp,
                 ) {
-                    IconButton(
-                        onClick = onFireClick,
-                        enabled = fireReady,
-                        modifier = Modifier.fillMaxSize(),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(fireBrush),
                     ) {
-                        Icon(
-                            imageVector = if (state.currentAmmo == 0 && !state.isReloading) Icons.Filled.Refresh else Icons.Filled.GpsFixed,
-                            contentDescription = stringResource(R.string.hud_fire),
-                            tint = when {
-                                state.isReloading -> IndustrialCyan.copy(alpha = 0.7f)
-                                fireReady -> SandstoneCream
-                                else -> TextSecondary.copy(alpha = 0.45f)
-                            },
-                            modifier = Modifier.size(26.dp),
-                        )
+                        IconButton(
+                            onClick = onFireClick,
+                            enabled = fireReady,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            Icon(
+                                imageVector = if (state.currentAmmo == 0 && !state.isReloading) Icons.Filled.Refresh else Icons.Filled.GpsFixed,
+                                contentDescription = stringResource(R.string.hud_fire),
+                                tint = when {
+                                    state.isReloading -> IndustrialCyan.copy(alpha = 0.7f)
+                                    fireReady -> SandstoneCream
+                                    else -> TextSecondary.copy(alpha = 0.45f)
+                                },
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -490,11 +535,14 @@ fun EquippedModulesStatusPanel(
             .testTag("hud_modules_status_panel")
             .semantics(mergeDescendants = false) { contentDescription = panelCd },
         shape = RoundedCornerShape(10.dp),
-        color = CharcoalPanel.copy(alpha = 0.84f),
+        color = Color.Transparent,
         border = BorderStroke(1.dp, CharcoalBorder),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier
+                .background(tacticalPanelBrush(0.88f))
+                .topSpecularSheen()
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -566,7 +614,7 @@ fun PauseOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.65f))
             .safeDrawingPadding()
             .padding(20.dp),
         contentAlignment = Alignment.Center,
@@ -577,12 +625,15 @@ fun PauseOverlay(
                 .fillMaxWidth()
                 .testTag("pause_overlay"),
             shape = RoundedCornerShape(18.dp),
-            color = CharcoalPanel,
-            border = BorderStroke(1.5.dp, IndustrialYellow.copy(alpha = 0.65f)),
-            shadowElevation = 12.dp,
+            color = Color.Transparent,
+            border = BorderStroke(1.5.dp, IndustrialYellow.copy(alpha = 0.72f)),
+            shadowElevation = 14.dp,
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier
+                    .background(tacticalPanelBrush())
+                    .topSpecularSheen(color = IndustrialYellow.copy(alpha = 0.42f))
+                    .padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -671,7 +722,7 @@ fun DiscoveryDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.65f))
             .clickable(onClick = onAcknowledge)
             .safeDrawingPadding()
             .padding(20.dp),
@@ -684,12 +735,14 @@ fun DiscoveryDialog(
                 .clickable(enabled = false, onClick = {})
                 .testTag("discovery_dialog"),
             shape = RoundedCornerShape(18.dp),
-            color = CharcoalPanel,
+            color = Color.Transparent,
             border = BorderStroke(1.5.dp, IndustrialYellow),
             shadowElevation = 14.dp,
         ) {
             Column(
                 modifier = Modifier
+                    .background(tacticalPanelBrush())
+                    .topSpecularSheen(color = IndustrialYellow.copy(alpha = 0.45f))
                     .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

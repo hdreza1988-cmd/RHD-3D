@@ -10,8 +10,8 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Lightweight pre-allocated particle pool for subtle directional boot-dust wisps,
- * kicked sand grains, and drifting desert ambient motes.
+ * Lightweight pre-allocated particle pool for soft volumetric radial boot-dust wisps,
+ * kicked sand grains, and drifting bokeh desert ambient motes.
  * Zero object allocations occur during update or draw.
  */
 class ParticleSystem {
@@ -89,7 +89,6 @@ class ParticleSystem {
         val rightY = fwdX
         val side = if (isLeftFoot) -1f else 1f
 
-        // Spawn point tucked directly behind the stepping boot's heel
         val bootX = wx - fwdX * 0.16f + rightX * (side * 0.135f)
         val bootY = wy - fwdY * 0.16f + rightY * (side * 0.135f)
 
@@ -110,12 +109,11 @@ class ParticleSystem {
             p.vz = if (isRunning) (0.52f + i * 0.18f) else 0.28f
             p.age = 0f
             p.life = if (isRunning) (0.56f + i * 0.12f) else 0.44f
-            p.size = if (isRunning) (0.165f + i * 0.05f) else 0.135f
+            p.size = if (isRunning) (0.175f + i * 0.055f) else 0.145f
             p.drag = 0.90f
-            p.peakAlpha = if (isRunning) (108f - i * 16f) else 74f
+            p.peakAlpha = if (isRunning) (122f - i * 16f) else 84f
         }
 
-        // Tiny subtle kicked sand grains trailing behind the heel
         val grainCount = if (isRunning) 2 else 1
         for (i in 0 until grainCount) {
             val p = nextPuff()
@@ -135,7 +133,7 @@ class ParticleSystem {
             p.life = if (isRunning) (0.38f + i * 0.08f) else 0.28f
             p.size = if (isRunning) 0.042f else 0.032f
             p.drag = 0.94f
-            p.peakAlpha = if (isRunning) 138f else 98f
+            p.peakAlpha = if (isRunning) 142f else 102f
         }
         recountActivePuffs()
     }
@@ -208,7 +206,6 @@ class ParticleSystem {
         for (p in puffs) {
             if (!p.active) continue
             val t = (p.age / p.life).coerceIn(0f, 1f)
-            // Soft quick rise then smooth fade-out
             val envelope = if (t < 0.16f) (t / 0.16f) else (1f - (t - 0.16f) / 0.84f)
             val fade = envelope * envelope
             val alpha = (fade * p.peakAlpha).toInt().coerceIn(0, 255)
@@ -220,20 +217,24 @@ class ParticleSystem {
                 fill.color = Color.argb(alpha, (dr * 0.86f).toInt(), (dg * 0.82f).toInt(), (db * 0.78f).toInt())
                 canvas.drawCircle(scratch.x, scratch.y, r, fill)
             } else {
-                val grow = 0.72f + t * 1.45f
+                val grow = 0.75f + t * 1.65f
                 val rx = proj.widthToPixels(p.size * grow)
                 val ry = proj.depthToPixels(p.size * grow * 0.92f).coerceAtLeast(rx * 0.45f)
                 if (quality.drawSoftShadows) {
-                    fill.color = Color.argb((alpha * 0.45f).toInt(), dr, dg, db)
-                    cache.rectA.set(scratch.x - rx * 1.38f, scratch.y - ry * 1.30f, scratch.x + rx * 1.38f, scratch.y + ry * 1.30f)
+                    cache.drawRadialShaderEllipse(
+                        canvas = canvas,
+                        shader = cache.softDustShader,
+                        cx = scratch.x,
+                        cy = scratch.y,
+                        rx = rx * 1.55f,
+                        ry = ry * 1.48f,
+                        alpha = (alpha * 1.35f).toInt().coerceIn(0, 225),
+                    )
+                } else {
+                    fill.color = Color.argb(alpha, (dr + 18).coerceAtMost(255), (dg + 16).coerceAtMost(255), (db + 14).coerceAtMost(255))
+                    cache.rectA.set(scratch.x - rx, scratch.y - ry, scratch.x + rx, scratch.y + ry)
                     canvas.drawOval(cache.rectA, fill)
                 }
-                val hr = (dr + 20).coerceAtMost(255)
-                val hg = (dg + 18).coerceAtMost(255)
-                val hb = (db + 16).coerceAtMost(255)
-                fill.color = Color.argb(alpha, hr, hg, hb)
-                cache.rectA.set(scratch.x - rx, scratch.y - ry, scratch.x + rx, scratch.y + ry)
-                canvas.drawOval(cache.rectA, fill)
             }
         }
     }
@@ -252,20 +253,33 @@ class ParticleSystem {
         val dr = Color.red(dustColor)
         val dg = Color.green(dustColor)
         val db = Color.blue(dustColor)
-        val maxAlpha = (85f * (1f - nightFactor * 0.48f)).coerceIn(32f, 92f)
+        val maxAlpha = (92f * (1f - nightFactor * 0.42f)).coerceIn(36f, 98f)
+        val zoomClamp = proj.zoom.coerceIn(0.75f, 1.35f)
 
         for (i in 0 until limit) {
             val m = motes[i]
             val bobZ = m.wz + sin(elapsedTime * 1.1f + m.phase) * 0.35f
             proj.project(m.wx, m.wy, bobZ, scratch)
-            if (scratch.x < -12f || scratch.x > proj.viewportWidth + 12f ||
-                scratch.y < -12f || scratch.y > proj.viewportHeight + 12f
+            if (scratch.x < -16f || scratch.x > proj.viewportWidth + 16f ||
+                scratch.y < -16f || scratch.y > proj.viewportHeight + 16f
             ) {
                 continue
             }
-            val shimmer = (0.45f + 0.55f * sin(elapsedTime * 2.2f + m.phase)).coerceIn(0.2f, 1f)
+            val shimmer = (0.42f + 0.58f * sin(elapsedTime * 2.2f + m.phase)).coerceIn(0.2f, 1f)
+            val r = m.sizePx * zoomClamp
+            if (quality.drawSoftShadows && i % 2 == 0) {
+                cache.drawRadialShaderEllipse(
+                    canvas = canvas,
+                    shader = cache.bokehMoteShader,
+                    cx = scratch.x,
+                    cy = scratch.y,
+                    rx = r * 2.4f,
+                    ry = r * 2.4f,
+                    alpha = (maxAlpha * shimmer * 1.25f).toInt().coerceIn(0, 180),
+                )
+            }
             fill.color = Color.argb((maxAlpha * shimmer).toInt(), dr, dg, db)
-            canvas.drawCircle(scratch.x, scratch.y, m.sizePx * proj.zoom.coerceIn(0.75f, 1.3f), fill)
+            canvas.drawCircle(scratch.x, scratch.y, r * 0.78f, fill)
         }
     }
 }

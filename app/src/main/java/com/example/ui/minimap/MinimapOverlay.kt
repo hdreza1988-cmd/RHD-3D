@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -52,23 +53,28 @@ import com.example.game.world.DesertWorld
 import com.example.game.world.RockEntity
 import com.example.game.world.StructureEntity
 import com.example.ui.components.IndustrialIconButton
+import com.example.ui.components.tacticalPanelBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
-import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.DesertSandDeep
+import com.example.ui.theme.IndustrialCyan
 import com.example.ui.theme.IndustrialYellow
 import com.example.ui.theme.IndustrialYellowBright
 import com.example.ui.theme.OasisTeal
+import com.example.ui.theme.OasisTealLight
 import com.example.ui.theme.SandstoneCream
 import com.example.ui.theme.SlateObsidian
 import com.example.ui.theme.TerracottaAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Compact live corner minimap following the player with zero overlapping label clutter.
+ * Compact live corner minimap following the player with tactical radar rings,
+ * FOV cone, and zero overlapping label clutter.
  */
 @Composable
 fun MinimapWidget(
@@ -90,12 +96,22 @@ fun MinimapWidget(
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        color = CharcoalPanel.copy(alpha = 0.88f),
-        border = BorderStroke(1.4.dp, IndustrialYellow.copy(alpha = 0.65f)),
-        shadowElevation = 6.dp,
+        color = Color.Transparent,
+        border = BorderStroke(1.5.dp, IndustrialYellow.copy(alpha = 0.72f)),
+        shadowElevation = 8.dp,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tacticalPanelBrush(0.92f))
+                .topSpecularSheen(),
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            ) {
                 val localRadiusMeters = 24f
                 drawWorldMap(
                     world = world,
@@ -118,7 +134,7 @@ fun MinimapWidget(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 2.dp)
-                    .background(SlateObsidian.copy(alpha = 0.82f), CircleShape)
+                    .background(SlateObsidian.copy(alpha = 0.88f), CircleShape)
                     .padding(horizontal = 4.dp),
             )
         }
@@ -142,7 +158,7 @@ fun FullMapModal(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.70f))
+            .background(Color.Black.copy(alpha = 0.72f))
             .clickable(onClick = onClose)
             .safeDrawingPadding()
             .padding(14.dp),
@@ -157,12 +173,15 @@ fun FullMapModal(
                 .clickable(enabled = false, onClick = {})
                 .testTag("full_map_modal"),
             shape = RoundedCornerShape(18.dp),
-            color = CharcoalPanel,
-            border = BorderStroke(1.5.dp, IndustrialYellow.copy(alpha = 0.65f)),
-            shadowElevation = 12.dp,
+            color = Color.Transparent,
+            border = BorderStroke(1.5.dp, IndustrialYellow.copy(alpha = 0.72f)),
+            shadowElevation = 14.dp,
         ) {
             Row(
-                modifier = Modifier.padding(14.dp),
+                modifier = Modifier
+                    .background(tacticalPanelBrush())
+                    .topSpecularSheen(color = IndustrialYellow.copy(alpha = 0.4f))
+                    .padding(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -173,9 +192,14 @@ fun FullMapModal(
                         .aspectRatio(1f, matchHeightConstraintsFirst = true),
                     shape = RoundedCornerShape(14.dp),
                     color = SlateObsidian,
-                    border = BorderStroke(1.dp, CharcoalBorder),
+                    border = BorderStroke(1.2.dp, CharcoalBorder),
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                    ) {
                         val centerX = (world.minX + world.maxX) * 0.5f
                         val centerY = (world.minY + world.maxY) * 0.5f
                         val span = maxOf(world.maxX - world.minX, world.maxY - world.minY) * 0.52f
@@ -289,13 +313,17 @@ private fun DrawScope.drawWorldMap(
     fun mapY(wy: Float): Float = cy + (wy - viewCenterY) * scale
 
     drawRect(
-        color = Color(0xFF4F3E2E),
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF5C4734), Color(0xFF3E3022)),
+            center = Offset(cx, cy),
+            radius = size.maxDimension * 0.72f,
+        ),
         topLeft = Offset(mapX(world.minX), mapY(world.minY)),
         size = Size((world.maxX - world.minX) * scale, (world.maxY - world.minY) * scale),
     )
 
     if (showPerimeterTicks) {
-        val gridCol = Color.White.copy(alpha = 0.08f)
+        val gridCol = IndustrialCyan.copy(alpha = 0.08f)
         var gx = -30f
         while (gx <= 30f) {
             drawLine(gridCol, Offset(mapX(gx), mapY(world.minY)), Offset(mapX(gx), mapY(world.maxY)), 1f)
@@ -306,14 +334,36 @@ private fun DrawScope.drawWorldMap(
             drawLine(gridCol, Offset(mapX(world.minX), mapY(gy)), Offset(mapX(world.maxX), mapY(gy)), 1f)
             gy += 10f
         }
+    } else {
+        // Tactical radar range rings inside minimap
+        val rMax = minOf(size.width, size.height) * 0.45f
+        drawCircle(
+            color = IndustrialCyan.copy(alpha = 0.14f),
+            radius = rMax * 0.52f,
+            center = Offset(cx, cy),
+            style = Stroke(width = 1f),
+        )
+        drawCircle(
+            color = IndustrialCyan.copy(alpha = 0.18f),
+            radius = rMax * 0.96f,
+            center = Offset(cx, cy),
+            style = Stroke(width = 1f),
+        )
     }
 
     for (seg in world.pathSegments) {
         drawLine(
-            color = DesertSandDeep.copy(alpha = 0.92f),
+            color = Color(0xFF2E2116).copy(alpha = 0.45f),
             start = Offset(mapX(seg.x1), mapY(seg.y1)),
             end = Offset(mapX(seg.x2), mapY(seg.y2)),
-            strokeWidth = (seg.width * scale * 0.85f).coerceAtLeast(2.2f),
+            strokeWidth = (seg.width * scale * 1.10f).coerceAtLeast(3.2f),
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = DesertSandDeep.copy(alpha = 0.94f),
+            start = Offset(mapX(seg.x1), mapY(seg.y1)),
+            end = Offset(mapX(seg.x2), mapY(seg.y2)),
+            strokeWidth = (seg.width * scale * 0.78f).coerceAtLeast(2.0f),
             cap = StrokeCap.Round,
         )
     }
@@ -321,7 +371,12 @@ private fun DrawScope.drawWorldMap(
     for (e in world.entities) {
         if (e is RockEntity) {
             drawOval(
-                color = Color(0xFF835539).copy(alpha = 0.88f),
+                color = Color(0xFF2A1910).copy(alpha = 0.4f),
+                topLeft = Offset(mapX(e.x - e.radiusX) + 1.5f, mapY(e.y - e.radiusY) + 1.5f),
+                size = Size(e.radiusX * 2f * scale, e.radiusY * 2f * scale),
+            )
+            drawOval(
+                color = Color(0xFF936243).copy(alpha = 0.92f),
                 topLeft = Offset(mapX(e.x - e.radiusX), mapY(e.y - e.radiusY)),
                 size = Size(e.radiusX * 2f * scale, e.radiusY * 2f * scale),
             )
@@ -331,7 +386,12 @@ private fun DrawScope.drawWorldMap(
     for (e in world.entities) {
         if (e is StructureEntity) {
             drawRect(
-                color = if (e.isWalkableUnder) Color(0xFFD07A55) else Color(0xFFE6C89E),
+                color = Color.Black.copy(alpha = 0.35f),
+                topLeft = Offset(mapX(e.bounds.minX) + 2f, mapY(e.bounds.minY) + 2f),
+                size = Size(e.width * scale, e.depth * scale),
+            )
+            drawRect(
+                color = if (e.isWalkableUnder) Color(0xFFD6815C) else Color(0xFFEBD0A8),
                 topLeft = Offset(mapX(e.bounds.minX), mapY(e.bounds.minY)),
                 size = Size(e.width * scale, e.depth * scale),
             )
@@ -351,17 +411,25 @@ private fun DrawScope.drawWorldMap(
         size = Size(lm.width * scale, lm.depth * scale),
     )
     drawRect(
-        color = IndustrialYellow.copy(alpha = 0.85f),
+        color = IndustrialYellow.copy(alpha = 0.90f),
         topLeft = Offset(mapX(lm.bounds.minX), mapY(lm.bounds.minY)),
         size = Size(lm.width * scale, lm.depth * scale),
-        style = Stroke(width = 1.5f),
+        style = Stroke(width = 1.6f),
     )
 
     val dp = world.discoveryPoint
     val dpPos = Offset(mapX(dp.x), mapY(dp.y))
-    val dpCol = if (hasDiscoveredCairn) IndustrialYellowBright else OasisTeal
-    drawCircle(color = dpCol.copy(alpha = 0.35f), radius = (3.4f * scale).coerceAtLeast(6f), center = dpPos)
-    drawCircle(color = dpCol, radius = (1.6f * scale).coerceAtLeast(3.8f), center = dpPos)
+    val dpCol = if (hasDiscoveredCairn) IndustrialYellowBright else OasisTealLight
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(dpCol.copy(alpha = 0.55f), Color.Transparent),
+            center = dpPos,
+            radius = (4.2f * scale).coerceAtLeast(8f),
+        ),
+        radius = (4.2f * scale).coerceAtLeast(8f),
+        center = dpPos,
+    )
+    drawCircle(color = dpCol, radius = (1.6f * scale).coerceAtLeast(4f), center = dpPos)
 
     val pPos = Offset(mapX(playerX), mapY(playerY))
     val arrowLen = if (showPerimeterTicks) 11.dp.toPx() else 8.dp.toPx()
@@ -370,6 +438,26 @@ private fun DrawScope.drawWorldMap(
     val fy = sin(facingAngleRad)
     val rx = -fy
     val ry = fx
+
+    // Subtle directional scanner FOV cone
+    val coneRadius = arrowLen * 3.1f
+    val fovHalfRad = 0.42f
+    val coneLeftAngle = facingAngleRad - fovHalfRad
+    val coneRightAngle = facingAngleRad + fovHalfRad
+    val conePath = Path().apply {
+        moveTo(pPos.x, pPos.y)
+        lineTo(pPos.x + cos(coneLeftAngle) * coneRadius, pPos.y + sin(coneLeftAngle) * coneRadius)
+        lineTo(pPos.x + cos(coneRightAngle) * coneRadius, pPos.y + sin(coneRightAngle) * coneRadius)
+        close()
+    }
+    drawPath(
+        path = conePath,
+        brush = Brush.radialGradient(
+            colors = listOf(OasisTealLight.copy(alpha = 0.34f), Color.Transparent),
+            center = pPos,
+            radius = coneRadius,
+        ),
+    )
 
     val tip = Offset(pPos.x + fx * arrowLen, pPos.y + fy * arrowLen)
     val left = Offset(pPos.x - fx * arrowLen * 0.55f - rx * arrowWidth, pPos.y - fy * arrowLen * 0.55f - ry * arrowWidth)
@@ -382,7 +470,7 @@ private fun DrawScope.drawWorldMap(
         lineTo(left.x, left.y)
         close()
     }
-    drawCircle(color = Color.Black.copy(alpha = 0.45f), radius = arrowLen * 0.8f, center = pPos)
-    drawPath(path, color = OasisTeal)
-    drawPath(path, color = SandstoneCream, style = Stroke(width = 1.4f))
+    drawCircle(color = Color.Black.copy(alpha = 0.48f), radius = arrowLen * 0.85f, center = pPos)
+    drawPath(path, color = OasisTealLight)
+    drawPath(path, color = SandstoneCream, style = Stroke(width = 1.5f))
 }

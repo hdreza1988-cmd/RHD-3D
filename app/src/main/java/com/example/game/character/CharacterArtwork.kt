@@ -28,6 +28,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -107,6 +108,9 @@ class CharacterArtwork {
     private var sunX = -0.555f
     private var sunY = -0.230f
     private var sunZ = 0.799f
+    private var halfX = -0.250f
+    private var halfY = 0.265f
+    private var halfZ = 0.620f
     private var sunTintR = 255f
     private var sunTintG = 240f
     private var sunTintB = 210f
@@ -273,26 +277,27 @@ class CharacterArtwork {
             canvas.drawOval(cache.rectA, fill)
         }
 
-        // 2. Soft grounded ambient occlusion pool under the heavy chassis
+        // 2. Feathered radial ambient occlusion pool under the heavy chassis
         if (drawSoftLayer) {
-            fill.color = Color.argb(42, 38, 22, 14)
+            cache.drawRadialShaderEllipse(
+                canvas = canvas,
+                shader = cache.softShadowRadialShader,
+                cx = sShadowBase.x,
+                cy = sShadowBase.y,
+                rx = rx * 1.42f,
+                ry = ry * 1.38f,
+                alpha = (165f * shadowAlphaScale.coerceIn(0.45f, 1.15f)).toInt().coerceIn(60, 210),
+            )
+        } else {
+            fill.color = Color.argb(74, 34, 20, 12)
             cache.rectA.set(
-                sShadowBase.x - rx * 1.24f,
-                sShadowBase.y - ry * 1.22f,
-                sShadowBase.x + rx * 1.24f,
-                sShadowBase.y + ry * 1.22f,
+                sShadowBase.x - rx * 0.90f,
+                sShadowBase.y - ry * 0.88f,
+                sShadowBase.x + rx * 0.90f,
+                sShadowBase.y + ry * 0.88f,
             )
             canvas.drawOval(cache.rectA, fill)
         }
-
-        fill.color = Color.argb(80, 34, 20, 12)
-        cache.rectA.set(
-            sShadowBase.x - rx * 0.88f,
-            sShadowBase.y - ry * 0.86f,
-            sShadowBase.x + rx * 0.88f,
-            sShadowBase.y + ry * 0.86f,
-        )
-        canvas.drawOval(cache.rectA, fill)
 
         // 3. Per-foot heavy grounded contact shadows matching exact stride placement & equipped feet shape
         val activeBlend = pose.activePoseBlend
@@ -370,6 +375,13 @@ class CharacterArtwork {
         this.rightY = this.fwdX
         this.viewY = proj.cosPitch
         this.viewZ = proj.sinPitch
+        val hx = this.sunX
+        val hy = this.sunY + this.viewY
+        val hz = this.sunZ + this.viewZ
+        val hLen = sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(1e-5f)
+        this.halfX = hx / hLen
+        this.halfY = hy / hLen
+        this.halfZ = hz / hLen
         this.activeProj = proj
         this.faceCount = 0
         applyCosmeticDesign(loadout.cosmeticDesign)
@@ -445,7 +457,32 @@ class CharacterArtwork {
             }
         }
 
-        // 4. Weapon-specific muzzle blast & overhead reload progress arc
+        // 4. Subtle radial visor & chest core optic aura (especially striking at twilight/night)
+        val opticBloomAlpha = (24 + (activeNightFactor * 72f).toInt()).coerceIn(18, 96)
+        val visorFacingScale = (0.55f + 0.45f * (-fwdY * 0.5f + 0.5f)).coerceIn(0.35f, 1.0f)
+        val opticShader = cache.getOrCreateGlowShader(colOpticAmber)
+        projJointScreen(jHead, sHeadTop)
+        cache.drawRadialShaderEllipse(
+            canvas = canvas,
+            shader = opticShader,
+            cx = sHeadTop.x + fwdX * 0.08f * scale,
+            cy = sHeadTop.y + fwdY * 0.08f * proj.sinPitch * scale,
+            rx = 0.24f * scale,
+            ry = 0.18f * scale,
+            alpha = (opticBloomAlpha * visorFacingScale).toInt(),
+        )
+        projJointScreen(jChest, sShoulderCenter)
+        cache.drawRadialShaderEllipse(
+            canvas = canvas,
+            shader = cache.getOrCreateGlowShader(colStatusCyan),
+            cx = sShoulderCenter.x + fwdX * 0.10f * scale,
+            cy = sShoulderCenter.y + fwdY * 0.10f * proj.sinPitch * scale,
+            rx = 0.20f * scale,
+            ry = 0.16f * scale,
+            alpha = (opticBloomAlpha * 0.85f).toInt(),
+        )
+
+        // 5. Weapon-specific muzzle blast & overhead reload progress arc
         drawWeaponEffects(canvas, proj, cache, fill, stroke, scale, effKick, reload, pose, loadout.weaponModel)
 
         if (pulse > 0.01f) {
@@ -3176,14 +3213,21 @@ class CharacterArtwork {
                 WeaponArchetype.MAGAZINE -> 0.98f
                 WeaponArchetype.AUTOMATIC -> 0.86f
             } * sizeBoost
-            val spillRx = proj.widthToPixels(0.56f * spillScale * (0.72f + flash * 0.36f))
-            val spillRy = proj.depthToPixels(0.38f * spillScale * (0.72f + flash * 0.36f))
-            val nightBoost = 1f + activeNightFactor * 1.15f
-            val spillAlpha = (flash * 48f * nightBoost).toInt().coerceIn(0, 128)
+            val spillRx = proj.widthToPixels(0.68f * spillScale * (0.72f + flash * 0.36f))
+            val spillRy = proj.depthToPixels(0.46f * spillScale * (0.72f + flash * 0.36f))
+            val nightBoost = 1f + activeNightFactor * 1.25f
+            val spillAlpha = (flash * 92f * nightBoost).toInt().coerceIn(0, 175)
+            val muzzleGlowShader = cache.getOrCreateGlowShader(glowColor)
             if (spillAlpha > 2) {
-                cache.rectA.set(sShadowTip.x - spillRx, sShadowTip.y - spillRy, sShadowTip.x + spillRx, sShadowTip.y + spillRy)
-                fill.color = Color.argb(spillAlpha, glowR, glowG, glowB)
-                canvas.drawOval(cache.rectA, fill)
+                cache.drawRadialShaderEllipse(
+                    canvas = canvas,
+                    shader = muzzleGlowShader,
+                    cx = sShadowTip.x,
+                    cy = sShadowTip.y,
+                    rx = spillRx,
+                    ry = spillRy,
+                    alpha = spillAlpha,
+                )
             }
 
             projJointScreen(jGunFront, sGunFrontScr)
@@ -3198,6 +3242,16 @@ class CharacterArtwork {
 
             val mx = sGunMuzzleScr.x + dirX * (0.042f * scale)
             val my = sGunMuzzleScr.y + dirY * (0.042f * scale)
+            val haloR = (0.30f + flash * 0.24f) * scale * sizeBoost
+            cache.drawRadialShaderEllipse(
+                canvas = canvas,
+                shader = muzzleGlowShader,
+                cx = mx,
+                cy = my,
+                rx = haloR,
+                ry = haloR,
+                alpha = (flash * (135f + activeNightFactor * 60f)).toInt().coerceIn(0, 215),
+            )
             drawMuzzleFlashForArchetype(
                 canvas = canvas,
                 cache = cache,
@@ -3934,9 +3988,11 @@ class CharacterArtwork {
     }
 
     /**
-     * Directional industrial shading with warm sunlight highlights on upper/top armor decks,
-     * crisp shadowed side planes, subtle desert ground bounce under the chassis, and restrained
-     * self-lit sensor/indicator accents.
+     * PBR-inspired Blinn-Phong + Fresnel shading model:
+     * - Wrapped diffuse + sky hemisphere fill
+     * - Half-vector Blinn-Phong specular glint calibrated per [CosmeticSurfaceMaterial]
+     * - Grazing-angle Fresnel rim separation (warm sunlight rim vs cool nocturnal rim)
+     * - Warm desert sand bounce under downward armor decks & crisp self-lit optics
      */
     private fun shadeFacet(
         baseColor: Int,
@@ -3952,42 +4008,66 @@ class CharacterArtwork {
 
         if (emissive) {
             val glowDiff = ((nx * sunX + ny * sunY + nz * sunZ + 1f) * 0.5f).coerceIn(0f, 1f)
-            val pulseScale = (0.86f + 0.16f * glowDiff) * ao.coerceIn(0.95f, 1.12f)
+            val pulseScale = (0.94f + 0.16f * glowDiff + activeNightFactor * 0.12f) * ao.coerceIn(0.95f, 1.15f)
             return Color.rgb(
-                (br * pulseScale).toInt().coerceIn(0, 255),
-                (bg * pulseScale).toInt().coerceIn(0, 255),
-                (bb * pulseScale).toInt().coerceIn(0, 255),
+                (br * pulseScale + 18f * activeNightFactor).toInt().coerceIn(0, 255),
+                (bg * pulseScale + 16f * activeNightFactor).toInt().coerceIn(0, 255),
+                (bb * pulseScale + 14f * activeNightFactor).toInt().coerceIn(0, 255),
             )
         }
 
         val mat = activeMaterial
         val ndotl = nx * sunX + ny * sunY + nz * sunZ
-        val wrap = ((ndotl + 0.56f) / 1.56f).coerceIn(0f, 1f)
+        val wrap = ((ndotl + 0.52f) / 1.52f).coerceIn(0f, 1f)
         val smoothDiff = wrap * wrap * (3f - 2f * wrap)
         val hemi = ((nz + 1f) * 0.5f).coerceIn(0f, 1f)
 
-        val nightDim = 1f - activeNightFactor * 0.24f
-        val litAmt = (0.45f + 0.64f * smoothDiff * mat.diffuseContrast) * ao * nightDim
-        val warmBoost = ((ndotl - 0.18f) / 0.82f).coerceIn(0f, 1f) * (mat.specularBoost - activeNightFactor * 0.04f).coerceAtLeast(0.02f)
-        val coolShade = ((-ndotl + 0.12f) / 1.12f).coerceIn(0f, 1f) * (0.26f + activeNightFactor * 0.14f)
-        val sandBounce = ((0.35f - nz) / 1.35f).coerceIn(0f, 1f) * 0.11f * (1f - hemi) * (1f - activeNightFactor * 0.72f)
-        val metalSpec = if (mat.metallicTint > 0f) {
-            val rim = ((nz * 0.62f + ndotl * 0.55f) - 0.35f).coerceIn(0f, 1f)
-            rim * rim * mat.metallicTint * 92f
+        val ndotv = (ny * viewY + nz * viewZ).coerceIn(0f, 1f)
+        val ndoth = (nx * halfX + ny * halfY + nz * halfZ).coerceIn(0f, 1f)
+
+        val specExp: Float
+        val specStrength: Float
+        when (mat) {
+            CosmeticSurfaceMaterial.MATTE_COMPOSITE -> { specExp = 7f; specStrength = 0.08f }
+            CosmeticSurfaceMaterial.WEATHED_CERAMIC -> { specExp = 11f; specStrength = 0.13f }
+            CosmeticSurfaceMaterial.PAINTED_INDUSTRIAL -> { specExp = 18f; specStrength = 0.24f }
+            CosmeticSurfaceMaterial.CARBON_FORGED -> { specExp = 26f; specStrength = 0.34f }
+            CosmeticSurfaceMaterial.ANODIZED_ALLOY -> { specExp = 30f; specStrength = 0.42f }
+            CosmeticSurfaceMaterial.BRUSHED_TITANIUM -> { specExp = 38f; specStrength = 0.54f }
+        }
+        val blinnSpec = if (ndotl > -0.15f && ndoth > 0.05f) {
+            ndoth.pow(specExp) * specStrength * (1f - activeNightFactor * 0.30f) * ao.coerceIn(0.75f, 1.1f)
         } else 0f
 
-        var r = br * litAmt + sunTintR * warmBoost + 220f * sandBounce + metalSpec
-        var g = bg * litAmt + sunTintG * warmBoost + 180f * sandBounce + metalSpec
-        var b = bb * litAmt + sunTintB * warmBoost + 128f * sandBounce + metalSpec * 1.08f
+        val fresnelBase = (1f - ndotv).let { it * it * (0.45f + 0.55f * it) }
+        val rimSun = fresnelBase * (0.35f + 0.65f * ((ndotl + 1f) * 0.5f)) * (0.12f + mat.specularBoost * 0.45f) * (1f - activeNightFactor * 0.45f)
+        val rimSky = fresnelBase * (0.08f + activeNightFactor * 0.22f) * (0.40f + 0.60f * hemi)
+
+        val nightDim = 1f - activeNightFactor * 0.24f
+        val litAmt = (0.43f + 0.66f * smoothDiff * mat.diffuseContrast) * ao * nightDim
+        val warmBoost = ((ndotl - 0.16f) / 0.84f).coerceIn(0f, 1f) * (mat.specularBoost - activeNightFactor * 0.04f).coerceAtLeast(0.02f)
+        val coolShade = ((-ndotl + 0.14f) / 1.14f).coerceIn(0f, 1f) * (0.28f + activeNightFactor * 0.16f)
+        val sandBounce = ((0.38f - nz) / 1.38f).coerceIn(0f, 1f) * 0.13f * (1f - hemi) * (1f - activeNightFactor * 0.72f)
+        val skyFill = (0.035f + 0.025f * activeNightFactor) * hemi * ao
+
+        // Metallic materials tint part of specular reflection with surface hue; dielectrics reflect neutral-warm sun
+        val metalBlend = (mat.metallicTint * 2.2f).coerceIn(0f, 0.72f)
+        val specR = sunTintR * (1f - metalBlend) + (br * 0.65f + sunTintR * 0.35f) * metalBlend
+        val specG = sunTintG * (1f - metalBlend) + (bg * 0.65f + sunTintG * 0.35f) * metalBlend
+        val specB = sunTintB * (1f - metalBlend) + (bb * 0.65f + sunTintB * 0.35f) * metalBlend
+
+        var r = br * litAmt + sunTintR * warmBoost + specR * blinnSpec + 242f * rimSun + 118f * (rimSky + skyFill) + 228f * sandBounce
+        var g = bg * litAmt + sunTintG * warmBoost + specG * blinnSpec + 214f * rimSun + 158f * (rimSky + skyFill) + 184f * sandBounce
+        var b = bb * litAmt + sunTintB * warmBoost + specB * blinnSpec + 162f * rimSun + 218f * (rimSky + skyFill) + 128f * sandBounce
 
         if (coolShade > 0f) {
-            val sr = 46f - activeNightFactor * 18f
-            val sg = 54f - activeNightFactor * 18f
-            val sb = 64f + activeNightFactor * 16f
+            val sr = 42f - activeNightFactor * 16f
+            val sg = 52f - activeNightFactor * 16f
+            val sb = 68f + activeNightFactor * 18f
             val cs = coolShade * mat.coolShadeScale
             r = r * (1f - cs) + sr * cs
             g = g * (1f - cs * 0.75f) + sg * (cs * 0.75f)
-            b = b * (1f - cs * 0.55f) + sb * (cs * 0.55f)
+            b = b * (1f - cs * 0.50f) + sb * (cs * 0.50f)
         }
 
         return Color.rgb(

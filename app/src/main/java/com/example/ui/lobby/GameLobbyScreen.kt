@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,6 +65,9 @@ import com.example.ui.components.ArmModuleSchematicIcon
 import com.example.ui.components.ArmorModuleSchematicIcon
 import com.example.ui.components.DayPhaseIcon
 import com.example.ui.components.IndustrialIconButton
+import com.example.ui.components.tacticalAmberActionBrush
+import com.example.ui.components.tacticalPanelBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
@@ -236,22 +240,29 @@ private fun DesertOutpostLobbyView(
                 .safeDrawingPadding()
                 .padding(horizontal = edgePadH, vertical = edgePadV),
         ) {
-            // --- TOP-LEFT: Compact Brand Mark + Version + Day Phase Icon ---
+            // --- TOP-LEFT: Sleek Glass Brand Mark + Version + Day Phase Icon ---
             Surface(
                 modifier = Modifier.align(Alignment.TopStart),
-                shape = RoundedCornerShape(10.dp),
-                color = CharcoalPanel.copy(alpha = 0.86f),
-                border = BorderStroke(1.dp, CharcoalBorder),
+                shape = RoundedCornerShape(11.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, CharcoalBorder.copy(alpha = 0.9f)),
+                shadowElevation = 6.dp,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .background(tacticalPanelBrush(0.88f))
+                        .topSpecularSheen()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
                         modifier = Modifier
                             .size(width = 3.dp, height = 18.dp)
-                            .background(IndustrialYellow, RoundedCornerShape(2.dp)),
+                            .background(
+                                Brush.verticalGradient(listOf(IndustrialYellowBright, IndustrialYellow)),
+                                RoundedCornerShape(2.dp),
+                            ),
                     )
                     Text(
                         text = stringResource(R.string.lobby_brand_short),
@@ -265,7 +276,7 @@ private fun DesertOutpostLobbyView(
                     Surface(
                         shape = RoundedCornerShape(5.dp),
                         color = CharcoalElevated,
-                        border = BorderStroke(1.dp, CharcoalBorder),
+                        border = BorderStroke(1.dp, IndustrialYellow.copy(alpha = 0.35f)),
                     ) {
                         Text(
                             text = "v${uiState.gameVersionName}",
@@ -279,7 +290,7 @@ private fun DesertOutpostLobbyView(
                 }
             }
 
-            // --- TOP-RIGHT: Compact Icon Status Capsule (Cairn count, Arm schematic, Armor schematic) ---
+            // --- TOP-RIGHT: Compact Glass Icon Status Capsule (Cairn count, Arm schematic, Armor schematic) ---
             val summaryCd = stringResource(R.string.lobby_dock_garage)
             Surface(
                 onClick = onOpenGarage,
@@ -288,12 +299,16 @@ private fun DesertOutpostLobbyView(
                     .height(48.dp)
                     .testTag("lobby_equipped_summary")
                     .semantics { contentDescription = summaryCd },
-                shape = RoundedCornerShape(10.dp),
-                color = CharcoalPanel.copy(alpha = 0.86f),
-                border = BorderStroke(1.dp, CharcoalBorder),
+                shape = RoundedCornerShape(11.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, CharcoalBorder.copy(alpha = 0.9f)),
+                shadowElevation = 6.dp,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
+                    modifier = Modifier
+                        .background(tacticalPanelBrush(0.88f))
+                        .topSpecularSheen()
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -354,15 +369,19 @@ private fun DesertOutpostLobbyView(
                 }
             }
 
-            // --- BOTTOM-LEFT: Minimal 5-Icon Dock ---
+            // --- BOTTOM-LEFT: Minimal 5-Icon Glass Dock ---
             Surface(
                 modifier = Modifier.align(Alignment.BottomStart),
-                shape = RoundedCornerShape(12.dp),
-                color = CharcoalPanel.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, CharcoalBorder),
+                shape = RoundedCornerShape(13.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.2.dp, CharcoalBorder.copy(alpha = 0.95f)),
+                shadowElevation = 8.dp,
             ) {
                 Row(
-                    modifier = Modifier.padding(4.dp),
+                    modifier = Modifier
+                        .background(tacticalPanelBrush(0.92f))
+                        .topSpecularSheen()
+                        .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -423,16 +442,20 @@ private fun DesertOutpostLobbyView(
                 )
                 Surface(
                     onClick = onDeployResume,
-                    shape = RoundedCornerShape(12.dp),
-                    color = IndustrialYellow,
-                    shadowElevation = 6.dp,
+                    shape = RoundedCornerShape(13.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.2.dp, IndustrialYellowBright),
+                    shadowElevation = 10.dp,
                     modifier = Modifier
                         .height(52.dp)
                         .testTag("lobby_deploy_button")
                         .semantics { contentDescription = playLabel },
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = if (compact) 16.dp else 20.dp),
+                        modifier = Modifier
+                            .background(tacticalAmberActionBrush())
+                            .topSpecularSheen(color = Color.White.copy(alpha = 0.48f))
+                            .padding(horizontal = if (compact) 16.dp else 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {

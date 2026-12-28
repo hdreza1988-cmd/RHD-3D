@@ -38,6 +38,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -61,6 +62,10 @@ import com.example.ui.components.RarityPipBadge
 import com.example.ui.components.StatIconChip
 import com.example.ui.components.StatMetricKind
 import com.example.ui.components.pulsingBorderGlow
+import com.example.ui.components.tacticalAmberActionBrush
+import com.example.ui.components.tacticalElevatedBrush
+import com.example.ui.components.topSpecularSheen
+import com.example.ui.theme.CharcoalBase
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
@@ -145,7 +150,7 @@ fun HangarSlotIconButton(
     ) {
         Surface(
             onClick = onClick,
-            color = if (isSelected) CharcoalElevated else CharcoalPanel.copy(alpha = 0.90f),
+            color = Color.Transparent,
             shape = RoundedCornerShape(11.dp),
             border = BorderStroke(if (isSelected) 2.dp else 1.2.dp, borderCol),
             shadowElevation = if (isSelected) 6.dp else 2.dp,
@@ -161,7 +166,19 @@ fun HangarSlotIconButton(
                 .testTag("slot_tab_${slot.name.lowercase()}")
                 .semantics { contentDescription = label },
         ) {
-            Box(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                (if (isSelected) IndustrialYellow else rCol).copy(alpha = if (isSelected) 0.22f else 0.12f),
+                                CharcoalPanel.copy(alpha = 0.92f),
+                            ),
+                        ),
+                    )
+                    .padding(4.dp),
+            ) {
                 EquipmentSlotIcon(
                     slot = slot,
                     tint = iconTint,
@@ -240,7 +257,7 @@ fun VisualEquipmentItemCard(
 
     Surface(
         onClick = onClick,
-        color = if (isSelected) CharcoalElevated else CharcoalPanel,
+        color = Color.Transparent,
         border = BorderStroke(
             width = if (isSelected) 2.dp else 1.2.dp,
             color = if (isSelected) selectionColor else rCol.copy(alpha = 0.85f),
@@ -258,6 +275,15 @@ fun VisualEquipmentItemCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            (if (isSelected) selectionColor else rCol).copy(alpha = 0.16f),
+                            CharcoalElevated.copy(alpha = 0.88f),
+                            CharcoalBase,
+                        ),
+                    ),
+                )
                 .padding(4.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -389,7 +415,7 @@ fun EquipmentDetailPanel(
     val rCol = rarityColor(item.rarity)
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = CharcoalElevated,
+        color = Color.Transparent,
         border = BorderStroke(1.5.dp, rCol.copy(alpha = 0.9f)),
         shadowElevation = 6.dp,
         modifier = modifier
@@ -397,7 +423,10 @@ fun EquipmentDetailPanel(
             .testTag("equipment_detail_panel"),
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .background(tacticalElevatedBrush())
+                .topSpecularSheen(color = rCol.copy(alpha = 0.35f))
+                .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Header row: thumbnail + title/badges + close icon
@@ -515,15 +544,18 @@ fun EquipmentDetailPanel(
                 } else if (!isEquipped && onEquipOrConfirm != null) {
                     Surface(
                         onClick = onEquipOrConfirm,
-                        color = IndustrialYellow,
+                        color = Color.Transparent,
                         shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, IndustrialYellowBright),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("confirm_equip_button")
                             .semantics { contentDescription = "Confirm Equip ${item.displayTitle}" },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp),
+                            modifier = Modifier
+                                .background(tacticalAmberActionBrush())
+                                .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {

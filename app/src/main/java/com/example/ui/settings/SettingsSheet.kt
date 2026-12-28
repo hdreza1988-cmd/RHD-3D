@@ -44,9 +44,10 @@ import com.example.R
 import com.example.game.settings.GameSettings
 import com.example.game.settings.QualityPreset
 import com.example.ui.components.IndustrialIconButton
+import com.example.ui.components.tacticalPanelBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
-import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.IndustrialYellow
 import com.example.ui.theme.IndustrialYellowBright
 import com.example.ui.theme.SlateObsidian
@@ -67,7 +68,7 @@ fun SettingsOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f))
+            .background(Color.Black.copy(alpha = 0.68f))
             .clickable(onClick = onClose)
             .safeDrawingPadding()
             .padding(20.dp),
@@ -80,12 +81,15 @@ fun SettingsOverlay(
                 .clickable(enabled = false, onClick = {})
                 .testTag("settings_modal"),
             shape = RoundedCornerShape(18.dp),
-            color = CharcoalPanel,
-            border = BorderStroke(1.5.dp, IndustrialYellow.copy(alpha = 0.6f)),
-            shadowElevation = 12.dp,
+            color = Color.Transparent,
+            border = BorderStroke(1.5.dp, IndustrialYellow.copy(alpha = 0.68f)),
+            shadowElevation = 14.dp,
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier
+                    .background(tacticalPanelBrush())
+                    .topSpecularSheen(color = IndustrialYellow.copy(alpha = 0.42f))
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(

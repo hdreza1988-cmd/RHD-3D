@@ -63,6 +63,10 @@ import com.example.ui.components.ArmorModuleSchematicIcon
 import com.example.ui.components.EquipmentSetEmblem
 import com.example.ui.components.EquipmentSlotIcon
 import com.example.ui.components.StatMetricKind
+import com.example.ui.components.tacticalAmberActionBrush
+import com.example.ui.components.tacticalElevatedBrush
+import com.example.ui.components.tacticalPanelBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.lobby.armAccentColor
 import com.example.ui.lobby.armorAccentColor
 import com.example.ui.theme.CharcoalBase
@@ -236,7 +240,7 @@ private fun SelectedSlotHeader(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = CharcoalBase.copy(alpha = 0.72f),
+        color = Color.Transparent,
         border = BorderStroke(1.dp, CharcoalBorder),
         modifier = Modifier
             .fillMaxWidth()
@@ -245,6 +249,8 @@ private fun SelectedSlotHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(tacticalPanelBrush(0.84f))
+                .topSpecularSheen()
                 .padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -595,7 +601,7 @@ private fun SelectedItemDetailPanel(
 
     Surface(
         shape = RoundedCornerShape(11.dp),
-        color = CharcoalElevated.copy(alpha = 0.94f),
+        color = Color.Transparent,
         border = BorderStroke(1.4.dp, panelBorder),
         modifier = Modifier
             .fillMaxWidth()
@@ -604,6 +610,8 @@ private fun SelectedItemDetailPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(tacticalElevatedBrush(0.95f))
+                .topSpecularSheen(color = panelBorder.copy(alpha = 0.35f))
                 .padding(horizontal = 8.dp, vertical = if (compact) 6.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
         ) {
@@ -675,14 +683,17 @@ private fun SelectedItemDetailPanel(
                     Surface(
                         onClick = onEquip,
                         shape = RoundedCornerShape(9.dp),
-                        color = IndustrialYellow,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, IndustrialYellowBright),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("confirm_equip_button")
                             .semantics { contentDescription = "Equip ${item.displayTitle}" },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier
+                                .background(tacticalAmberActionBrush())
+                                .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {

@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -51,6 +52,9 @@ import com.example.game.weapon.WeaponArchetype
 import com.example.ui.components.IndustrialIconButton
 import com.example.ui.components.RarityPipBadge
 import com.example.ui.components.pulsingBorderGlow
+import com.example.ui.components.tacticalAmberActionBrush
+import com.example.ui.components.tacticalPanelBrush
+import com.example.ui.components.topSpecularSheen
 import com.example.ui.theme.CharcoalBase
 import com.example.ui.theme.CharcoalBorder
 import com.example.ui.theme.CharcoalElevated
@@ -269,10 +273,11 @@ private fun GunArmoryCard(
         else -> "free to preview"
     }
 
+    val archCol = archetypeAccentColor(weapon.archetype)
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
-        color = CharcoalBase.copy(alpha = 0.92f),
+        color = Color.Transparent,
         border = BorderStroke(borderWidth, borderColor),
         modifier = glowMod
             .fillMaxWidth()
@@ -284,6 +289,16 @@ private fun GunArmoryCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            (if (isPendingPreview) IndustrialYellow else archCol).copy(alpha = 0.16f),
+                            CharcoalElevated.copy(alpha = 0.85f),
+                            CharcoalBase,
+                        ),
+                    ),
+                )
+                .topSpecularSheen(color = borderColor.copy(alpha = 0.32f))
                 .padding(horizontal = 5.dp, vertical = 3.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
@@ -383,7 +398,7 @@ private fun GunConfirmFooter(
 
     Surface(
         shape = RoundedCornerShape(11.dp),
-        color = CharcoalBase.copy(alpha = 0.94f),
+        color = Color.Transparent,
         border = BorderStroke(
             width = 1.4.dp,
             color = if (hasPendingPreview) IndustrialYellow else CharcoalBorder,
@@ -395,6 +410,8 @@ private fun GunConfirmFooter(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(tacticalPanelBrush(0.95f))
+                .topSpecularSheen(color = (if (hasPendingPreview) IndustrialYellow else archCol).copy(alpha = 0.35f))
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
@@ -482,7 +499,7 @@ private fun GunConfirmFooter(
                     Surface(
                         onClick = { if (hasPendingPreview) onConfirmSelection() },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (hasPendingPreview) IndustrialYellow else StatusSuccess.copy(alpha = 0.16f),
+                        color = Color.Transparent,
                         border = BorderStroke(
                             width = 1.dp,
                             color = if (hasPendingPreview) IndustrialYellowBright else StatusSuccess.copy(alpha = 0.6f),
@@ -499,7 +516,17 @@ private fun GunConfirmFooter(
                             },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier
+                                .background(
+                                    if (hasPendingPreview) {
+                                        tacticalAmberActionBrush()
+                                    } else {
+                                        Brush.verticalGradient(
+                                            listOf(StatusSuccess.copy(alpha = 0.22f), StatusSuccess.copy(alpha = 0.12f)),
+                                        )
+                                    },
+                                )
+                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
