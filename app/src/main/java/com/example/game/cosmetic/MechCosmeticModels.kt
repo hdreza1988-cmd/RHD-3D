@@ -149,7 +149,7 @@ object MechCosmeticCatalog {
             silhouette = CosmeticSilhouette.LOADER_STANDARD,
             panelLayout = CosmeticPanelLayout.STANDARD_UTILITY,
             material = CosmeticSurfaceMaterial.PAINTED_INDUSTRIAL,
-            palette = MechCosmeticPalette.of("#DF9E22", "#F0B83D", "#2B3037", "#3D444E", "#A8B2BC", "#FFA928"),
+            palette = MechCosmeticPalette.of("#A68E6C", "#BCA682", "#383631", "#545049", "#A8A8A0", "#30E0F8"),
             isDefault = true,
         ),
         MechCosmeticDesign(

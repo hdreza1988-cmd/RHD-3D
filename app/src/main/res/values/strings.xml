@@ -211,4 +211,6 @@
     <string name="eq_set_bonus_header">Active Equipment Set Bonuses</string>
     <string name="eq_set_bonus_empty">No Active Set Bonus (Equip 2+ matching pieces)</string>
     <string name="eq_set_bonus_count_fmt">%1$s Set: %2$d/5 equipped</string>
+    <string name="glb_badge_label_fmt">GLB • %1$s • Stats Only</string>
+    <string name="glb_badge_cd">Imported GLB model active (%1$s). Equipment variants, cosmetics, and weapon attachments are preserved in stats and saves but cannot swap visually on this model.</string>
 </resources>

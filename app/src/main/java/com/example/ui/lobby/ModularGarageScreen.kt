@@ -46,11 +46,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.game.GameUiState
 import com.example.game.GarageTab
 import com.example.game.character.ArmAttachment
@@ -63,6 +65,7 @@ import com.example.game.equipment.EquipmentSlot
 import com.example.game.equipment.InventoryCategory
 import com.example.game.equipment.InventoryFilter
 import com.example.game.equipment.InventorySortOption
+import com.example.game.gpu.GlbModelRepository
 import com.example.game.weapon.MechWeaponCatalog
 import com.example.ui.components.IndustrialIconButton
 import com.example.ui.components.tacticalAmberActionBrush
@@ -456,6 +459,32 @@ internal fun ModularGarageView(
                                             maxLines = 1,
                                         )
                                     }
+                                }
+                            }
+
+                            val activeGlb = GlbModelRepository.loadedAsset
+                            if (activeGlb != null) {
+                                val rigLabel = activeGlb.rigKind.label
+                                val badgeText = stringResource(R.string.glb_badge_label_fmt, rigLabel)
+                                val badgeCd = stringResource(R.string.glb_badge_cd, rigLabel)
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = CharcoalBase.copy(alpha = 0.88f),
+                                    border = BorderStroke(1.dp, IndustrialYellow.copy(alpha = 0.75f)),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .testTag("glb_model_status_badge")
+                                        .semantics { contentDescription = badgeCd },
+                                ) {
+                                    Text(
+                                        text = badgeText,
+                                        color = IndustrialYellowBright,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
                                 }
                             }
 

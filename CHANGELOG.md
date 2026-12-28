@@ -2,6 +2,18 @@
 
 All notable changes to **RHD-3D** are documented here and synchronized with `version.properties`.
 
+## [1.11.1] (Code 21) - 2026-12-28
+- Sync Canvas fallback/thumbnail palette to concept art, add bone-locked procedural armor weathering and linear brushed-metal grain, sharpen industrial bevels/chest/head/ab sculpting, and fix upper-arm/thigh inner core clipping
+
+## [1.11.0] (Code 20) - 2026-12-28
+- Redesign default 3D mech geometry, proportions, and tactical desert palette (olive-khaki tan, weathered gunmetal, razor cyan micro-optics/vents, twin antennae, sculpted biceps, articulated fingers, rotary knee/ankle drums) to match concept art
+
+## [1.10.0] (Code 19) - 2026-12-28
+- Add glTF 2.0 binary (.glb) player mech importer, cached OpenGL ES metallic-roughness PBR shader pipeline, foot-to-ground normalization, U16 chunk splitting, honest rig/equipment status reporting, and safe procedural fallback (pending user-supplied .glb asset)
+
+## [1.9.1] (Code 18) - 2026-12-28
+- Refine 3D mech geometry with multi-segment rounded bevels, weighted hard-surface normals, rounded joint housings, sinusoidal bellows normals, smooth GGX bevel highlights, and OpenGL ES 3.0 MSAA with fallback
+
 ## [1.9.0] (Code 17) - 2026-12-28
 - Implement genuine GPU OpenGL ES 3D mech renderer with skeletal kinematics, PBR material shaders, 5-slot equipment meshes, world occlusion, and safe Canvas fallback
 

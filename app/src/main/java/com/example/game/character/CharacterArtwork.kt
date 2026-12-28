@@ -51,17 +51,17 @@ class CharacterArtwork {
     // -------------------------------------------------------------------------
     // Industrial Mech Palette (Hazard Yellow, Charcoal Gray, Metallic Silver, Restrained Lights)
     // -------------------------------------------------------------------------
-    private val baseMechYellow = Color.parseColor("#DF9E22")
-    private val baseMechYellowHi = Color.parseColor("#F0B83D")
-    private val baseMechYellowWear = Color.parseColor("#B87E17")
-    private val baseCharcoal = Color.parseColor("#2B3037")
-    private val baseCharcoalDark = Color.parseColor("#1C1F24")
-    private val baseCharcoalPanel = Color.parseColor("#3D444E")
-    private val baseSteel = Color.parseColor("#A8B2BC")
-    private val baseSteelBright = Color.parseColor("#C8D1DA")
-    private val baseSteelDark = Color.parseColor("#6B747E")
-    private val baseOpticAmber = Color.parseColor("#FFA928")
-    private val baseStatusCyan = Color.parseColor("#47C7BE")
+    private val baseMechYellow = Color.parseColor("#A68E6C")        // Weathered olive-khaki desert tan armor
+    private val baseMechYellowHi = Color.parseColor("#BCA682")      // Sun-worn upper bevel tan
+    private val baseMechYellowWear = Color.parseColor("#7D694D")    // Scuffed lower edge & dusty plate
+    private val baseCharcoal = Color.parseColor("#383631")          // Warm weathered dark gunmetal armor
+    private val baseCharcoalDark = Color.parseColor("#1E1E1D")      // Deep recessed joints, vents & soles
+    private val baseCharcoalPanel = Color.parseColor("#545049")     // Tactical slate-gunmetal inset panels
+    private val baseSteel = Color.parseColor("#7C7A72")             // Machined drum & axle steel
+    private val baseSteelBright = Color.parseColor("#A8A8A0")       // Highlighted piston rods & rim flanges
+    private val baseSteelDark = Color.parseColor("#484640")         // Aged dark gunmetal bearings
+    private val baseOpticAmber = Color.parseColor("#30E0F8")        // Crisp electric cyan micro-optics
+    private val baseStatusCyan = Color.parseColor("#30E0F8")        // Subtle chest & vent cyan slits
 
     private var colMechYellow = baseMechYellow                    // Main industrial cowling
     private var colMechYellowHi = baseMechYellowHi                // Upper angled hood & shoulder bevel

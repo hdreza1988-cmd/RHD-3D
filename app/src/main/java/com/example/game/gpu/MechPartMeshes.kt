@@ -100,16 +100,16 @@ object MechPartMeshes {
         val wp = weapon.palette
         if (cosmetic.isDefault) {
             return MechMaterialPalette(
-                primaryColor = rgb(223, 158, 34),
-                highlightColor = rgb(245, 191, 66),
-                accentColor = rgb(255, 179, 36),
-                chassisColor = rgb(42, 47, 54),
-                chassisDarkColor = rgb(25, 28, 34),
-                panelColor = rgb(55, 62, 72),
-                steelColor = rgb(138, 146, 156),
-                steelBrightColor = rgb(186, 194, 204),
-                steelDarkColor = rgb(86, 94, 104),
-                rarityTrimColor = rgb(138, 146, 156),
+                primaryColor = rgb(166, 142, 108),      // Desaturated weathered olive-khaki desert tan
+                highlightColor = rgb(188, 166, 130),    // Sun-worn upper bevel olive-tan
+                accentColor = rgb(48, 224, 248),        // Crisp electric cyan micro-optics & vents
+                chassisColor = rgb(56, 54, 49),         // Cooler dark charcoal-olive gunmetal armor
+                chassisDarkColor = rgb(30, 30, 29),     // Deep joint frame / recessed vent housing
+                panelColor = rgb(84, 80, 73),           // Tactical slate-gunmetal inset panels
+                steelColor = rgb(124, 122, 114),        // Machined drum & axle steel
+                steelBrightColor = rgb(168, 168, 160),  // Highlighted piston rods & rim flanges
+                steelDarkColor = rgb(72, 70, 64),       // Aged dark gunmetal bearings
+                rarityTrimColor = rgb(124, 122, 114),
                 cosmeticSurface = cosmetic.material,
                 weaponPrimary = wp.primary,
                 weaponSecondary = wp.secondary,
@@ -144,7 +144,7 @@ object MechPartMeshes {
         if (item == null) return p.chassisDarkColor
         if (!cosmetic.isDefault) return p.primaryColor
         return when (item.set) {
-            EquipmentSet.VANGUARD -> if (armor == ArmorPlating.JUGGERNAUT_SIEGE) rgb(200, 142, 34) else p.primaryColor
+            EquipmentSet.VANGUARD -> if (armor == ArmorPlating.JUGGERNAUT_SIEGE) rgb(162, 138, 106) else p.primaryColor
             EquipmentSet.AEGIS -> rgb(76, 84, 96)
             EquipmentSet.PHANTOM -> rgb(34, 48, 58)
             EquipmentSet.SENTINEL -> rgb(98, 118, 72)
@@ -166,7 +166,7 @@ object MechPartMeshes {
         if (item == null) return p.steelDarkColor
         if (!cosmetic.isDefault) return p.accentColor
         return when (item.set) {
-            EquipmentSet.VANGUARD -> rgb(255, 179, 36)
+            EquipmentSet.VANGUARD -> rgb(48, 224, 248)
             EquipmentSet.AEGIS -> rgb(232, 112, 36)
             EquipmentSet.PHANTOM -> rgb(56, 206, 248)
             EquipmentSet.SENTINEL -> rgb(52, 211, 153)
@@ -196,53 +196,108 @@ object MechPartMeshes {
     ) {
         val coreArch = coreItem?.visualVariant?.archetype
         val wide = if (coreArch == VisualShapeArchetype.AEGIS_SIEGE) 1.12f else 1.0f
-        // Central steel hip cross-axle shaft connecting L and R hips seamlessly
+
+        // Twin heavy machined horizontal hip axle + exposed concentric bearing rings
         b.addSmoothCylinder(
-            -0.21f, 0f, -0.028f,
-            0.21f, 0f, -0.028f,
+            -0.215f, 0f, -0.028f,
+            0.215f, 0f, -0.028f,
             0.056f, 0.056f,
-            p.steelColor, MechPbrMaterial.EXPOSED_STEEL, segments = 20, ao = 0.94f,
+            p.chassisDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 22, ao = 0.88f,
         )
-        // Exposed machined central pelvis block
-        b.addChamferedPrism(
-            0f, 0f, 0.015f,
-            0.145f * wide, 0.125f * wide,
-            0.135f * wide, 0.118f * wide,
-            0.155f,
-            p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.92f,
-        )
-        // Front groin chamfered armor codpiece & steel belt buckle
-        if (coreArch != null) {
-            b.addSteppedPlate(
-                0f, 0.128f * wide, 0.012f,
-                0.088f, 0.026f, 0.072f,
-                plateColor = p.steelColor, plateMat = MechPbrMaterial.EXPOSED_STEEL,
-                depthDirY = 1f, ao = 1.0f,
+        for (s in -1..1 step 2) {
+            b.addSmoothCylinder(
+                s * 0.118f, 0f, -0.028f,
+                s * 0.148f, 0f, -0.028f,
+                0.072f, 0.072f,
+                p.steelColor, MechPbrMaterial.EXPOSED_STEEL, segments = 22, ao = 0.96f,
             )
-            // Lateral armored hip skirt plates protecting hip ball joints
-            for (s in -1..1 step 2) {
-                b.addSteppedPlate(
-                    s * 0.165f * wide, 0f, 0.020f,
-                    0.022f, 0.095f, 0.068f,
-                    plateColor = p.panelColor, plateMat = MechPbrMaterial.COMPOSITE_STRUCTURAL,
-                    depthDirX = s.toFloat(), ao = 0.96f,
+            b.addSmoothCylinder(
+                s * 0.146f, 0f, -0.028f,
+                s * 0.168f, 0f, -0.028f,
+                0.052f, 0.052f,
+                p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 20, ao = 0.88f,
+            )
+        }
+
+        // Core armored tactical pelvis block (dark gunmetal, tapering downward cleanly)
+        b.addChamferedPrism(
+            0f, 0f, 0.024f,
+            0.118f * wide, 0.112f * wide,
+            0.152f * wide, 0.128f * wide,
+            0.162f,
+            p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.90f,
+            chamferFrac = 0.30f, bevelSegs = 4, cornerSegs = 4,
+        )
+        if (coreArch != null) {
+            // Sculpted central vertical codpiece prow with stepped steel trim ribs
+            b.withLocalTransform(tx = 0f, ty = 0.114f * wide, tz = -0.008f, pitchDeg = -10f) {
+                b.addChamferedPrism(
+                    0f, 0f, 0f,
+                    0.048f, 0.036f, 0.068f, 0.042f, 0.172f,
+                    p.panelColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.98f,
+                    chamferFrac = 0.34f, bevelSegs = 4, cornerSegs = 3,
+                )
+                b.addChamferedPrism(
+                    0f, 0.034f, 0.012f,
+                    0.024f, 0.012f, 0.038f, 0.014f, 0.118f,
+                    p.steelColor, MechPbrMaterial.EXPOSED_STEEL, ao = 1.02f,
+                    chamferFrac = 0.30f,
+                )
+                b.addChamferedPrism(
+                    0f, 0.042f, -0.038f,
+                    0.018f, 0.008f, 0.022f, 0.008f, 0.028f,
+                    p.chassisDarkColor, MechPbrMaterial.RUBBER_GASKET, ao = 0.72f,
                 )
             }
+            // Angled tan-accented upper waist belt girdle flanking the codpiece
+            for (s in -1..1 step 2) {
+                b.withLocalTransform(
+                    tx = s * 0.128f * wide, ty = 0.025f, tz = 0.088f,
+                    pitchDeg = -8f, rollDeg = s * 14f, yawDeg = -s * 12f,
+                ) {
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        0.056f, 0.112f, 0.048f, 0.102f, 0.058f,
+                        p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.98f,
+                        chamferFrac = 0.32f, bevelSegs = 3, cornerSegs = 3,
+                    )
+                    b.addChamferedPrism(
+                        s * 0.018f, 0.025f, 0.024f,
+                        0.034f, 0.078f, 0.028f, 0.068f, 0.016f,
+                        p.panelColor, MechPbrMaterial.EXPOSED_STEEL, ao = 1.01f,
+                    )
+                }
+            }
+            // Rear sculpted gunmetal buttock armor fairing
+            b.addChamferedPrism(
+                0f, -0.108f * wide, 0.022f,
+                0.092f * wide, 0.038f, 0.118f * wide, 0.044f, 0.126f,
+                p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.90f,
+                chamferFrac = 0.32f,
+            )
         }
-        // Corrugated flexible rubber waist bellows bridging Pelvis -> Torso cleanly
+        // Tapered mechanical gunmetal waist core + flexible rubber bellows connecting Pelvis -> Torso
         b.addCorrugatedBellows(
-            0f, 0f, 0.085f,
-            0f, 0f, 0.255f,
-            radius = 0.112f + armor.massFactor * 0.014f,
-            ribs = 3, ao = 0.86f,
+            0f, 0f, 0.092f,
+            0f, 0f, 0.270f,
+            radius = 0.118f + armor.massFactor * 0.010f,
+            ribs = 3, ao = 0.80f, segments = 24,
         )
-        // Machined steel waist turret bearing collar
-        b.addSmoothCylinder(
-            0f, 0f, 0.165f,
-            0f, 0f, 0.215f,
-            0.132f, 0.132f,
-            p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 24, ao = 0.96f,
+        // Sturdy sculpted waist armor belt collar with prominent diagonal hydraulic struts
+        b.addChamferedPrism(
+            0f, 0.010f, 0.148f,
+            0.142f, 0.112f, 0.136f, 0.106f, 0.056f,
+            p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.94f,
+            chamferFrac = 0.34f, bevelSegs = 3, cornerSegs = 3,
         )
+        for (s in -1..1 step 2) {
+            b.addSmoothCylinder(
+                s * 0.112f, 0.056f, 0.088f,
+                s * 0.132f, 0.044f, 0.268f,
+                0.020f, 0.017f,
+                p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 16, ao = 0.98f,
+            )
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -311,54 +366,158 @@ object MechPartMeshes {
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
-                val hw = 0.255f + massW
-                val hd = 0.168f + massW * 0.5f
-                // Core composite chassis tub
+                val hw = 0.276f + massW
+                val hd = 0.162f + massW * 0.45f
+                // Broad muscular V-tapered dark gunmetal ribcage & inner chassis tub
                 b.addChamferedPrism(
-                    0f, 0f, -0.03f,
-                    0.195f + massW, 0.135f, hw, hd, 0.295f,
-                    p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.94f,
+                    0f, -0.012f, -0.012f,
+                    0.172f + massW * 0.6f, 0.128f, hw * 0.96f, hd * 0.92f, 0.318f,
+                    p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.88f,
+                    chamferFrac = 0.24f, bevelSegs = 4, cornerSegs = 4,
                 )
-                // Proud trapezoidal chamfered painted chest cowl
-                b.addChamferedPrism(
-                    0f, 0.025f, 0.045f,
-                    hw * 0.94f, hd * 0.92f, hw * 0.86f, hd * 0.80f, 0.195f,
-                    pri, MechPbrMaterial.PAINTED_METAL, ao = 1.02f,
-                    topShiftY = -0.016f, topSlopeDzPerY = -0.18f,
-                )
-                // Raised stepped front pectoral armor plate with crisp recessed groove
-                b.addSteppedPlate(
-                    0f, hd + 0.022f, 0.042f,
-                    0.145f + massW * 0.4f, 0.022f, 0.056f,
-                    plateColor = hi, depthDirY = 1f, ao = 1.04f,
-                )
-                // Recessed sternum air intake cavity + 3 metallic louver fins
-                b.addChamferedPrism(
-                    0f, hd + 0.008f, -0.072f,
-                    0.108f, 0.022f, 0.108f, 0.022f, 0.075f,
-                    p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.68f,
-                )
-                for (row in -1..1) {
+                // Layered V-chevron armored gunmetal abdomen plates bridging chest -> belt solidly
+                for (rIdx in 0..3) {
+                    val rz = -0.192f + rIdx * 0.042f
+                    val rw = 0.144f + rIdx * 0.020f
+                    val rd = 0.122f + rIdx * 0.013f
                     b.addChamferedPrism(
-                        0f, hd + 0.024f, -0.072f + row * 0.022f,
-                        0.092f, 0.012f, 0.092f, 0.010f, 0.009f,
-                        p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, ao = 1.03f,
+                        0f, 0.030f + rIdx * 0.012f, rz,
+                        rw * 0.90f, rd * 0.90f, rw, rd, 0.038f,
+                        if (rIdx % 2 == 0) p.panelColor else p.chassisColor,
+                        MechPbrMaterial.EXPOSED_STEEL, ao = 0.86f + rIdx * 0.04f,
+                        chamferFrac = 0.24f, topSlopeDzPerY = -0.14f,
                     )
                 }
-                // Heavy steel roll-bar collar & shoulder lift lugs
+                // Exposed chunky twin diagonal hydraulic abdominal struts
                 for (s in -1..1 step 2) {
+                    b.addSmoothCylinder(
+                        s * 0.132f, 0.062f, -0.215f,
+                        s * 0.194f, 0.076f, -0.034f,
+                        0.024f, 0.020f,
+                        p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 16, ao = 0.98f,
+                    )
+                    // Lower angled dark gunmetal flank ribs bridging sternum -> side torso
+                    b.withLocalTransform(tx = s * 0.142f, ty = 0.088f, tz = -0.088f, rollDeg = -s * 24f, yawDeg = -s * 22f) {
+                        b.addChamferedPrism(
+                            0f, 0f, 0f,
+                            0.048f, 0.042f, 0.062f, 0.048f, 0.122f,
+                            p.panelColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.90f,
+                            chamferFrac = 0.24f,
+                        )
+                    }
+                }
+
+                // Unified sculpted olive-tan central sternum armor shield (sharp faceted industrial beak)
+                b.withLocalTransform(tx = 0f, ty = 0.124f, tz = 0.038f, pitchDeg = -13f) {
                     b.addChamferedPrism(
-                        s * (hw * 0.62f), 0.02f, 0.148f,
-                        0.036f, 0.068f, 0.028f, 0.056f, 0.042f,
-                        p.steelColor, MechPbrMaterial.EXPOSED_STEEL, ao = 1.02f,
+                        0f, 0f, 0f,
+                        0.062f, 0.048f, 0.128f + massW * 0.35f, 0.070f, 0.244f,
+                        pri, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
+                        chamferFrac = 0.22f, topSlopeDzPerY = -0.28f,
+                        bevelSegs = 4, cornerSegs = 4,
+                    )
+                    // Sharp sun-lit upper bevel breastplate crown plane
+                    b.addChamferedPrism(
+                        0f, 0.022f, 0.074f,
+                        0.094f, 0.032f, 0.112f, 0.026f, 0.086f,
+                        hi, MechPbrMaterial.PAINTED_METAL, ao = 1.05f,
+                        chamferFrac = 0.22f, bevelSegs = 3, cornerSegs = 3,
+                    )
+                    // Subtle dark recessed sternum scoop frame + razor-thin cyan micro-slit
+                    b.addChamferedPrism(
+                        0f, 0.056f, -0.022f,
+                        0.042f, 0.015f, 0.050f, 0.018f, 0.094f,
+                        p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.58f,
+                        chamferFrac = 0.20f,
+                    )
+                    b.addChamferedPrism(
+                        0f, 0.074f, -0.002f,
+                        0.026f, 0.007f, 0.028f, 0.007f, 0.005f,
+                        acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.08f,
+                    )
+                    // Machined dark steel vent grille louver below cyan slit
+                    b.addChamferedPrism(
+                        0f, 0.070f, -0.040f,
+                        0.024f, 0.009f, 0.028f, 0.008f, 0.042f,
+                        p.panelColor, MechPbrMaterial.EXPOSED_STEEL, ao = 0.94f,
                     )
                 }
-                // Front telemetry indicator bar
-                b.addChamferedPrism(
-                    0f, hd + 0.046f, 0.062f,
-                    0.044f, 0.009f, 0.040f, 0.008f, 0.014f,
-                    acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.06f,
-                )
+
+                // Tight swept faceted pectoral armor plates + razor-sharp deeply recessed cyan intakes!
+                for (s in -1..1 step 2) {
+                    b.withLocalTransform(
+                        tx = s * 0.174f, ty = 0.098f, tz = 0.046f,
+                        pitchDeg = -10f, rollDeg = s * 10f, yawDeg = -s * 19f,
+                    ) {
+                        // Upper sloped olive-tan pectoral plate (crisp faceted bevels, zero puffy cushion look)
+                        b.addChamferedPrism(
+                            0f, 0.004f, 0.058f,
+                            0.092f, 0.044f, 0.080f, 0.036f, 0.082f,
+                            pri, MechPbrMaterial.PAINTED_METAL, ao = 1.02f,
+                            chamferFrac = 0.22f, bevelSegs = 4, cornerSegs = 3,
+                        )
+                        // Recessed dark gunmetal intake duct housing
+                        b.addChamferedPrism(
+                            0f, 0.022f, -0.012f,
+                            0.084f, 0.020f, 0.086f, 0.022f, 0.056f,
+                            p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.56f,
+                            chamferFrac = 0.18f,
+                        )
+                        // Signature razor-thin horizontal cyan cooling micro-slits
+                        b.addChamferedPrism(
+                            0f, 0.046f, 0.002f,
+                            0.058f, 0.006f, 0.056f, 0.006f, 0.004f,
+                            acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.06f,
+                        )
+                        b.addChamferedPrism(
+                            0f, 0.046f, -0.022f,
+                            0.042f, 0.006f, 0.040f, 0.006f, 0.0035f,
+                            acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.05f,
+                        )
+                        // Lower gunmetal rib armor under intake
+                        b.addChamferedPrism(
+                            0f, 0.010f, -0.068f,
+                            0.072f, 0.032f, 0.084f, 0.038f, 0.058f,
+                            p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.90f,
+                            chamferFrac = 0.24f,
+                        )
+                    }
+                    // Heavy dark gunmetal collarbone yoke rails + machined steel top vents
+                    b.withLocalTransform(
+                        tx = s * 0.136f, ty = 0.018f, tz = 0.148f,
+                        pitchDeg = -6f, rollDeg = s * 10f,
+                    ) {
+                        b.addChamferedPrism(
+                            0f, 0f, 0f,
+                            0.046f, 0.106f, 0.038f, 0.092f, 0.046f,
+                            p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.90f,
+                            chamferFrac = 0.22f, bevelSegs = 3, cornerSegs = 3,
+                        )
+                        b.addChamferedPrism(
+                            0f, 0.042f, 0.022f,
+                            0.024f, 0.038f, 0.020f, 0.032f, 0.012f,
+                            p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, ao = 1.03f,
+                        )
+                    }
+                    // Outer tan shoulder trap fairing curving down toward neck collar
+                    b.withLocalTransform(tx = s * 0.194f, ty = -0.006f, tz = 0.132f, rollDeg = -s * 18f) {
+                        b.addChamferedPrism(
+                            0f, 0f, 0f,
+                            0.058f, 0.092f, 0.044f, 0.074f, 0.058f,
+                            pri, MechPbrMaterial.PAINTED_METAL, ao = 1.02f,
+                            chamferFrac = 0.24f, topSlopeDzPerY = -0.18f, bevelSegs = 3, cornerSegs = 3,
+                        )
+                    }
+                    // Lateral oblique rib armor wraps
+                    b.withLocalTransform(tx = s * 0.198f, ty = -0.012f, tz = -0.070f, rollDeg = -s * 22f) {
+                        b.addChamferedPrism(
+                            0f, 0f, 0f,
+                            0.034f, 0.094f, 0.042f, 0.104f, 0.122f,
+                            p.panelColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.86f,
+                            chamferFrac = 0.24f,
+                        )
+                    }
+                }
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
                 val hw = 0.305f + massW * 1.15f
@@ -367,19 +526,22 @@ object MechPartMeshes {
                     0f, 0.01f, -0.02f,
                     0.235f + massW, 0.165f, hw, hd, 0.325f,
                     pri, MechPbrMaterial.PAINTED_METAL, ao = 1.0f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 // Broad beveled V-prow fortress bulkhead
                 b.addChamferedPrism(
                     0f, hd * 0.85f, 0.01f,
                     0.185f, 0.068f, 0.155f, 0.048f, 0.245f,
                     hi, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
-                    chamferFrac = 0.38f, topSlopeDzPerY = -0.14f,
+                    chamferFrac = 0.36f, topSlopeDzPerY = -0.14f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 // Thick armored gorget collar shielding the neck
                 b.addChamferedPrism(
                     0f, 0.088f, 0.158f,
                     0.185f, 0.082f, 0.165f, 0.068f, 0.072f,
                     hi, MechPbrMaterial.PAINTED_METAL, ao = 1.04f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 // Twin heavy vertical steel bumper ram ribs
                 for (s in -1..1 step 2) {
@@ -409,13 +571,15 @@ object MechPartMeshes {
                     0f, 0.01f, -0.02f,
                     0.155f, 0.112f, hw, hd, 0.295f,
                     pri, MechPbrMaterial.PAINTED_METAL, ao = 1.01f,
-                    chamferFrac = 0.36f, topSlopeDzPerY = -0.20f,
+                    chamferFrac = 0.34f, topSlopeDzPerY = -0.20f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 // Forward chisel stealth prow
                 b.addChamferedPrism(
                     0f, hd * 0.88f, 0.03f,
                     0.102f, 0.052f, 0.075f, 0.036f, 0.175f,
-                    hi, MechPbrMaterial.PAINTED_METAL, ao = 1.04f, chamferFrac = 0.40f,
+                    hi, MechPbrMaterial.PAINTED_METAL, ao = 1.04f, chamferFrac = 0.36f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 // Deep composite lateral air intake ducts + glowing cyan interior core line
                 for (s in -1..1 step 2) {
@@ -443,12 +607,14 @@ object MechPartMeshes {
                     0f, 0.005f, -0.02f,
                     0.192f, 0.132f, hw, hd, 0.305f,
                     pri, MechPbrMaterial.PAINTED_METAL, ao = 1.01f, chamferFrac = 0.34f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 // Upper chest collar ridge
                 b.addChamferedPrism(
                     0f, 0.065f, 0.118f,
                     0.175f, 0.088f, 0.155f, 0.075f, 0.058f,
                     hi, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 // Recessed circular composite housing + machined steel torus bezel + domed glowing reactor cell!
                 val rCenterY = hd + 0.008f
@@ -576,31 +742,47 @@ object MechPartMeshes {
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                // Compact armored tactical reactor pack hugging the V-tapered upper back
                 b.addChamferedPrism(
-                    0f, -0.075f, -0.01f,
-                    0.185f + massW, 0.105f, 0.168f + massW, 0.088f, 0.315f,
-                    p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.94f,
+                    0f, -0.068f, 0.022f,
+                    0.155f + massW, 0.098f, 0.192f + massW, 0.105f, 0.285f,
+                    p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.92f,
+                    chamferFrac = 0.34f, bevelSegs = 4, cornerSegs = 4,
                 )
-                b.addSteppedPlate(
-                    0f, -0.172f, 0.065f,
-                    0.155f + massW, 0.022f, 0.088f,
-                    plateColor = pri, depthDirY = -1f, ao = 1.02f,
+                // Central dorsal tan spine cowling plate
+                b.addChamferedPrism(
+                    0f, -0.152f, 0.048f,
+                    0.092f, 0.034f, 0.118f, 0.038f, 0.215f,
+                    pri, MechPbrMaterial.PAINTED_METAL, ao = 1.02f,
+                    chamferFrac = 0.34f, topSlopeDzPerY = 0.18f, bevelSegs = 4, cornerSegs = 3,
                 )
-                // Twin tall 20-sided steel exhaust stacks rising above shoulders
+                // Twin armored shoulder thruster/heat-sink pods with recessed cyan micro-vents
                 for (s in -1..1 step 2) {
-                    b.addSmoothCylinder(
-                        s * (0.135f + massW * 0.5f), -0.068f, -0.12f,
-                        s * (0.130f + massW * 0.5f), -0.058f, 0.275f,
-                        0.036f, 0.030f,
-                        p.steelColor, MechPbrMaterial.EXPOSED_STEEL, segments = 20, ao = 1.01f,
-                    )
-                    // Exhaust crown collar
-                    b.addSmoothCylinder(
-                        s * (0.130f + massW * 0.5f), -0.058f, 0.245f,
-                        s * (0.130f + massW * 0.5f), -0.058f, 0.285f,
-                        0.042f, 0.038f,
-                        p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 20, ao = 0.92f,
-                    )
+                    b.withLocalTransform(tx = s * 0.152f, ty = -0.102f, tz = 0.088f, yawDeg = s * 14f, pitchDeg = 10f) {
+                        b.addChamferedPrism(
+                            0f, 0f, 0f,
+                            0.056f, 0.072f, 0.048f, 0.062f, 0.165f,
+                            p.panelColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.96f,
+                            chamferFrac = 0.32f, bevelSegs = 3, cornerSegs = 3,
+                        )
+                        b.addChamferedPrism(
+                            0f, -0.015f, 0.086f,
+                            0.042f, 0.052f, 0.036f, 0.044f, 0.028f,
+                            hi, MechPbrMaterial.PAINTED_METAL, ao = 1.04f,
+                        )
+                        b.addChamferedPrism(
+                            0f, -0.072f, -0.025f,
+                            0.034f, 0.010f, 0.030f, 0.008f, 0.010f,
+                            acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.10f,
+                        )
+                        // Angled thruster nozzle rim
+                        b.addSmoothCylinder(
+                            0f, -0.035f, -0.082f,
+                            0f, -0.065f, -0.132f,
+                            0.032f, 0.026f,
+                            p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 18, ao = 0.88f,
+                        )
+                    }
                 }
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
@@ -765,47 +947,97 @@ object MechPartMeshes {
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
-                val hw = 0.118f + armor.massFactor * 0.016f
-                // Composite chin/ear core block
+                val hw = 0.092f + armor.massFactor * 0.008f
+                // Compact dark gunmetal inner tactical cranium nestled deeper into collar
                 b.addChamferedPrism(
-                    0f, 0.005f, -0.022f,
-                    hw, 0.122f, hw - 0.010f, 0.112f, 0.128f,
-                    p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.96f,
+                    0f, -0.008f, -0.018f,
+                    hw * 0.88f, 0.108f, hw * 0.96f, 0.112f, 0.156f,
+                    p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.88f,
+                    chamferFrac = 0.28f, bevelSegs = 4, cornerSegs = 4,
                 )
-                // Sloped painted brow cowl
-                b.addChamferedPrism(
-                    0f, 0f, 0.066f,
-                    hw - 0.004f, 0.116f + armor.massFactor * 0.012f,
-                    0.090f, 0.092f, 0.068f,
-                    pri, MechPbrMaterial.PAINTED_METAL, ao = 1.03f, topSlopeDzPerY = -0.14f,
-                )
-                // Recessed optical glass visor channel + glowing twin amber optics
-                b.addChamferedPrism(
-                    0f, 0.112f, 0.004f,
-                    0.096f, 0.024f, 0.088f, 0.020f, 0.052f,
-                    p.chassisDarkColor, MechPbrMaterial.OPTIC_GLASS, ao = 0.88f,
-                )
-                b.addChamferedPrism(
-                    -0.022f, 0.132f, 0.004f,
-                    0.048f, 0.008f, 0.042f, 0.007f, 0.018f,
-                    acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.06f,
-                )
-                // Continuous smooth 3D tubular steel roll-cage loop + side mounting collars
-                val cageSpan = 0.136f + armor.massFactor * 0.018f
-                b.addToroidalArc(
-                    cx = 0f, cy = -0.015f, cz = 0.088f,
-                    majorRadius = cageSpan, tubeRadius = 0.015f,
-                    axisNormalX = 0f, axisNormalY = 1f, axisNormalZ = 0f,
-                    startDeg = 0f, sweepDeg = 180f,
-                    colorInt = p.steelBrightColor, mat = MechPbrMaterial.EXPOSED_STEEL,
-                    majorSteps = 20, minorSteps = 10, ao = 1.04f,
-                )
+                // Sleek low-profile sloped olive-tan crown dome cowl tapering over knightly visor
+                b.withLocalTransform(tx = 0f, ty = 0.008f, tz = 0.056f, pitchDeg = -18f) {
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        hw * 0.84f, 0.112f, 0.052f, 0.080f, 0.056f,
+                        pri, MechPbrMaterial.PAINTED_METAL, ao = 1.04f,
+                        chamferFrac = 0.28f, topSlopeDzPerY = -0.22f,
+                        bevelSegs = 4, cornerSegs = 4,
+                    )
+                    // Raised central crown ridge highlight strip
+                    b.addChamferedPrism(
+                        0f, 0.014f, 0.028f,
+                        0.026f, 0.072f, 0.020f, 0.056f, 0.012f,
+                        hi, MechPbrMaterial.PAINTED_METAL, ao = 1.06f,
+                        chamferFrac = 0.24f,
+                    )
+                }
+                // Narrow forward-sloped knightly faceplate & razor electric cyan optic slits
+                b.withLocalTransform(tx = 0f, ty = 0.094f, tz = -0.004f, pitchDeg = -16f) {
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        0.050f, 0.024f, 0.064f, 0.026f, 0.114f,
+                        p.chassisDarkColor, MechPbrMaterial.OPTIC_GLASS, ao = 0.64f,
+                        chamferFrac = 0.24f, bevelSegs = 3, cornerSegs = 3,
+                    )
+                    // Signature narrow tapering olive-tan nose fairing
+                    b.addChamferedPrism(
+                        0f, 0.021f, 0.004f,
+                        0.024f, 0.012f, 0.042f, 0.014f, 0.104f,
+                        pri, MechPbrMaterial.PAINTED_METAL, ao = 1.04f,
+                        chamferFrac = 0.24f, bevelSegs = 3, cornerSegs = 3,
+                    )
+                    // Razor-thin vertical electric cyan center optic slit
+                    b.addChamferedPrism(
+                        0f, 0.039f, -0.006f,
+                        0.0048f, 0.005f, 0.0048f, 0.005f, 0.054f,
+                        acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.08f,
+                    )
+                    // Crisp subtle angled side-eye cyan sensor slits
+                    for (s in -1..1 step 2) {
+                        b.withLocalTransform(tx = s * 0.042f, ty = 0.030f, tz = 0.012f, rollDeg = s * 22f, yawDeg = -s * 24f) {
+                            b.addChamferedPrism(
+                                0f, 0f, 0f,
+                                0.012f, 0.005f, 0.010f, 0.005f, 0.0055f,
+                                acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.06f,
+                            )
+                        }
+                        // Sleek angled tan cheek armor guards hugging the visor tight
+                        b.withLocalTransform(tx = s * 0.064f, ty = -0.014f, tz = -0.006f, rollDeg = -s * 10f, yawDeg = -s * 30f) {
+                            b.addChamferedPrism(
+                                0f, 0f, 0f,
+                                0.020f, 0.042f, 0.016f, 0.036f, 0.096f,
+                                pri, MechPbrMaterial.PAINTED_METAL, ao = 1.01f,
+                                chamferFrac = 0.24f,
+                            )
+                        }
+                    }
+                }
+                // Compact symmetrical ear turret bearing drums + Twin sturdy upright blade antennae!
                 for (s in -1..1 step 2) {
                     b.addSmoothCylinder(
-                        s * cageSpan, -0.015f, -0.045f,
-                        s * cageSpan, -0.015f, 0.092f,
-                        0.015f, 0.015f,
-                        p.steelColor, MechPbrMaterial.EXPOSED_STEEL, segments = 14, ao = 1.02f,
+                        s * 0.082f, -0.012f, 0.002f,
+                        s * 0.130f, -0.012f, 0.002f,
+                        0.036f, 0.034f,
+                        p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 20, ao = 0.92f,
+                    )
+                    b.addSmoothCylinder(
+                        s * 0.128f, -0.012f, 0.002f,
+                        s * 0.152f, -0.012f, 0.002f,
+                        0.024f, 0.022f,
+                        p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 18, ao = 1.02f,
+                    )
+                    b.addChamferedPrism(
+                        s * 0.150f, -0.014f, 0.022f,
+                        0.018f, 0.026f, 0.015f, 0.022f, 0.060f,
+                        p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.88f,
+                        chamferFrac = 0.22f,
+                    )
+                    b.addChamferedPrism(
+                        s * 0.152f, -0.018f, 0.132f,
+                        0.012f, 0.019f, 0.006f, 0.010f, 0.172f,
+                        p.chassisColor, MechPbrMaterial.EXPOSED_STEEL, ao = 0.98f,
+                        chamferFrac = 0.20f, topShiftY = -0.008f, bevelSegs = 2, cornerSegs = 2,
                     )
                 }
             }
@@ -815,12 +1047,14 @@ object MechPartMeshes {
                     0f, 0.006f, -0.022f,
                     hw, 0.138f, hw - 0.012f, 0.128f, 0.136f,
                     pri, MechPbrMaterial.PAINTED_METAL, ao = 0.99f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 // Towering overhanging armored siege brow
                 b.addChamferedPrism(
                     0f, 0.025f, 0.082f,
                     hw + 0.018f, 0.150f, 0.122f, 0.125f, 0.088f,
                     hi, MechPbrMaterial.PAINTED_METAL, ao = 1.03f, topSlopeDzPerY = -0.10f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 // Stepped cheek armor bolsters
                 for (s in -1..1 step 2) {
@@ -928,18 +1162,20 @@ object MechPartMeshes {
             }
         }
 
-        // Tall shoulder/head comms whip antenna on left rear
-        b.addSmoothCylinder(
-            -0.145f, -0.075f, -0.06f,
-            -0.155f, -0.095f, 0.25f,
-            0.011f, 0.006f,
-            p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 10, ao = 1.0f,
-        )
-        b.addEllipsoidOrDome(
-            -0.155f, -0.095f, 0.258f,
-            0.012f, 0.012f, 0.012f,
-            acc, MechPbrMaterial.EMISSIVE_CORE, slices = 12, stacks = 6, ao = 1.08f,
-        )
+        // Tall shoulder/head comms whip antenna on left rear (omitted on VANGUARD which uses twin blade antennae)
+        if (arch != VisualShapeArchetype.VANGUARD_INDUSTRIAL) {
+            b.addSmoothCylinder(
+                -0.145f, -0.075f, -0.06f,
+                -0.155f, -0.095f, 0.25f,
+                0.011f, 0.006f,
+                p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 10, ao = 1.0f,
+            )
+            b.addEllipsoidOrDome(
+                -0.155f, -0.095f, 0.258f,
+                0.012f, 0.012f, 0.012f,
+                acc, MechPbrMaterial.EMISSIVE_CORE, slices = 12, stacks = 6, ao = 1.08f,
+            )
+        }
 
         if (tier >= 4 && arch != null) {
             b.addChamferedPrism(
@@ -978,12 +1214,12 @@ object MechPartMeshes {
         b.addEllipsoidOrDome(
             0f, 0f, 0f,
             0.068f, 0.068f, 0.068f,
-            p.steelColor, MechPbrMaterial.EXPOSED_STEEL, slices = 18, stacks = 8, ao = 0.94f,
+            p.steelColor, MechPbrMaterial.EXPOSED_STEEL, slices = 24, stacks = 12, ao = 0.94f,
         )
         b.addCorrugatedBellows(
             0f, 0f, -0.02f,
             0f, 0f, -0.11f,
-            radius = 0.072f, ribs = 2, ao = 0.86f,
+            radius = 0.072f, ribs = 2, ao = 0.86f, segments = 22,
         )
 
         // Core structural thigh femur cylinder connecting hip cleanly into knee drum (-0.420f)
@@ -991,7 +1227,7 @@ object MechPartMeshes {
             0f, 0f, -0.04f,
             0f, 0f, -0.420f,
             0.056f, 0.050f,
-            p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 18, ao = 0.90f,
+            p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 22, ao = 0.90f,
         )
 
         val scaleW = 1.0f + armor.massFactor * 0.14f
@@ -1008,16 +1244,54 @@ object MechPartMeshes {
                 }
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                // Dark gunmetal inner mechanical thigh core tucked cleanly inside outer femur shell
                 b.addChamferedPrism(
-                    0f, 0.008f, -0.215f,
-                    0.092f * scaleW, 0.096f * scaleW,
-                    0.104f * scaleW, 0.108f * scaleW,
-                    0.265f, pri, MechPbrMaterial.PAINTED_METAL, ao = 1.01f,
+                    -sideSign * 0.012f, -0.018f, -0.220f,
+                    0.068f * scaleW, 0.076f * scaleW,
+                    0.074f * scaleW, 0.082f * scaleW,
+                    0.268f, p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.86f,
+                    chamferFrac = 0.24f, bevelSegs = 4, cornerSegs = 3,
                 )
-                b.addSteppedPlate(
-                    0f, 0.102f * scaleW, -0.205f,
-                    0.068f * scaleW, 0.018f, 0.095f,
-                    plateColor = hi, depthDirY = 1f, ao = 1.04f,
+                // Flared sculpted olive-tan outer femur armor shell with crisp seam groove
+                b.withLocalTransform(
+                    tx = sideSign * 0.044f * scaleW, ty = 0.024f, tz = -0.186f,
+                    pitchDeg = 5f, rollDeg = -sideSign * 11f, yawDeg = sideSign * 10f,
+                ) {
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        0.068f * scaleW, 0.098f * scaleW,
+                        0.106f * scaleW, 0.124f * scaleW,
+                        0.312f, pri, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
+                        chamferFrac = 0.24f, topSlopeDzPerY = -0.20f,
+                        bevelSegs = 4, cornerSegs = 4,
+                    )
+                    // Raised sun-lit front bevel ridge plate + recessed dark panel seam groove
+                    b.addChamferedPrism(
+                        sideSign * 0.010f, 0.098f * scaleW, 0.012f,
+                        0.044f * scaleW, 0.018f,
+                        0.068f * scaleW, 0.022f,
+                        0.235f, hi, MechPbrMaterial.PAINTED_METAL, ao = 1.05f,
+                        chamferFrac = 0.22f,
+                    )
+                    b.addChamferedPrism(
+                        sideSign * 0.010f, 0.114f * scaleW, -0.025f,
+                        0.040f * scaleW, 0.005f,
+                        0.052f * scaleW, 0.005f,
+                        0.010f, p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.62f,
+                    )
+                }
+                // Dark gunmetal lateral hip guard cuff + exposed steel piston damper
+                b.addChamferedPrism(
+                    sideSign * (0.098f * scaleW), -0.012f, -0.092f,
+                    0.026f, 0.072f, 0.022f, 0.064f, 0.118f,
+                    p.panelColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.92f,
+                    chamferFrac = 0.24f,
+                )
+                b.addSmoothCylinder(
+                    -sideSign * 0.068f, 0.025f, -0.072f,
+                    -sideSign * 0.062f, 0.022f, -0.355f,
+                    0.017f, 0.015f,
+                    p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 14, ao = 0.98f,
                 )
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
@@ -1077,36 +1351,36 @@ object MechPartMeshes {
         val hi = setHi(legsItem, p, cosmetic)
         val acc = setAcc(legsItem, p, cosmetic)
 
-        // Heavy exposed 20-sided steel knee drum + projecting hinge pin right at knee origin (z=0)!
+        // Heavy exposed 24-sided steel knee drum + rounded lip bevels & hinge pin right at knee origin (z=0)!
         b.addSmoothCylinder(
             -0.082f, 0f, 0f,
             0.082f, 0f, 0f,
             0.062f, 0.062f,
-            p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 20, ao = 0.94f,
+            p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 26, ao = 0.94f,
         )
         b.addSmoothCylinder(
             -0.096f, 0f, 0f,
             0.096f, 0f, 0f,
             0.028f, 0.028f,
-            p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 16, ao = 1.04f,
+            p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 20, ao = 1.04f,
         )
         // Corrugated rubber knee gaiter + structural tibia core reaching down to ankle (-0.415f)
         b.addCorrugatedBellows(
             0f, 0f, -0.02f,
             0f, 0f, -0.10f,
-            radius = 0.068f, ribs = 2, ao = 0.85f,
+            radius = 0.068f, ribs = 2, ao = 0.85f, segments = 22,
         )
         b.addSmoothCylinder(
             0f, 0f, -0.04f,
             0f, 0f, -0.415f,
             0.054f, 0.048f,
-            p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 18, ao = 0.88f,
+            p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 22, ao = 0.88f,
         )
         // Corrugated ankle rubber gaiter right above foot joint (-0.415f)
         b.addCorrugatedBellows(
             0f, 0f, -0.34f,
             0f, 0f, -0.415f,
-            radius = 0.062f, ribs = 2, ao = 0.84f,
+            radius = 0.062f, ribs = 2, ao = 0.84f, segments = 22,
         )
 
         when (arch) {
@@ -1121,21 +1395,76 @@ object MechPartMeshes {
                 }
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                // Inner dark gunmetal calf & front mechanical track
                 b.addChamferedPrism(
-                    0f, 0.015f, -0.215f,
-                    0.078f, 0.088f, 0.094f, 0.102f, 0.255f,
-                    p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.96f,
+                    0f, -0.004f, -0.205f,
+                    0.076f, 0.088f, 0.092f, 0.100f, 0.285f,
+                    p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.92f,
+                    chamferFrac = 0.34f, bevelSegs = 4, cornerSegs = 3,
                 )
-                // Contoured stepped knee guard + shin greave
-                b.addSteppedPlate(
-                    0f, 0.092f, -0.005f,
-                    0.072f, 0.024f, 0.062f,
-                    plateColor = pri, depthDirY = 1f, ao = 1.04f,
+                // Signature concentric machined knee drum outer rim caps
+                for (s in -1..1 step 2) {
+                    b.addSmoothCylinder(
+                        s * 0.076f, 0f, 0f,
+                        s * 0.098f, 0f, 0f,
+                        0.066f, 0.066f,
+                        p.panelColor, MechPbrMaterial.EXPOSED_STEEL, segments = 26, ao = 0.98f,
+                    )
+                }
+                // Angled sharp desert-tan kneecap armor prow with recessed cyan vent tucked underneath
+                b.withLocalTransform(tx = 0f, ty = 0.082f, tz = 0.002f, pitchDeg = -10f) {
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        0.056f, 0.032f, 0.074f, 0.036f, 0.132f,
+                        pri, MechPbrMaterial.PAINTED_METAL, ao = 1.04f,
+                        chamferFrac = 0.34f, topSlopeDzPerY = -0.20f,
+                        bevelSegs = 4, cornerSegs = 3,
+                    )
+                    b.addChamferedPrism(
+                        0f, 0.026f, -0.012f,
+                        0.036f, 0.012f, 0.044f, 0.012f, 0.074f,
+                        p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.90f,
+                    )
+                }
+                // Subtle razor cyan micro-vent tucked right beneath the knee hinge
+                b.addChamferedPrism(
+                    0f, 0.088f, -0.092f,
+                    0.024f, 0.006f, 0.024f, 0.006f, 0.006f,
+                    acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.06f,
                 )
-                b.addSteppedPlate(
-                    0f, 0.098f, -0.205f,
-                    0.066f, 0.020f, 0.112f,
-                    plateColor = hi, depthDirY = 1f, ao = 1.03f,
+                // Bold wrapped olive-tan front/lateral shin greave shells framing dark center recess
+                b.withLocalTransform(tx = 0f, ty = 0.028f, tz = -0.215f, pitchDeg = 3f) {
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        0.088f, 0.094f, 0.106f, 0.108f, 0.228f,
+                        pri, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
+                        chamferFrac = 0.24f, topSlopeDzPerY = -0.14f,
+                        bevelSegs = 4, cornerSegs = 4,
+                    )
+                    // Recessed vertical dark gunmetal front armor track + razor cyan micro-slit
+                    b.addChamferedPrism(
+                        0f, 0.094f, -0.010f,
+                        0.038f, 0.018f, 0.044f, 0.018f, 0.178f,
+                        p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.60f,
+                        chamferFrac = 0.20f,
+                    )
+                    b.addChamferedPrism(
+                        0f, 0.109f, 0.032f,
+                        0.019f, 0.006f, 0.019f, 0.006f, 0.005f,
+                        acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.06f,
+                    )
+                }
+                // Prominent circular lateral calf pod with subtle vertical cyan vent slit
+                b.addSmoothCylinder(
+                    sideSign * 0.068f, -0.006f, -0.185f,
+                    sideSign * 0.118f, -0.006f, -0.185f,
+                    0.064f, 0.058f,
+                    p.panelColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 22, ao = 0.94f,
+                )
+                b.addChamferedPrism(
+                    sideSign * 0.119f, 0.018f, -0.205f,
+                    0.005f, 0.006f, 0.005f, 0.006f, 0.032f,
+                    acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.05f,
                 )
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
@@ -1219,7 +1548,7 @@ object MechPartMeshes {
         b.addEllipsoidOrDome(
             0f, 0f, 0f,
             0.058f, 0.058f, 0.058f,
-            p.steelColor, MechPbrMaterial.EXPOSED_STEEL, slices = 16, stacks = 8, ao = 0.94f,
+            p.steelColor, MechPbrMaterial.EXPOSED_STEEL, slices = 22, stacks = 10, ao = 0.94f,
         )
 
         when (arch) {
@@ -1231,31 +1560,77 @@ object MechPartMeshes {
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
-                // Thick vulcanized rubber treaded sole flush with z = -0.115f
-                b.addChamferedPrism(
-                    0f, 0.035f, soleZ + 0.024f,
-                    0.104f + mass, 0.172f + mass,
-                    0.098f + mass, 0.162f + mass, 0.048f,
-                    p.chassisDarkColor, MechPbrMaterial.RUBBER_GASKET, ao = 0.84f,
+                // Signature twin large circular machined rotary ankle drums flanking the ankle!
+                b.addSmoothCylinder(
+                    -0.108f, -0.012f, 0.012f,
+                    0.108f, -0.012f, 0.012f,
+                    0.072f, 0.072f,
+                    p.chassisColor, MechPbrMaterial.EXPOSED_STEEL, segments = 26, ao = 0.94f,
                 )
-                // Machined steel midsole plate
+                for (s in -1..1 step 2) {
+                    b.addSmoothCylinder(
+                        s * 0.098f, -0.012f, 0.012f,
+                        s * 0.122f, -0.012f, 0.012f,
+                        0.056f, 0.054f,
+                        p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 22, ao = 1.02f,
+                    )
+                    b.addSmoothCylinder(
+                        s * 0.118f, -0.012f, 0.012f,
+                        s * 0.128f, -0.012f, 0.012f,
+                        0.032f, 0.032f,
+                        p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 18, ao = 0.80f,
+                    )
+                }
+                // Sloped desert-tan ankle cuff shield bridging drum -> instep
+                b.withLocalTransform(tx = 0f, ty = 0.042f, tz = 0.012f, pitchDeg = -18f) {
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        0.088f + mass, 0.084f, 0.078f + mass, 0.074f, 0.072f,
+                        pri, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
+                        chamferFrac = 0.30f, bevelSegs = 4, cornerSegs = 3,
+                    )
+                }
+                // Chunky multi-block armored dark gunmetal sole flush with z = -0.115f
                 b.addChamferedPrism(
-                    0f, 0.032f, soleZ + 0.058f,
-                    0.096f + mass, 0.160f + mass,
-                    0.090f + mass, 0.148f + mass, 0.022f,
-                    p.steelColor, MechPbrMaterial.EXPOSED_STEEL, ao = 1.0f,
+                    0f, 0.025f, soleZ + 0.026f,
+                    0.112f + mass, 0.172f + mass,
+                    0.106f + mass, 0.162f + mass, 0.052f,
+                    p.chassisDarkColor, MechPbrMaterial.RUBBER_GASKET, ao = 0.82f,
+                    chamferFrac = 0.28f,
                 )
-                // Beveled armored upper toe cowl + dual front toe cleats
+                // Twin separated front gunmetal armored toe bumpers + rear heel anchor pad
+                for (s in -1..1 step 2) {
+                    b.addChamferedPrism(
+                        s * 0.074f, 0.145f + mass, soleZ + 0.036f,
+                        0.046f, 0.068f, 0.040f, 0.058f, 0.068f,
+                        p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.94f,
+                        topSlopeDzPerY = -0.22f, bevelSegs = 3, cornerSegs = 3,
+                    )
+                }
                 b.addChamferedPrism(
-                    0f, 0.015f, soleZ + 0.092f,
-                    0.088f + mass, 0.140f + mass,
-                    0.076f + mass, 0.108f + mass, 0.056f,
-                    pri, MechPbrMaterial.PAINTED_METAL, ao = 1.02f, topSlopeDzPerY = -0.18f,
+                    0f, 0.162f + mass, soleZ + 0.032f,
+                    0.042f, 0.058f, 0.038f, 0.048f, 0.058f,
+                    p.panelColor, MechPbrMaterial.EXPOSED_STEEL, ao = 0.98f,
+                    topSlopeDzPerY = -0.20f,
                 )
-                b.addSteppedPlate(
-                    0f, 0.145f + mass, soleZ + 0.065f,
-                    0.072f, 0.020f, 0.028f,
-                    plateColor = hi, depthDirY = 1f, ao = 1.04f,
+                b.addChamferedPrism(
+                    0f, -0.132f - mass, soleZ + 0.036f,
+                    0.088f, 0.056f, 0.078f, 0.048f, 0.066f,
+                    p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.92f,
+                )
+                // Sloped olive-tan armored instep shield sweeping forward over crisp razor cyan toe slit
+                b.withLocalTransform(tx = 0f, ty = 0.092f + mass, tz = soleZ + 0.074f, pitchDeg = -22f) {
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        0.072f + mass, 0.076f, 0.062f + mass, 0.064f, 0.048f,
+                        hi, MechPbrMaterial.PAINTED_METAL, ao = 1.04f,
+                        chamferFrac = 0.24f, bevelSegs = 3, cornerSegs = 3,
+                    )
+                }
+                b.addChamferedPrism(
+                    0f, 0.148f + mass, soleZ + 0.068f,
+                    0.042f, 0.007f, 0.040f, 0.006f, 0.0055f,
+                    acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.06f,
                 )
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
@@ -1357,7 +1732,7 @@ object MechPartMeshes {
         b.addEllipsoidOrDome(
             0f, 0f, 0f,
             0.068f, 0.068f, 0.068f,
-            p.steelColor, MechPbrMaterial.EXPOSED_STEEL, slices = 18, stacks = 8, ao = 0.96f,
+            p.steelColor, MechPbrMaterial.EXPOSED_STEEL, slices = 24, stacks = 12, ao = 0.96f,
         )
 
         when (arch) {
@@ -1366,22 +1741,67 @@ object MechPartMeshes {
                     -sideSign * 0.055f, 0f, 0f,
                     sideSign * 0.035f, 0f, 0.025f,
                     0.072f, 0.062f,
-                    p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 18, ao = 0.96f,
+                    p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 22, ao = 0.96f,
                 )
             }
             VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                // Compact downward-sloped tank-block armored pauldron hugging torso traps closely
                 b.addChamferedPrism(
-                    sideSign * (0.048f * sScale), 0f, 0.062f,
-                    0.118f * sScale, 0.135f * sScale,
-                    0.088f * sScale, 0.105f * sScale,
-                    0.115f, pri, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
-                    topSlopeDzPerY = -0.10f,
+                    -sideSign * 0.016f, 0f, 0.036f,
+                    0.084f * sScale, 0.112f * sScale,
+                    0.072f * sScale, 0.100f * sScale,
+                    0.110f, p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.88f,
+                    chamferFrac = 0.24f, bevelSegs = 3, cornerSegs = 3,
                 )
-                b.addSteppedPlate(
-                    sideSign * (0.148f * sScale), 0f, 0.048f,
-                    0.022f, 0.086f, 0.042f,
-                    plateColor = hi, depthDirX = sideSign, ao = 1.04f,
-                )
+                b.withLocalTransform(
+                    tx = sideSign * (0.052f * sScale), ty = 0f, tz = 0.042f,
+                    rollDeg = -sideSign * 26f,
+                ) {
+                    // Main outer olive-tan angled shoulder dome cap (sharp industrial bevels)
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        0.092f * sScale, 0.128f * sScale,
+                        0.068f * sScale, 0.102f * sScale,
+                        0.128f, pri, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
+                        chamferFrac = 0.24f, topSlopeDzPerY = -0.14f,
+                        bevelSegs = 4, cornerSegs = 4,
+                    )
+                    // Raised upper bevel crest + subtle thin cyan marker slit
+                    b.addChamferedPrism(
+                        -sideSign * 0.012f, 0.008f, 0.068f,
+                        0.052f * sScale, 0.084f * sScale,
+                        0.042f * sScale, 0.070f * sScale,
+                        0.022f, hi, MechPbrMaterial.PAINTED_METAL, ao = 1.05f,
+                        chamferFrac = 0.22f,
+                    )
+                    b.addChamferedPrism(
+                        sideSign * 0.014f, 0.064f * sScale, 0.076f,
+                        0.026f, 0.007f, 0.024f, 0.006f, 0.005f,
+                        acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.06f,
+                    )
+                    // Recessed lateral dark gunmetal vent pocket with thin vertical cyan gill slits
+                    b.addChamferedPrism(
+                        sideSign * (0.084f * sScale), 0f, -0.008f,
+                        0.018f, 0.076f * sScale, 0.016f, 0.068f * sScale, 0.076f,
+                        p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.56f,
+                        chamferFrac = 0.18f,
+                    )
+                    for (g in -1..1) {
+                        b.addChamferedPrism(
+                            sideSign * (0.100f * sScale), g * 0.022f, -0.008f,
+                            0.005f, 0.0045f, 0.005f, 0.0045f, 0.040f,
+                            acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.06f,
+                        )
+                    }
+                    // Lower dark gunmetal corner cuff framing upper arm
+                    b.addChamferedPrism(
+                        sideSign * (0.018f * sScale), 0f, -0.070f,
+                        0.090f * sScale, 0.118f * sScale,
+                        0.082f * sScale, 0.108f * sScale, 0.036f,
+                        p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.88f,
+                        chamferFrac = 0.24f,
+                    )
+                }
             }
             VisualShapeArchetype.AEGIS_SIEGE -> {
                 b.addChamferedPrism(
@@ -1389,11 +1809,13 @@ object MechPartMeshes {
                     0.155f * sScale, 0.168f * sScale,
                     0.125f * sScale, 0.138f * sScale,
                     0.165f, pri, MechPbrMaterial.PAINTED_METAL, ao = 1.02f,
+                    bevelSegs = 4, cornerSegs = 4,
                 )
                 b.addSteppedPlate(
                     sideSign * (0.198f * sScale), 0f, 0.058f,
                     0.028f, 0.118f, 0.062f,
                     plateColor = acc, depthDirX = sideSign, ao = 1.04f,
+                    bevelSegs = 3, cornerSegs = 3,
                 )
             }
             VisualShapeArchetype.PHANTOM_RECON -> {
@@ -1476,6 +1898,47 @@ object MechPartMeshes {
                     pri, MechPbrMaterial.PAINTED_METAL, segments = 20, ao = 1.01f,
                 )
             }
+            VisualShapeArchetype.VANGUARD_INDUSTRIAL -> {
+                val hi = setHi(armsItem, p, cosmetic)
+                // Exposed steel hydraulic actuator on inner face
+                b.addSmoothCylinder(
+                    -sideSign * 0.050f, 0.014f, -0.048f,
+                    -sideSign * 0.046f, 0.012f, -len + 0.042f,
+                    0.014f, 0.012f,
+                    p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 14, ao = 0.98f,
+                )
+                // Sculpted angled khaki-tan outer bicep armor shell + tucked gunmetal core (same tilt, zero clipping)
+                b.withLocalTransform(tx = sideSign * 0.020f, ty = 0.006f, tz = -len * 0.48f, rollDeg = -sideSign * 6f) {
+                    b.addChamferedPrism(
+                        -sideSign * 0.014f, -0.008f, -0.008f,
+                        0.044f, 0.048f, 0.048f, 0.052f, len * 0.56f,
+                        p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.90f,
+                        chamferFrac = 0.34f, bevelSegs = 3, cornerSegs = 3,
+                    )
+                    b.addChamferedPrism(
+                        0f, 0f, 0f,
+                        0.056f, 0.066f, 0.068f, 0.074f, len * 0.62f,
+                        pri, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
+                        chamferFrac = 0.32f, topSlopeDzPerY = -0.14f,
+                        bevelSegs = 4, cornerSegs = 3,
+                    )
+                    b.addChamferedPrism(
+                        sideSign * 0.054f, 0.006f, 0.004f,
+                        0.014f, 0.042f, 0.020f, 0.048f, len * 0.42f,
+                        hi, MechPbrMaterial.PAINTED_METAL, ao = 1.05f,
+                        chamferFrac = 0.30f,
+                    )
+                }
+                // Dark gunmetal elbow guard collar rim wrapping elbow drum
+                for (s in -1..1 step 2) {
+                    b.addSmoothCylinder(
+                        s * 0.058f, 0f, -len,
+                        s * 0.076f, 0f, -len,
+                        0.058f, 0.058f,
+                        p.panelColor, MechPbrMaterial.EXPOSED_STEEL, segments = 24, ao = 0.96f,
+                    )
+                }
+            }
             else -> {
                 b.addChamferedPrism(
                     0f, 0f, -len * 0.52f,
@@ -1489,13 +1952,13 @@ object MechPartMeshes {
             -0.066f, 0f, -len,
             0.066f, 0f, -len,
             0.054f, 0.054f,
-            p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 20, ao = 0.94f,
+            p.steelDarkColor, MechPbrMaterial.EXPOSED_STEEL, segments = 26, ao = 0.94f,
         )
         b.addSmoothCylinder(
-            -0.078f, 0f, -len,
-            0.078f, 0f, -len,
+            -0.082f, 0f, -len,
+            0.082f, 0f, -len,
             0.024f, 0.024f,
-            p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 14, ao = 1.04f,
+            p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, segments = 20, ao = 1.04f,
         )
     }
 
@@ -1588,18 +2051,19 @@ object MechPartMeshes {
         val arch = armsItem?.visualVariant?.archetype
         val pri = setPri(armsItem, p, armor, cosmetic)
         val hi = setHi(armsItem, p, cosmetic)
+        val acc = setAcc(armsItem, p, cosmetic)
 
-        // Elbow rubber bellows coupling + steel structural radius/ulna core
+        // Elbow rubber bellows coupling + gunmetal structural radius/ulna core
         b.addCorrugatedBellows(
             0f, 0f, -0.02f,
             0f, 0f, -0.085f,
-            radius = 0.052f, ribs = 2, ao = 0.85f,
+            radius = 0.050f, ribs = 2, ao = 0.82f,
         )
         b.addSmoothCylinder(
             0f, 0f, -0.02f,
             0f, 0f, -len,
-            0.044f, 0.038f,
-            p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 16, ao = 0.92f,
+            0.042f, 0.036f,
+            p.chassisColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, segments = 18, ao = 0.90f,
         )
 
         when (arch) {
@@ -1632,31 +2096,80 @@ object MechPartMeshes {
                 )
             }
             else -> {
+                // Sleek tapered angular desert-tan armored vambrace wrapping outer forearm
                 b.addChamferedPrism(
-                    0f, 0f, -len * 0.50f,
-                    0.072f, 0.072f, 0.064f, 0.064f, len * 0.64f,
-                    pri, MechPbrMaterial.PAINTED_METAL, ao = 1.01f,
+                    sideSign * 0.014f, 0.004f, -len * 0.48f,
+                    0.058f, 0.062f, 0.078f, 0.076f, len * 0.68f,
+                    pri, MechPbrMaterial.PAINTED_METAL, ao = 1.03f,
+                    chamferFrac = 0.34f, bevelSegs = 4, cornerSegs = 3,
+                )
+                // Raised outer highlight bevel plate matching the vambrace taper cleanly
+                b.addChamferedPrism(
+                    sideSign * 0.068f, 0.008f, -len * 0.48f,
+                    0.014f, 0.040f, 0.024f, 0.048f, len * 0.50f,
+                    hi, MechPbrMaterial.PAINTED_METAL, ao = 1.05f,
+                    chamferFrac = 0.32f,
+                )
+                // Dark gunmetal inner wrist cuff + crisp cyan wrist-vent micro-slit
+                b.addChamferedPrism(
+                    sideSign * 0.022f, 0.006f, -len * 0.84f,
+                    0.052f, 0.056f, 0.056f, 0.058f, 0.044f,
+                    p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.82f,
+                )
+                b.addChamferedPrism(
+                    sideSign * 0.066f, 0.012f, -len * 0.84f,
+                    0.007f, 0.022f, 0.007f, 0.022f, 0.012f,
+                    acc, MechPbrMaterial.EMISSIVE_CORE, ao = 1.12f,
                 )
             }
         }
 
-        // Steel wrist collar + rubber palm & articulated fingers at z = -len
+        // Steel wrist collar + gunmetal armored gauntlet palm + curved 3D articulated fingers!
         b.addSmoothCylinder(
             0f, 0f, -len + 0.032f,
-            0f, 0f, -len - 0.012f,
-            0.044f, 0.040f,
-            p.steelColor, MechPbrMaterial.EXPOSED_STEEL, segments = 16, ao = 0.96f,
+            0f, 0f, -len - 0.010f,
+            0.042f, 0.038f,
+            p.steelColor, MechPbrMaterial.EXPOSED_STEEL, segments = 18, ao = 0.96f,
         )
         b.addChamferedPrism(
-            0f, 0.008f, -len - 0.035f,
-            0.038f, 0.046f, 0.034f, 0.042f, 0.052f,
-            p.chassisDarkColor, MechPbrMaterial.RUBBER_GASKET, ao = 0.90f,
+            0f, 0.006f, -len - 0.034f,
+            0.036f, 0.042f, 0.034f, 0.040f, 0.048f,
+            p.chassisDarkColor, MechPbrMaterial.COMPOSITE_STRUCTURAL, ao = 0.90f,
+            chamferFrac = 0.34f,
         )
-        b.addChamferedPrism(
-            0f, 0.015f, -len - 0.072f,
-            0.036f, 0.022f, 0.032f, 0.018f, 0.028f,
-            p.steelBrightColor, MechPbrMaterial.EXPOSED_STEEL, ao = 1.02f,
-        )
+        // 4 curved segmented metallic fingers curling gently inward toward the palm
+        val inwardSign = -sideSign
+        for (fIdx in 0 until 4) {
+            val fy = 0.030f - fIdx * 0.020f
+            val fLen = when (fIdx) {
+                0 -> 0.036f; 1 -> 0.040f; 2 -> 0.037f; else -> 0.030f
+            }
+            b.withLocalTransform(tx = -inwardSign * 0.010f, ty = fy, tz = -len - 0.056f, rollDeg = inwardSign * 22f) {
+                b.addChamferedPrism(
+                    0f, 0f, -fLen * 0.45f,
+                    0.008f, 0.007f, 0.009f, 0.008f, fLen * 0.9f,
+                    p.steelColor, MechPbrMaterial.EXPOSED_STEEL, ao = 0.98f,
+                    bevelSegs = 2, cornerSegs = 2,
+                )
+                b.withLocalTransform(tx = 0f, ty = 0f, tz = -fLen * 0.88f, rollDeg = inwardSign * 34f) {
+                    b.addChamferedPrism(
+                        0f, 0f, -fLen * 0.36f,
+                        0.006f, 0.006f, 0.007f, 0.006f, fLen * 0.72f,
+                        p.chassisDarkColor, MechPbrMaterial.EXPOSED_STEEL, ao = 0.94f,
+                        bevelSegs = 2, cornerSegs = 2,
+                    )
+                }
+            }
+        }
+        // Opposable articulated metallic thumb
+        b.withLocalTransform(tx = inwardSign * 0.028f, ty = 0.038f, tz = -len - 0.038f, pitchDeg = -28f, rollDeg = inwardSign * 32f) {
+            b.addChamferedPrism(
+                0f, 0f, -0.022f,
+                0.008f, 0.009f, 0.010f, 0.010f, 0.044f,
+                p.steelColor, MechPbrMaterial.EXPOSED_STEEL, ao = 0.98f,
+                bevelSegs = 2, cornerSegs = 2,
+            )
+        }
     }
 
     // -------------------------------------------------------------------------

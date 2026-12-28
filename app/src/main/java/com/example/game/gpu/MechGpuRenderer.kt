@@ -5,8 +5,10 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
+import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.util.Log
 import com.example.game.character.CharacterPose
 import com.example.game.character.MechLoadout
@@ -22,11 +24,13 @@ import java.util.concurrent.TimeUnit
  * Genuine GPU-accelerated OpenGL ES 2.0 renderer for the articulated 3D mech rig.
  *
  * Architecture:
- * - Dedicated single-thread GL worker owning [EGL14] context, Pbuffer surface, and FBO
- *   with hardware `GL_DEPTH_COMPONENT16` Z-buffering and perspective-correct `1/w` interpolation.
+ * - Prefers an OpenGL ES 3.0 context with hardware **MSAA** (`2x`/`4x` multisampled renderbuffers
+ *   resolved via `glBlitFramebuffer` before readback) and falls back gracefully to single-sampled
+ *   OpenGL ES 2.0 FBO rendering when ES 3.0 or MSAA is unsupported by the GPU driver.
  * - Static vertex (`GL_ARRAY_BUFFER`) & index (`GL_ELEMENT_ARRAY_BUFFER`) buffers are uploaded
  *   once per [MechMeshBundle.key] and cached in GPU memory (zero per-frame mesh rebuilds).
- * - FBO resolution scales dynamically with [QualityPreset] (`1.0x`, `1.25x`, `1.5x` supersampling).
+ * - FBO resolution scales dynamically with [QualityPreset] (and supersamples more aggressively
+ *   when MSAA is unavailable so silhouettes stay crisp and anti-aliased).
  * - If hardware EGL/GLES initialization fails (e.g., headless JVM tests or unsupported GPU),
  *   fails safely by returning `null` so callers seamlessly fall back to Canvas rendering.
  */
@@ -55,6 +59,21 @@ class MechGpuRenderer {
     var gpuInitFailed: Boolean = false
         private set
 
+    @Volatile
+    var activeGlVersion: Int = 0
+        private set
+
+    @Volatile
+    var maxSupportedMsaaSamples: Int = 0
+        private set
+
+    @Volatile
+    var activeMsaaSamples: Int = 0
+        private set
+
+    val isMsaaActive: Boolean
+        get() = activeMsaaSamples >= 2
+
     // Owned exclusively by GL worker thread
     private var eglDisplay: EGLDisplay? = null
     private var eglContext: EGLContext? = null
@@ -74,9 +93,15 @@ class MechGpuRenderer {
     private var unifLightTint = -1
     private var unifNightFactor = -1
 
+    // Single-sample resolve FBO (always present when initialized)
     private var fboId = 0
     private var colorTexId = 0
     private var depthRbId = 0
+    // Optional OpenGL ES 3.0 multisample render FBO
+    private var msaaFboId = 0
+    private var msaaColorRbId = 0
+    private var msaaDepthRbId = 0
+    private var msaaDisabledByDriver = false
     private var fboW = 0
     private var fboH = 0
 
@@ -97,6 +122,7 @@ class MechGpuRenderer {
     private val skeleton = MechSkeletonState()
     private val viewProjMatrix = FloatArray(16)
     private val worldRotMatrix = FloatArray(9)
+    private val glbPipeline = GlbGpuPipeline()
 
     /**
      * Renders [loadout] in [pose] to an offscreen RGBA [Bitmap] anchored at
@@ -154,6 +180,147 @@ class MechGpuRenderer {
         }
     }
 
+    /**
+     * Renders an imported glTF 2.0 [GlbModelAsset] using the same EGL context, depth buffer,
+     * MSAA renderbuffers, and [Projection25D] view-projection matrix as the procedural mech.
+     */
+    fun renderGlbToBitmap(
+        asset: GlbModelAsset,
+        pose: CharacterPose,
+        pitchDegrees: Float,
+        scalePxPerMeter: Float,
+        fboWidthPx: Int,
+        fboHeightPx: Int,
+        anchorPxX: Float,
+        anchorPxY: Float,
+        sunDirX: Float,
+        sunDirY: Float,
+        sunDirZ: Float,
+        lightTintArgb: Int,
+        nightFactor: Float,
+        quality: QualityPreset,
+    ): Bitmap? {
+        if (isReleased || gpuInitFailed) return null
+        val targetW = fboWidthPx.coerceIn(32, 1024)
+        val targetH = fboHeightPx.coerceIn(32, 1024)
+
+        return try {
+            glExecutor.submit(
+                Callable<Bitmap?> {
+                    renderGlbOnGlThread(
+                        asset = asset,
+                        pose = pose,
+                        pitchDegrees = pitchDegrees,
+                        scalePxPerMeter = scalePxPerMeter,
+                        fboWidthPx = targetW,
+                        fboHeightPx = targetH,
+                        anchorPxX = anchorPxX,
+                        anchorPxY = anchorPxY,
+                        sunDirX = sunDirX,
+                        sunDirY = sunDirY,
+                        sunDirZ = sunDirZ,
+                        lightTintArgb = lightTintArgb,
+                        nightFactor = nightFactor,
+                        quality = quality,
+                    )
+                },
+            ).get(250, TimeUnit.MILLISECONDS)
+        } catch (t: Throwable) {
+            Log.w(TAG, "GPU GLB render failed; falling back to procedural mech", t)
+            null
+        }
+    }
+
+    private fun renderGlbOnGlThread(
+        asset: GlbModelAsset,
+        pose: CharacterPose,
+        pitchDegrees: Float,
+        scalePxPerMeter: Float,
+        fboWidthPx: Int,
+        fboHeightPx: Int,
+        anchorPxX: Float,
+        anchorPxY: Float,
+        sunDirX: Float,
+        sunDirY: Float,
+        sunDirZ: Float,
+        lightTintArgb: Int,
+        nightFactor: Float,
+        quality: QualityPreset,
+    ): Bitmap? {
+        if (!ensureGlInitialized()) {
+            gpuInitFailed = true
+            return null
+        }
+        if (!glbPipeline.ensureInitialized(::compileShader)) {
+            return null
+        }
+        val desiredSamples = desiredMsaaSamples(quality)
+        if (!ensureFboSize(fboWidthPx, fboHeightPx, desiredSamples)) {
+            gpuInitFailed = true
+            return null
+        }
+
+        MechKinematics.buildMechViewProjMatrix(
+            facingAngleRad = pose.facingAngleRad,
+            pitchDegrees = pitchDegrees,
+            scalePxPerMeter = scalePxPerMeter,
+            fboWidthPx = fboWidthPx,
+            fboHeightPx = fboHeightPx,
+            anchorPxX = anchorPxX,
+            anchorPxY = anchorPxY,
+            outMatrix = viewProjMatrix,
+            outWorldRot3x3 = worldRotMatrix,
+        )
+        val viewDir = MechKinematics.cameraViewDirWorld(pitchDegrees)
+
+        val renderTargetFbo = if (msaaFboId != 0 && activeMsaaSamples >= 2) msaaFboId else fboId
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, renderTargetFbo)
+        GLES20.glViewport(0, 0, fboWidthPx, fboHeightPx)
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glDepthMask(true)
+
+        glbPipeline.drawAsset(
+            asset = asset,
+            pose = pose,
+            viewProjMatrix = viewProjMatrix,
+            worldRotMatrix = worldRotMatrix,
+            viewDir = viewDir,
+            sunDirX = sunDirX,
+            sunDirY = sunDirY,
+            sunDirZ = sunDirZ,
+            lightTintArgb = lightTintArgb,
+            nightFactor = nightFactor,
+        )
+
+        val rb = readBackBuffer ?: return null
+        rb.position(0)
+        if (renderTargetFbo == msaaFboId && activeGlVersion >= 3) {
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, msaaFboId)
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, fboId)
+            GLES30.glBlitFramebuffer(
+                0, 0, fboWidthPx, fboHeightPx,
+                0, 0, fboWidthPx, fboHeightPx,
+                GLES30.GL_COLOR_BUFFER_BIT,
+                GLES30.GL_NEAREST,
+            )
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, fboId)
+        }
+        GLES20.glReadPixels(0, 0, fboWidthPx, fboHeightPx, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, rb)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+
+        val bmp = outputBitmap?.takeIf { !it.isRecycled && it.width == fboWidthPx && it.height == fboHeightPx }
+            ?: Bitmap.createBitmap(fboWidthPx, fboHeightPx, Bitmap.Config.ARGB_8888).also {
+                outputBitmap = it
+            }
+        rb.position(0)
+        bmp.copyPixelsFromBuffer(rb)
+        return bmp
+    }
+
     private fun renderOnGlThread(
         bundle: MechMeshBundle,
         loadout: MechLoadout,
@@ -176,7 +343,8 @@ class MechGpuRenderer {
             return null
         }
 
-        if (!ensureFboSize(fboWidthPx, fboHeightPx)) {
+        val desiredSamples = desiredMsaaSamples(quality)
+        if (!ensureFboSize(fboWidthPx, fboHeightPx, desiredSamples)) {
             gpuInitFailed = true
             return null
         }
@@ -199,7 +367,8 @@ class MechGpuRenderer {
         )
         val viewDir = MechKinematics.cameraViewDirWorld(pitchDegrees)
 
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboId)
+        val renderTargetFbo = if (msaaFboId != 0 && activeMsaaSamples >= 2) msaaFboId else fboId
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, renderTargetFbo)
         GLES20.glViewport(0, 0, fboWidthPx, fboHeightPx)
         GLES20.glClearColor(0f, 0f, 0f, 0f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -253,6 +422,17 @@ class MechGpuRenderer {
             .order(ByteOrder.nativeOrder())
             .also { readBackBuffer = it }
         rb.position(0)
+        if (msaaFboId != 0 && activeMsaaSamples >= 2) {
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, msaaFboId)
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, fboId)
+            GLES30.glBlitFramebuffer(
+                0, 0, fboWidthPx, fboHeightPx,
+                0, 0, fboWidthPx, fboHeightPx,
+                GLES30.GL_COLOR_BUFFER_BIT,
+                GLES30.GL_NEAREST,
+            )
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, fboId)
+        }
         GLES20.glReadPixels(0, 0, fboWidthPx, fboHeightPx, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, rb)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
 
@@ -262,9 +442,17 @@ class MechGpuRenderer {
             }
         rb.position(0)
         bmp.copyPixelsFromBuffer(rb)
-        @Suppress("UNUSED_EXPRESSION")
-        quality
         return bmp
+    }
+
+    private fun desiredMsaaSamples(quality: QualityPreset): Int {
+        if (activeGlVersion < 3 || msaaDisabledByDriver || maxSupportedMsaaSamples < 2) return 0
+        val cap = maxSupportedMsaaSamples
+        return when (quality) {
+            QualityPreset.LOW -> 0
+            QualityPreset.MEDIUM -> minOf(2, cap)
+            QualityPreset.HIGH -> minOf(4, cap)
+        }
     }
 
     private fun ensureGlInitialized(): Boolean {
@@ -275,34 +463,24 @@ class MechGpuRenderer {
             val versions = IntArray(2)
             if (!EGL14.eglInitialize(display, versions, 0, versions, 1)) return false
 
-            val configAttribs = intArrayOf(
-                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
-                EGL14.EGL_RED_SIZE, 8,
-                EGL14.EGL_GREEN_SIZE, 8,
-                EGL14.EGL_BLUE_SIZE, 8,
-                EGL14.EGL_ALPHA_SIZE, 8,
-                EGL14.EGL_DEPTH_SIZE, 16,
-                EGL14.EGL_NONE,
-            )
-            val configs = arrayOfNulls<EGLConfig>(1)
-            val numConfigs = IntArray(1)
-            if (!EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) ||
-                numConfigs[0] <= 0 || configs[0] == null
-            ) {
-                return false
-            }
-            val cfg = configs[0]!!
-
-            val ctxAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
-            val ctx = EGL14.eglCreateContext(display, cfg, EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
-            if (ctx == null || ctx == EGL14.EGL_NO_CONTEXT) return false
+            val (cfg, ctx, glMajor) = createPreferredGlContext(display) ?: return false
 
             val surfAttribs = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
             val surf = EGL14.eglCreatePbufferSurface(display, cfg, surfAttribs, 0)
             if (surf == null || surf == EGL14.EGL_NO_SURFACE) return false
 
             if (!EGL14.eglMakeCurrent(display, surf, surf, ctx)) return false
+
+            val glVersionStr = GLES20.glGetString(GLES20.GL_VERSION) ?: ""
+            val verifiedEs3 = glMajor >= 3 && glVersionStr.contains("ES 3")
+            val resolvedGlVersion = if (verifiedEs3) 3 else 2
+            val resolvedMaxMsaa = if (verifiedEs3) {
+                val maxArr = IntArray(1)
+                GLES30.glGetIntegerv(GLES30.GL_MAX_SAMPLES, maxArr, 0)
+                if (maxArr[0] >= 2) maxArr[0] else 0
+            } else {
+                0
+            }
 
             val vs = compileShader(GLES20.GL_VERTEX_SHADER, MechShaders.VERTEX_SHADER)
             val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, MechShaders.FRAGMENT_SHADER)
@@ -355,6 +533,8 @@ class MechGpuRenderer {
             eglContext = ctx
             eglSurface = surf
             programId = prog
+            activeGlVersion = resolvedGlVersion
+            maxSupportedMsaaSamples = resolvedMaxMsaa
 
             glInitialized = true
             true
@@ -379,11 +559,63 @@ class MechGpuRenderer {
         return shader
     }
 
-    private fun ensureFboSize(w: Int, h: Int): Boolean {
-        if (fboId != 0 && fboW == w && fboH == h) return true
+    private fun createPreferredGlContext(display: EGLDisplay): Triple<EGLConfig, EGLContext, Int>? {
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val numConfigs = IntArray(1)
+
+        // Try OpenGL ES 3.0 first for native hardware MSAA renderbuffers
+        val es3ConfigAttribs = intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_DEPTH_SIZE, 16,
+            EGL14.EGL_NONE,
+        )
+        if (EGL14.eglChooseConfig(display, es3ConfigAttribs, 0, configs, 0, 1, numConfigs, 0) &&
+            numConfigs[0] > 0 && configs[0] != null
+        ) {
+            val es3Cfg = configs[0]!!
+            val es3CtxAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
+            val es3Ctx = EGL14.eglCreateContext(display, es3Cfg, EGL14.EGL_NO_CONTEXT, es3CtxAttribs, 0)
+            if (es3Ctx != null && es3Ctx != EGL14.EGL_NO_CONTEXT) {
+                return Triple(es3Cfg, es3Ctx, 3)
+            }
+        }
+
+        // Compatible fallback: OpenGL ES 2.0 (uses SSAA supersampling when MSAA is unavailable)
+        val es2ConfigAttribs = intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_DEPTH_SIZE, 16,
+            EGL14.EGL_NONE,
+        )
+        if (!EGL14.eglChooseConfig(display, es2ConfigAttribs, 0, configs, 0, 1, numConfigs, 0) ||
+            numConfigs[0] <= 0 || configs[0] == null
+        ) {
+            return null
+        }
+        val es2Cfg = configs[0]!!
+        val es2CtxAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+        val es2Ctx = EGL14.eglCreateContext(display, es2Cfg, EGL14.EGL_NO_CONTEXT, es2CtxAttribs, 0)
+        if (es2Ctx == null || es2Ctx == EGL14.EGL_NO_CONTEXT) return null
+        return Triple(es2Cfg, es2Ctx, 2)
+    }
+
+    private fun ensureFboSize(w: Int, h: Int, desiredSamples: Int): Boolean {
+        val targetSamples = if (desiredSamples >= 2) desiredSamples else 0
+        if (fboId != 0 && fboW == w && fboH == h && activeMsaaSamples == targetSamples) return true
 
         deleteFbo()
         val ids = IntArray(1)
+
+        // Single-sampled resolve / fallback FBO
         GLES20.glGenFramebuffers(1, ids, 0)
         fboId = ids[0]
 
@@ -422,10 +654,60 @@ class MechGpuRenderer {
             return false
         }
 
+        // Optional ES 3.0 MSAA renderbuffer FBO (gracefully drops to single-sample if unsupported)
+        if (targetSamples >= 2 && activeGlVersion >= 3 && !msaaDisabledByDriver) {
+            val msaaOk = tryCreateMsaaFbo(w, h, targetSamples)
+            if (msaaOk) {
+                activeMsaaSamples = targetSamples
+            } else {
+                deleteMsaaFbo()
+                msaaDisabledByDriver = true
+                activeMsaaSamples = 0
+                Log.w(TAG, "MSAA ${targetSamples}x unavailable on current GL driver; falling back to single-sample + SSAA")
+            }
+        } else {
+            activeMsaaSamples = 0
+        }
+
         fboW = w
         fboH = h
         readBackBuffer = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
         return true
+    }
+
+    private fun tryCreateMsaaFbo(w: Int, h: Int, samples: Int): Boolean {
+        return try {
+            val ids = IntArray(1)
+            GLES30.glGenFramebuffers(1, ids, 0)
+            msaaFboId = ids[0]
+
+            GLES30.glGenRenderbuffers(1, ids, 0)
+            msaaColorRbId = ids[0]
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, msaaColorRbId)
+            GLES30.glRenderbufferStorageMultisample(GLES30.GL_RENDERBUFFER, samples, GLES30.GL_RGBA8, w, h)
+
+            GLES30.glGenRenderbuffers(1, ids, 0)
+            msaaDepthRbId = ids[0]
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, msaaDepthRbId)
+            GLES30.glRenderbufferStorageMultisample(GLES30.GL_RENDERBUFFER, samples, GLES30.GL_DEPTH_COMPONENT16, w, h)
+
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, msaaFboId)
+            GLES30.glFramebufferRenderbuffer(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_RENDERBUFFER, msaaColorRbId,
+            )
+            GLES30.glFramebufferRenderbuffer(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+                GLES30.GL_RENDERBUFFER, msaaDepthRbId,
+            )
+
+            val msaaStatus = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            msaaStatus == GLES30.GL_FRAMEBUFFER_COMPLETE && GLES20.glGetError() == GLES20.GL_NO_ERROR
+        } catch (t: Throwable) {
+            Log.w(TAG, "MSAA FBO creation failed", t)
+            false
+        }
     }
 
     private fun uploadBundle(bundle: MechMeshBundle): GpuBundleBuffers {
@@ -472,7 +754,28 @@ class MechGpuRenderer {
         }
     }
 
+    private fun deleteMsaaFbo() {
+        val ids = IntArray(1)
+        if (msaaColorRbId != 0) {
+            ids[0] = msaaColorRbId
+            GLES20.glDeleteRenderbuffers(1, ids, 0)
+            msaaColorRbId = 0
+        }
+        if (msaaDepthRbId != 0) {
+            ids[0] = msaaDepthRbId
+            GLES20.glDeleteRenderbuffers(1, ids, 0)
+            msaaDepthRbId = 0
+        }
+        if (msaaFboId != 0) {
+            ids[0] = msaaFboId
+            GLES20.glDeleteFramebuffers(1, ids, 0)
+            msaaFboId = 0
+        }
+        activeMsaaSamples = 0
+    }
+
     private fun deleteFbo() {
+        deleteMsaaFbo()
         val ids = IntArray(1)
         if (colorTexId != 0) {
             ids[0] = colorTexId
@@ -500,6 +803,7 @@ class MechGpuRenderer {
             glExecutor.submit {
                 vboCache.values.forEach { deleteGpuBundle(it) }
                 vboCache.clear()
+                glbPipeline.release()
                 deleteFbo()
                 if (programId != 0) {
                     GLES20.glDeleteProgram(programId)
@@ -517,6 +821,9 @@ class MechGpuRenderer {
                 eglDisplay = null
                 eglSurface = null
                 eglContext = null
+                activeGlVersion = 0
+                maxSupportedMsaaSamples = 0
+                activeMsaaSamples = 0
                 glInitialized = false
             }.get(250, TimeUnit.MILLISECONDS)
         } catch (_: Throwable) {

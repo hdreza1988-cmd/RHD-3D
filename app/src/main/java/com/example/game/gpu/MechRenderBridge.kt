@@ -39,8 +39,18 @@ class MechRenderBridge(
         colorFilter = PorterDuffColorFilter(Color.argb(255, 244, 178, 56), PorterDuff.Mode.SRC_IN)
     }
 
+    enum class ModelSource {
+        GLB,
+        PROCEDURAL_3D,
+        CANVAS_FALLBACK,
+    }
+
     private var lastRenderedBitmap: Bitmap? = null
     private val lastDstRect = RectF()
+
+    @Volatile
+    var activeModelSource: ModelSource = ModelSource.PROCEDURAL_3D
+        private set
 
     val isUsingGpuFallback: Boolean
         get() = gpuRenderer.gpuInitFailed
@@ -114,15 +124,63 @@ class MechRenderBridge(
         val logicalW = (BOX_METERS_W * displayScale).coerceAtLeast(32f)
         val logicalH = (BOX_METERS_H * displayScale).coerceAtLeast(32f)
 
-        val targetSs = when (quality) {
-            QualityPreset.LOW -> 1.00f
-            QualityPreset.MEDIUM -> 1.25f
-            QualityPreset.HIGH -> 1.50f
+        val targetSs = if (gpuRenderer.isMsaaActive) {
+            when (quality) {
+                QualityPreset.LOW -> 1.00f
+                QualityPreset.MEDIUM -> 1.20f
+                QualityPreset.HIGH -> 1.35f
+            }
+        } else {
+            // Boost supersampling on ES 2.0 / non-MSAA drivers to reduce silhouette stair-stepping
+            when (quality) {
+                QualityPreset.LOW -> 1.00f
+                QualityPreset.MEDIUM -> 1.35f
+                QualityPreset.HIGH -> 1.75f
+            }
         }
         val cappedSs = minOf(targetSs, 1024f / logicalW, 1024f / logicalH).coerceAtLeast(0.25f)
         val fboRenderScale = displayScale * cappedSs
         val fboW = (BOX_METERS_W * fboRenderScale).roundToInt().coerceIn(64, 1024)
         val fboH = (BOX_METERS_H * fboRenderScale).roundToInt().coerceIn(64, 1024)
+
+        val glbAsset = GlbModelRepository.loadedAsset
+        val glbBmp = if (glbAsset != null) {
+            gpuRenderer.renderGlbToBitmap(
+                asset = glbAsset,
+                pose = pose,
+                pitchDegrees = proj.pitchDegrees,
+                scalePxPerMeter = fboRenderScale,
+                fboWidthPx = fboW,
+                fboHeightPx = fboH,
+                anchorPxX = fboW * ANCHOR_FRAC_X,
+                anchorPxY = fboH * ANCHOR_FRAC_Y,
+                sunDirX = sunDirX,
+                sunDirY = sunDirY,
+                sunDirZ = sunDirZ,
+                lightTintArgb = lightTintColor,
+                nightFactor = nightFactor,
+                quality = quality,
+            )
+        } else {
+            null
+        }
+
+        if (glbBmp != null && !glbBmp.isRecycled) {
+            activeModelSource = ModelSource.GLB
+            val canvasSpanW = (BOX_METERS_W * proj.scale)
+            val canvasSpanH = (BOX_METERS_H * proj.scale)
+            dstRect.set(
+                anchorScreen.x - canvasSpanW * ANCHOR_FRAC_X,
+                anchorScreen.y - canvasSpanH * ANCHOR_FRAC_Y,
+                anchorScreen.x + canvasSpanW * (1f - ANCHOR_FRAC_X),
+                anchorScreen.y + canvasSpanH * (1f - ANCHOR_FRAC_Y),
+            )
+            srcRect.set(0, 0, glbBmp.width, glbBmp.height)
+            canvas.drawBitmap(glbBmp, srcRect, dstRect, bitmapPaint)
+            lastRenderedBitmap = glbBmp
+            lastDstRect.set(dstRect)
+            return
+        }
 
         val bmp = gpuRenderer.renderMechToBitmap(
             loadout = loadout,
@@ -142,6 +200,7 @@ class MechRenderBridge(
         )
 
         if (bmp != null && !bmp.isRecycled) {
+            activeModelSource = ModelSource.PROCEDURAL_3D
             // Note: dstRect is specified around unscaled proj coordinates if canvas already has Canvas.scale,
             // or around proj.project when extraScaleFactor=1f. Adjust dst extent in current canvas space:
             val canvasSpanW = (BOX_METERS_W * proj.scale)
@@ -172,6 +231,7 @@ class MechRenderBridge(
         }
 
         // Safe Canvas fallback when OpenGL ES initialization fails
+        activeModelSource = ModelSource.CANVAS_FALLBACK
         characterArtwork.drawCharacter(
             canvas = canvas,
             proj = proj,

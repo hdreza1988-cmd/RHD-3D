@@ -21,6 +21,7 @@ import com.example.game.equipment.EquipmentVisualCatalog
 import com.example.game.equipment.EquippedEquipmentSnapshot
 import com.example.game.gpu.IndexedBoneMesh
 import com.example.game.gpu.MechBone
+import com.example.game.gpu.MechGpuRenderer
 import com.example.game.gpu.MechKinematics
 import com.example.game.gpu.MechMeshBundle
 import com.example.game.gpu.MechPartMeshes
@@ -76,6 +77,10 @@ class MechGpuVisualTest {
         for (mesh in bundle.bones) {
             assertEquals(0, mesh.vertices.size % IndexedBoneMesh.VERTEX_FLOATS)
             assertEquals(0, mesh.indices.size % 3)
+            assertTrue(
+                "$label bone=${mesh.bone} exceeds GL_UNSIGNED_SHORT limit (${mesh.vertexCount})",
+                mesh.vertexCount <= 65000,
+            )
             if (mesh.triangleCount == 0) continue
             nonEmptyBones++
 
@@ -271,6 +276,31 @@ class MechGpuVisualTest {
         )
         assertTrue("Headless Robolectric without real GLES driver should trigger safe GPU fallback", bridge.isUsingGpuFallback)
 
+        // Confirm MechGpuRenderer reports fallback telemetry cleanly without leaking MSAA state
+        val directGpu = MechGpuRenderer()
+        val gpuBmp = directGpu.renderMechToBitmap(
+            loadout = engine.mechLoadout,
+            pose = CharacterPose(facingAngleRad = 2.22f),
+            pitchDegrees = 35f,
+            scalePxPerMeter = engine.projection.scale,
+            fboWidthPx = 256,
+            fboHeightPx = 256,
+            anchorPxX = 128f,
+            anchorPxY = 200f,
+            sunDirX = -0.58f,
+            sunDirY = -0.32f,
+            sunDirZ = 0.74f,
+            lightTintArgb = Color.rgb(255, 240, 210),
+            nightFactor = 0.04f,
+            quality = QualityPreset.HIGH,
+        )
+        assertTrue("Headless GPU render should safely return null", gpuBmp == null)
+        assertTrue("Direct GPU renderer should mark gpuInitFailed", directGpu.gpuInitFailed)
+        assertEquals("GL version should remain 0 on fallback", 0, directGpu.activeGlVersion)
+        assertEquals("Active MSAA samples should remain 0 on fallback", 0, directGpu.activeMsaaSamples)
+        assertTrue("isMsaaActive must be false on fallback", !directGpu.isMsaaActive)
+        directGpu.release()
+
         var nonZeroPixels = 0
         for (y in 200 until 520) {
             for (x in 520 until 760) {
@@ -357,6 +387,7 @@ class MechGpuVisualTest {
                 nightFactor = nightFactor,
                 widthPx = rW,
                 heightPx = rH,
+                ssaaFactor = 2,
             )
             targetCanvas.drawBitmap(bmp, ox, oy, null)
             bmp.recycle()
@@ -421,5 +452,91 @@ class MechGpuVisualTest {
         FileOutputStream(f2).use { sheet2.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue(f2.exists() && f2.length() > 5000)
         sheet2.recycle()
+
+        // High-magnification close-up sheet inspecting rounded bevels, highlights & joints
+        fun renderCloseupCell(
+            targetCanvas: Canvas,
+            ox: Float, oy: Float, cellW: Float, cellH: Float,
+            angleRad: Float,
+            loadout: MechLoadout,
+            bgColor: Int,
+            label: String,
+            centerZ: Float = 1.36f,
+            spanMeters: Float = 1.10f,
+        ) {
+            val bgPaint = Paint().apply { color = bgColor }
+            targetCanvas.drawRect(ox, oy, ox + cellW, oy + cellH, bgPaint)
+
+            val cosP = cos(Math.toRadians(35.0)).toFloat()
+            val scale = (cellH * 0.78f) / (spanMeters * cosP)
+            val anchorPxY = cellH * 0.56f + centerZ * cosP * scale
+            val pose = CharacterPose(
+                facingAngleRad = angleRad,
+                facing8 = FacingDirection8.fromAngleRad(angleRad),
+                locomotion = LocomotionState.IDLE,
+                leftFootContact = 1f,
+                rightFootContact = 1f,
+            )
+            val bundle = MechPartMeshes.getOrBuildBundle(loadout)
+            val skel = MechSkeletonState()
+            MechKinematics.solveSkeleton(pose, loadout, skel)
+            val vp = FloatArray(16)
+            val wr = FloatArray(9)
+            MechKinematics.buildMechViewProjMatrix(
+                facingAngleRad = angleRad,
+                pitchDegrees = 35f,
+                scalePxPerMeter = scale,
+                fboWidthPx = cellW.toInt(),
+                fboHeightPx = cellH.toInt(),
+                anchorPxX = cellW * 0.50f,
+                anchorPxY = anchorPxY,
+                outMatrix = vp,
+                outWorldRot3x3 = wr,
+            )
+            val bmp = MechPbrLighting.renderBundleToBitmap(
+                bundle = bundle,
+                skeleton = skel,
+                viewProj = vp,
+                worldRot3x3 = wr,
+                viewDir = MechKinematics.cameraViewDirWorld(35f),
+                sunDirX = -0.58f, sunDirY = -0.32f, sunDirZ = 0.74f,
+                lightTintArgb = dayTint,
+                nightFactor = 0.04f,
+                widthPx = cellW.toInt(),
+                heightPx = cellH.toInt(),
+                ssaaFactor = 2,
+            )
+            targetCanvas.drawBitmap(bmp, ox, oy, null)
+            bmp.recycle()
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 18f
+            }
+            targetCanvas.drawText(label, ox + 12f, oy + 24f, textPaint)
+        }
+
+        val sheet3 = Bitmap.createBitmap(1280, 460, Bitmap.Config.ARGB_8888)
+        val c3 = Canvas(sheet3)
+        renderCloseupCell(c3, 0f, 0f, 320f, 460f, (PI * 0.5).toFloat(), def, Color.rgb(90, 78, 64), "Close-Up Front (Bevels)", centerZ = 1.36f, spanMeters = 1.12f)
+        renderCloseupCell(c3, 320f, 0f, 320f, 460f, 2.22f, def, Color.rgb(90, 78, 64), "Close-Up Diag (Bevels)", centerZ = 1.36f, spanMeters = 1.12f)
+        renderCloseupCell(c3, 640f, 0f, 320f, 460f, 0f, def, Color.rgb(90, 78, 64), "Close-Up Side (Joints)", centerZ = 1.00f, spanMeters = 1.28f)
+        renderCloseupCell(c3, 960f, 0f, 320f, 460f, 2.22f, MechLoadout(cosmeticId = ti.id), Color.rgb(74, 80, 88), "Close-Up Brushed Titanium", centerZ = 1.36f, spanMeters = 1.12f)
+        val f3 = File(dir, "bevel_closeup_check.png")
+        FileOutputStream(f3).use { sheet3.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(f3.exists() && f3.length() > 5000)
+        sheet3.recycle()
+
+        // Apples-to-apples neutral grey studio sheet matching concept art background & framing
+        val studioBg = Color.rgb(184, 184, 186)
+        val sheet4 = Bitmap.createBitmap(1280, 480, Bitmap.Config.ARGB_8888)
+        val c4 = Canvas(sheet4)
+        renderCloseupCell(c4, 0f, 0f, 320f, 480f, (PI * 0.5).toFloat(), def, studioBg, "Desert Front (Studio)", centerZ = 0.94f, spanMeters = 2.08f)
+        renderCloseupCell(c4, 320f, 0f, 320f, 480f, 2.02f, def, studioBg, "Desert 3/4 (Concept Angle)", centerZ = 0.94f, spanMeters = 2.08f)
+        renderCloseupCell(c4, 640f, 0f, 320f, 480f, 0.12f, def, studioBg, "Desert Side (Studio)", centerZ = 0.94f, spanMeters = 2.08f)
+        renderCloseupCell(c4, 960f, 0f, 320f, 480f, 2.08f, def, studioBg, "Desert Head/Chest Close-Up", centerZ = 1.38f, spanMeters = 1.02f)
+        val f4 = File(dir, "desert_concept_match.png")
+        FileOutputStream(f4).use { sheet4.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(f4.exists() && f4.length() > 5000)
+        sheet4.recycle()
     }
 }
